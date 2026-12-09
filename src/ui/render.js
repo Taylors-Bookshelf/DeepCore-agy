@@ -1,0 +1,356 @@
+// Board, Tray, and NEXT Bay pixel-craft canvas renderers.
+// Uses all 51 finalized 32x32 PNG sprites with crisp square-cornered tiles,
+// full-brightness layer rock under ores/gems, larger Fossil & Treasure with golden shimmer & motes,
+// and 2-piece Potion of Sight NEXT preview (2nd piece faded at 45%).
+import { BASE_MATS, MATS } from '../data.js';
+import { N } from '../core.js';
+import { spriteImg, spriteUrl } from '../assets.js';
+import { G, canPlaceAnywhere, hammerBand, extractorCluster, previewLines } from '../state.js';
+import { drawBoardFx } from './effects.js';
+
+export const SEAM = 2;
+
+export const metrics = {
+  cell: 41,
+  bs: 39,
+  trayCell: 21,
+  dpr: Math.max(1, Math.min(2.5, window.devicePixelRatio || 1)),
+};
+
+export function sizeBoardCanvas(canvas) {
+  const stage = canvas.closest('.board-stage');
+  const isWide = window.matchMedia('(orientation: landscape) and (min-width: 820px) and (min-height: 560px)').matches;
+  const maxW = isWide ? Math.min(stage ? stage.clientWidth - 20 : 540, 560) : Math.min(window.innerWidth - 32, 392);
+  let availH = isWide ? Math.min(window.innerHeight - 64, 560) : (stage ? stage.clientHeight - 16 : 360);
+  if (availH < 210) availH = Math.min(window.innerHeight * 0.48, 360);
+  const size = Math.max(224, Math.min(maxW, availH));
+  metrics.cell = Math.max(28, Math.min(68, Math.floor((size + SEAM) / N)));
+  metrics.bs = metrics.cell - SEAM;
+  const px = metrics.cell * N - SEAM;
+  metrics.dpr = Math.max(1, Math.min(2.5, window.devicePixelRatio || 1));
+  canvas.style.width = `${px}px`;
+  canvas.style.height = `${px}px`;
+  canvas.width = Math.round(px * metrics.dpr);
+  canvas.height = Math.round(px * metrics.dpr);
+  return px;
+}
+
+// Draw a single cell block: full-brightness layer rock underneath ores/gems/specials
+export function drawTile(ctx, mat, x, y, size, rockMat, now, seed = 0, reduce = false) {
+  ctx.imageSmoothingEnabled = false;
+  const isBase = BASE_MATS.includes(mat);
+  const bgKey = isBase ? mat : (rockMat || 'dirt');
+  const bgImg = spriteImg(bgKey);
+
+  // Base square-cornered rock tile
+  if (bgImg) {
+    ctx.drawImage(bgImg, x, y, size, size);
+  } else {
+    ctx.fillStyle = '#4B5563';
+    ctx.fillRect(x, y, size, size);
+  }
+
+  // Subtle 1px crisp pixel bevel highlight/shadow
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
+  ctx.fillRect(x, y, size, 1);
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.25)';
+  ctx.fillRect(x, y + size - 1, size, 1);
+
+  if (isBase) return;
+
+  const ovImg = spriteImg(mat);
+  if (!ovImg) return;
+
+  const isSpecial = mat === 'fossil' || mat === 'treasure';
+  const isPrism = mat === 'prismore';
+  const pulse = reduce ? 0.5 : 0.5 + 0.5 * Math.sin(now / 360 + seed);
+
+  ctx.save();
+  if (isSpecial) {
+    // Fossil & Buried Treasure render slightly larger on full-brightness rock with golden shimmer + floating motes
+    const scale = reduce ? 0.96 : 0.94 + 0.05 * pulse;
+    const sz = size * scale;
+    const ox = x + (size - sz) / 2;
+    const oy = y + (size - sz) / 2;
+    ctx.shadowColor = 'rgba(253, 224, 71, 0.85)';
+    ctx.shadowBlur = reduce ? 5 : 5 + 5 * pulse;
+    ctx.drawImage(ovImg, ox, oy, sz, sz);
+    ctx.shadowBlur = 0;
+
+    // Gentle floating light motes (static soft dots if Reduce Motion is on)
+    for (let k = 0; k < 3; k++) {
+      const phase = reduce ? 0.45 : ((now / 2000 + seed * 0.17 + k * 0.33) % 1);
+      const mx = x + size * (0.2 + k * 0.28);
+      const my = y + size * (0.72 - phase * 0.55);
+      const alpha = reduce ? 0.65 : Math.sin(phase * Math.PI) * 0.95;
+      ctx.fillStyle = `rgba(254, 240, 138, ${alpha.toFixed(2)})`;
+      ctx.fillRect(mx - 1.5, my - 1.5, 3, 3);
+    }
+  } else {
+    const pad = size * 0.05;
+    if (isPrism) {
+      ctx.shadowColor = pulse > 0.5 ? 'rgba(103, 232, 249, 0.9)' : 'rgba(192, 132, 252, 0.9)';
+      ctx.shadowBlur = reduce ? 5 : 5 + 4 * pulse;
+    } else if (mat === 'gold') {
+      ctx.shadowColor = 'rgba(250, 204, 21, 0.65)';
+      ctx.shadowBlur = 4;
+    } else if (mat === 'ruby') {
+      ctx.shadowColor = 'rgba(244, 63, 94, 0.72)';
+      ctx.shadowBlur = 4;
+    } else if (mat === 'emerald' || mat === 'diamond') {
+      ctx.shadowColor = 'rgba(96, 230, 255, 0.72)';
+      ctx.shadowBlur = 4;
+    }
+    ctx.drawImage(ovImg, x + pad, y + pad, size - pad * 2, size - pad * 2);
+  }
+  ctx.restore();
+}
+
+export function drawPieceOnCtx(ctx, p, pitch, ox, oy, alpha, size, rockMat, reduce = false) {
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.imageSmoothingEnabled = false;
+  p.cells.forEach(([r, c], k) => {
+    drawTile(ctx, p.mats[k], ox + c * pitch, oy + r * pitch, size, rockMat, 0, k, reduce);
+  });
+  ctx.restore();
+}
+
+function outlinePiece(ctx, p, ox, oy, pitch, size, color, w) {
+  const set = new Set(p.cells.map(([r, c]) => `${r},${c}`));
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = w;
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  p.cells.forEach(([r, c]) => {
+    const x = ox + c * pitch;
+    const y = oy + r * pitch;
+    if (!set.has(`${r - 1},${c}`)) { ctx.moveTo(x, y); ctx.lineTo(x + size, y); }
+    if (!set.has(`${r + 1},${c}`)) { ctx.moveTo(x, y + size); ctx.lineTo(x + size, y + size); }
+    if (!set.has(`${r},${c - 1}`)) { ctx.moveTo(x, y); ctx.lineTo(x, y + size); }
+    if (!set.has(`${r},${c + 1}`)) { ctx.moveTo(x + size, y); ctx.lineTo(x + size, y + size); }
+  });
+  ctx.stroke();
+  ctx.restore();
+}
+
+export function renderBoardFrame(canvas, now, dt, overlayState) {
+  const b = G.board;
+  if (!b) return;
+  const { cell, bs, dpr } = metrics;
+  const px = cell * N - SEAM;
+  const ctx = canvas.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.imageSmoothingEnabled = false;
+  ctx.clearRect(0, 0, px, px);
+
+  const pal = b.def.palette;
+  const rock = b.def.rock;
+  const reduce = !!G.settings.reduce;
+  const pv = overlayState.piecePreview;
+  const hl = pv ? previewLines(b.grid, pv.p, pv.r0, pv.c0) : new Set();
+
+  // 8x8 Grid cells
+  for (let r = 0; r < N; r++) {
+    for (let c = 0; c < N; c++) {
+      const x = c * cell;
+      const y = r * cell;
+      ctx.fillStyle = pal.cell;
+      ctx.fillRect(x, y, bs, bs);
+
+      const m = b.grid[r][c];
+      if (m) {
+        drawTile(ctx, m, x, y, bs, rock, now, r * N + c, reduce);
+        if (hl.has(r * N + c)) {
+          ctx.fillStyle = 'rgba(254, 240, 138, 0.32)';
+          ctx.fillRect(x, y, bs, bs);
+        }
+      }
+    }
+  }
+
+  // Move-1 Warmup glowing target guide
+  if (b.warmup?.active && !pv) {
+    const pu = reduce ? 0.8 : 0.55 + 0.35 * Math.sin(now / 260);
+    const { targetRow, targetCol } = b.warmup;
+    for (let k = 0; k < 3; k++) {
+      const x = (targetCol + k) * cell;
+      const y = targetRow * cell;
+      ctx.fillStyle = `rgba(134, 239, 172, ${(0.22 * pu).toFixed(2)})`;
+      ctx.fillRect(x, y, bs, bs);
+      ctx.strokeStyle = `rgba(134, 239, 172, ${pu.toFixed(2)})`;
+      ctx.lineWidth = 2;
+      ctx.strokeRect(x + 1, y + 1, bs - 2, bs - 2);
+    }
+  }
+
+  // Drag placement preview & line-clear highlight
+  if (pv) {
+    const pu = reduce ? 0.9 : 0.72 + 0.25 * Math.sin(now / 130);
+    if (hl.size) {
+      ctx.fillStyle = 'rgba(254, 240, 138, 0.32)';
+      ctx.strokeStyle = `rgba(255, 250, 210, ${pu.toFixed(2)})`;
+      ctx.lineWidth = 2.5;
+      hl.forEach((k) => {
+        const rr = Math.floor(k / N), cc = k % N;
+        ctx.fillRect(cc * cell, rr * cell, bs, bs);
+        ctx.strokeRect(cc * cell + 1.5, rr * cell + 1.5, bs - 3, bs - 3);
+      });
+    }
+    drawPieceOnCtx(ctx, pv.p, cell, pv.c0 * cell, pv.r0 * cell, 0.58, bs, rock, reduce);
+    outlinePiece(ctx, pv.p, pv.c0 * cell, pv.r0 * cell, cell, bs, '#0E0B0D', 4);
+    outlinePiece(ctx, pv.p, pv.c0 * cell, pv.r0 * cell, cell, bs, pal.badgeBg, 2);
+  }
+
+  // Equipment aim overlay
+  const aim = overlayState.equipAim;
+  if (aim) {
+    const pu = reduce ? 0.78 : 0.55 + 0.35 * Math.sin(now / 140);
+    if (aim.m === 'blast') {
+      ctx.fillStyle = `rgba(249, 115, 22, ${(0.32 * pu).toFixed(2)})`;
+      for (let a = aim.r - 1; a <= aim.r + 1; a++) {
+        for (let cc = aim.c - 1; cc <= aim.c + 1; cc++) {
+          if (a >= 0 && cc >= 0 && a < N && cc < N) ctx.fillRect(cc * cell, a * cell, bs, bs);
+        }
+      }
+      ctx.strokeStyle = `rgba(253, 224, 71, ${pu.toFixed(2)})`;
+      ctx.lineWidth = 2.5;
+      const x0 = Math.max(0, aim.c - 1) * cell;
+      const y0 = Math.max(0, aim.r - 1) * cell;
+      const w = (Math.min(N - 1, aim.c + 1) - Math.max(0, aim.c - 1) + 1) * cell - SEAM;
+      const h = (Math.min(N - 1, aim.r + 1) - Math.max(0, aim.r - 1) + 1) * cell - SEAM;
+      ctx.strokeRect(x0, y0, w, h);
+    } else if (aim.m === 'drill') {
+      ctx.fillStyle = `rgba(253, 224, 71, ${(0.3 * pu).toFixed(2)})`;
+      for (let j = 0; j < N; j++) {
+        const rr = aim.line === 'row' ? aim.k : j;
+        const cc = aim.line === 'row' ? j : aim.k;
+        ctx.fillRect(cc * cell, rr * cell, bs, bs);
+      }
+      ctx.strokeStyle = `rgba(253, 224, 71, ${pu.toFixed(2)})`;
+      ctx.lineWidth = 2.5;
+      if (aim.line === 'row') ctx.strokeRect(0, aim.k * cell, px, bs);
+      else ctx.strokeRect(aim.k * cell, 0, bs, px);
+    } else if (aim.m === 'sledgehammer') {
+      const band = hammerBand(aim.c);
+      const c0 = band[0][1];
+      ctx.fillStyle = `rgba(250, 204, 21, ${(0.24 * pu).toFixed(2)})`;
+      band.forEach(([y, x]) => ctx.fillRect(x * cell, y * cell, bs, bs));
+      ctx.strokeStyle = `rgba(250, 204, 21, ${pu.toFixed(2)})`;
+      ctx.lineWidth = 2.5;
+      ctx.strokeRect(c0 * cell, 0, 3 * cell - SEAM, px);
+    } else if (aim.m === 'extractor') {
+      const cl = extractorCluster(b.grid, aim.r, aim.c);
+      ctx.fillStyle = `rgba(192, 132, 252, ${(0.36 * pu).toFixed(2)})`;
+      ctx.strokeStyle = `rgba(103, 232, 249, ${pu.toFixed(2)})`;
+      ctx.lineWidth = 2;
+      cl.forEach(([y, x]) => {
+        ctx.fillRect(x * cell, y * cell, bs, bs);
+        ctx.strokeRect(x * cell + 1, y * cell + 1, bs - 2, bs - 2);
+      });
+    }
+  }
+
+  // Hint glow
+  const hint = overlayState.hint;
+  if (hint && b.pieces[hint.i]) {
+    const hp = b.pieces[hint.i];
+    const pu = reduce ? 0.85 : 0.6 + 0.35 * Math.sin(now / 200);
+    ctx.fillStyle = `rgba(245, 200, 91, ${(0.22 * pu).toFixed(2)})`;
+    hp.cells.forEach(([r, c]) => ctx.fillRect((hint.c0 + c) * cell, (hint.r0 + r) * cell, bs, bs));
+    drawPieceOnCtx(ctx, hp, cell, hint.c0 * cell, hint.r0 * cell, 0.45, bs, rock, reduce);
+    outlinePiece(ctx, hp, hint.c0 * cell, hint.r0 * cell, cell, bs, `rgba(245, 200, 91, ${pu.toFixed(2)})`, 2.5);
+  }
+
+  // Board-local crack-and-shatter FX
+  drawBoardFx(ctx, cell, bs, dt);
+}
+
+// Mini pixel piece HTML for the roomy NEXT bay (matches full_art_review_v6.html)
+function miniPieceHtml(p, rock, px, opacity = 1) {
+  if (!p) return '';
+  const grid = Array.from({ length: p.h }, () => Array(p.w).fill(null));
+  p.cells.forEach(([r, c], idx) => { grid[r][c] = p.mats[idx]; });
+  let cellsHtml = '';
+  for (let r = 0; r < p.h; r++) {
+    for (let c = 0; c < p.w; c++) {
+      const m = grid[r][c];
+      if (!m) {
+        cellsHtml += `<div style="width:${px}px;height:${px}px"></div>`;
+      } else {
+        const isBase = BASE_MATS.includes(m);
+        const bgUrl = spriteUrl(isBase ? m : rock);
+        const ovUrl = isBase ? '' : spriteUrl(m);
+        cellsHtml += `<div style="position:relative;width:${px}px;height:${px}px;border-radius:1px;overflow:hidden">`
+          + `<img src="${bgUrl}" class="pix" style="width:100%;height:100%;display:block" alt="">`
+          + (ovUrl ? `<img src="${ovUrl}" class="pix" style="position:absolute;inset:0;width:100%;height:100%" alt="">` : '')
+          + `</div>`;
+      }
+    }
+  }
+  return `<div style="display:grid;gap:1.5px;grid-template-columns:repeat(${p.w},${px}px);opacity:${opacity}">${cellsHtml}</div>`;
+}
+
+export function renderNextBay() {
+  const b = G.board;
+  const bay = document.getElementById('nextBay');
+  const box = document.getElementById('nextPieces');
+  if (!bay || !box || !b) return;
+  const sightOn = G.potions.sight > 0 && !!b.nextPiece2;
+  bay.classList.toggle('sight-on', sightOn);
+  const rock = b.def.rock;
+  if (!b.nextPiece) {
+    box.innerHTML = '';
+    return;
+  }
+  const maxH = Math.max(b.nextPiece.h, sightOn ? b.nextPiece2.h : 1);
+  const maxW = sightOn ? (b.nextPiece.w + b.nextPiece2.w + 1) : b.nextPiece.w;
+  const px = Math.max(4, Math.min(10, Math.floor(25 / Math.max(2, maxH)), Math.floor(96 / Math.max(3, maxW))));
+  if (sightOn) {
+    box.innerHTML = miniPieceHtml(b.nextPiece, rock, px, 1)
+      + `<span class="next-sep" aria-hidden="true">›</span>`
+      + miniPieceHtml(b.nextPiece2, rock, px, 0.45);
+  } else {
+    box.innerHTML = miniPieceHtml(b.nextPiece, rock, px, 1);
+  }
+}
+
+export function renderTray(hiddenSlot = -1, hintSlot = -1) {
+  const b = G.board;
+  if (!b) return;
+  const slots = [...document.querySelectorAll('#pieceTray .tray-slot')];
+  if (!slots.length) return;
+  const sw = slots[0].clientWidth || 110;
+  const sh = slots[0].clientHeight || 80;
+  metrics.trayCell = Math.max(12, Math.min(20, Math.floor((sw - 14) / 5), Math.floor((sh - 12) / 5)));
+  const pitch = metrics.trayCell + 2;
+  const dpr = metrics.dpr;
+  const rock = b.def.rock;
+  const reduce = !!G.settings.reduce;
+
+  slots.forEach((slotEl, i) => {
+    const cv = slotEl.querySelector('canvas');
+    const p = b.pieces[i];
+    slotEl.classList.toggle('hint', hintSlot === i);
+    slotEl.classList.toggle('warmup-glow', !!(b.warmup?.active && b.warmup.slot === i));
+    if (!p) {
+      cv.hidden = true;
+      slotEl.classList.remove('nofit');
+      return;
+    }
+    const w = p.w * pitch - 2;
+    const h = p.h * pitch - 2;
+    cv.hidden = false;
+    cv.style.opacity = hiddenSlot === i ? '0' : '1';
+    cv.style.width = `${w}px`;
+    cv.style.height = `${h}px`;
+    cv.width = Math.round(w * dpr);
+    cv.height = Math.round(h * dpr);
+    const ctx = cv.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    drawPieceOnCtx(ctx, p, pitch, 0, 0, 1, metrics.trayCell, rock, reduce);
+    slotEl.classList.toggle('nofit', !canPlaceAnywhere(b.grid, p));
+  });
+}

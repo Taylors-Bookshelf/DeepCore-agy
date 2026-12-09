@@ -1,0 +1,1401 @@
+// Central game state machine & pure gameplay operations.
+// Hard invariants enforced here:
+// 1. Atomic Save Integrity: board state commits & saves BEFORE celebratory animations run (reloading mid-animation NEVER blanks a tray slot).
+// 2. Potion of Protection Integrity: triggers synchronously on cave-in, consumes Protection cleanly (prot = 0), restores undo with fresh solvable tray, clears undo, and saves atomically — zero reload soft-lock & zero infinite re-roll exploit!
+// 3. Blast Charge Integrity: collects center AND neighbor Fossils & Buried Treasure cleanly, never deleting them.
+// 4. Zero Special/Potion Points: specials & potions never add or subtract points (lines cleared by Sledgehammer score normally).
+// 5. No Missed-Day Setback: returning after any number of days away leaves map progress 100% intact.
+// 6. Banked Streak Re-Roll: charges after REROLL_STREAK clears, stays banked for the board to swap tray once.
+
+import {
+  BELT_MAX, BOARD_COUNT, CORE_IDX, DROPS, GRAVITY_CHANCE, HINT_COSTS, MATS,
+  POTION_MOVES, PRISM_KEY, RECIPES, REROLL_STREAK, SCORE, TOOLS, WORKSHOP, ZONES, Z_START,
+  allClearBonus, boardLabel, boardParams, boardTag, ironRichBoards, idxOf, jOfIdx,
+  modifierFor, placePoints, specialHaul, starBonus, starsFromScore, stepStreak,
+  toolCost, toolNeeded, zoneOfIdx,
+} from './data.js';
+import {
+  N, SHAPES, SHAPE_STRS, applyMove, bitOf, chooseNext, chooseTray, countHoles,
+  dressPiece, hasLockedHole, orePiece, pickBase, rampD, rankMoves, solveCount, wildOf,
+} from './core.js';
+import { newLife, touchStreak } from './meta.js';
+import { K_BOARD, K_LIFE, K_PROFILE, K_RUN, K_SETTINGS, lsDel, lsGet, lsSet, sanitizeBelt, sanitizeMat, validBoardSave } from './save.js';
+import { analytics, pacificDay } from './analytics.js';
+import { configureAudio } from './audio.js';
+
+export function todayKey() {
+  return pacificDay(new Date());
+}
+
+export function emptyGrid() {
+  return Array.from({ length: N }, () => Array(N).fill(null));
+}
+
+export function occBits(grid) {
+  let lo = 0, hi = 0;
+  for (let r = 0; r < N; r++) {
+    for (let c = 0; c < N; c++) {
+      if (grid[r][c]) {
+        const [a, b] = bitOf(r, c);
+        lo |= a;
+        hi |= b;
+      }
+    }
+  }
+  return [lo >>> 0, hi >>> 0];
+}
+
+export function fitsAt(grid, p, r0, c0) {
+  if (!p) return false;
+  for (const [r, c] of p.cells) {
+    const R = r0 + r, C = c0 + c;
+    if (R < 0 || C < 0 || R >= N || C >= N || grid[R][C]) return false;
+  }
+  return true;
+}
+
+export function canPlaceAnywhere(grid, p) {
+  if (!p) return false;
+  for (let r = 0; r <= N - p.h; r++) {
+    for (let c = 0; c <= N - p.w; c++) {
+      if (fitsAt(grid, p, r, c)) return true;
+    }
+  }
+  return false;
+}
+
+export function freshRun(day) {
+  return {
+    v: 3,
+    seed: `${day}#${Math.floor(Math.random() * 1e9).toString(36)}`,
+    started: day,
+    day,
+    lastClear: '',
+    days: 0,
+    done: [],
+    scores: {},
+    boardBest: {},
+    stars: {},
+    attempts: {},
+    fails: {},
+    tool: 0,
+    prismKey: false,
+    wk: {},
+    pl: { t: 0, z: {}, b: {} },
+    mined: {},
+  };
+}
+
+export function defaultSettings() {
+  const mediaReduce = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  return {
+    diff: 'casual',
+    reduce: mediaReduce,
+    large: false,
+    sfxOn: true,
+    musicOn: false,
+    sfxVol: 70,
+    musicVol: 50,
+  };
+}
+
+// Singleton game state object
+export const G = {
+  screen: 'home',
+  settings: defaultSettings(),
+  life: newLife(),
+  run: freshRun(todayKey()),
+  bank: {},
+  belt: [null, null, null],
+  fragments: 0,
+  potions: { luck: 0, rescue: 0, sight: 0, gravity: 0 },
+  board: null, // Active board object when playing
+  listeners: new Set(),
+};
+
+export function emit(event = 'change', payload = null) {
+  G.listeners.forEach((fn) => { try { fn(event, payload); } catch {} });
+}
+
+export function subscribe(fn) {
+  G.listeners.add(fn);
+  return () => G.listeners.delete(fn);
+}
+
+export function beltCap() {
+  const wk = G.run.wk || {};
+  return Math.min(BELT_MAX, 1 + (wk.belt2 ? 1 : 0) + (wk.belt3 ? 1 : 0));
+}
+
+export function beltFreeSlot() {
+  const cap = beltCap();
+  for (let i = 0; i < cap; i++) if (!G.belt[i]) return i;
+  return -1;
+}
+
+export function runStarsEarned() {
+  return Object.values(G.run.stars || {}).reduce((a, b) => a + (b || 0), 0);
+}
+
+export function runStarsMax() {
+  return ZONES.reduce((a, z) => a + (z.core ? 0 : 3 * z.boards), 0);
+}
+
+export function runTotalScore() {
+  return Object.values(G.run.scores || {}).reduce((a, b) => a + (b || 0), 0);
+}
+
+export function zoneStars(z) {
+  const st = G.run.stars || {};
+  let got = 0;
+  for (let j = 0; j < ZONES[z].boards; j++) got += st[idxOf(z, j)] || 0;
+  return { got, max: ZONES[z].core ? 0 : 3 * ZONES[z].boards };
+}
+
+export function isDone(idx) {
+  return (G.run.done || []).includes(idx);
+}
+
+export function frontier() {
+  for (let i = 0; i < BOARD_COUNT; i++) if (!isDone(i)) return i;
+  return BOARD_COUNT;
+}
+
+export function currentZone() {
+  return Math.min(ZONES.length - 1, zoneOfIdx(Math.min(frontier(), BOARD_COUNT - 1)));
+}
+
+export function hasGateRequirement(idx) {
+  if (idx === CORE_IDX) return !!G.run.prismKey;
+  const z = zoneOfIdx(idx);
+  return (G.run.tool || 0) >= toolNeeded(z);
+}
+
+export function isUnlocked(idx) {
+  if (idx === 0) return true;
+  if (isDone(idx)) return true;
+  if (!isDone(idx - 1)) return false;
+  if (idx === CORE_IDX) return !!G.run.prismKey;
+  if (jOfIdx(idx) === 0) return hasGateRequirement(idx);
+  return true;
+}
+
+export function isGateWaiting(idx) {
+  if (idx === 0 || isDone(idx)) return false;
+  if (!isDone(idx - 1)) return false;
+  if (idx === CORE_IDX) return !G.run.prismKey;
+  return jOfIdx(idx) === 0 && !hasGateRequirement(idx);
+}
+
+export function boardDefFor(idx, diffOverride = null, dayOverride = null) {
+  const zi = zoneOfIdx(idx);
+  const j = jOfIdx(idx);
+  const day = dayOverride || G.run.day || todayKey();
+  const diff = diffOverride || G.settings.diff || 'casual';
+  const rich = ironRichBoards(G.run.seed).has(idx);
+  return boardParams(zi, j, modifierFor(day), diff, G.fragments, { ironRich: rich });
+}
+
+export function canAfford(cost) {
+  return Object.entries(cost || {}).every(([k, v]) => (G.bank[k] || 0) >= v);
+}
+
+export function spendCost(cost) {
+  Object.entries(cost || {}).forEach(([k, v]) => {
+    G.bank[k] = Math.max(0, (G.bank[k] || 0) - v);
+  });
+}
+
+// Persistence helpers
+export function saveSettings() {
+  lsSet(K_SETTINGS, G.settings);
+  applySettingsToRuntime();
+}
+
+export function applySettingsToRuntime() {
+  if (typeof document !== 'undefined') {
+    document.documentElement.dataset.reduceMotion = G.settings.reduce ? 'true' : 'false';
+    document.documentElement.dataset.largeText = G.settings.large ? 'true' : 'false';
+  }
+  configureAudio({
+    sfxOn: G.settings.sfxOn,
+    musicOn: G.settings.musicOn,
+    sfxVol: G.settings.sfxVol,
+    musicVol: G.settings.musicVol,
+    reduceMotion: G.settings.reduce,
+  });
+}
+
+export function saveLife() { lsSet(K_LIFE, G.life); }
+export function saveRun() { lsSet(K_RUN, G.run); }
+export function saveProfile() {
+  lsSet(K_PROFILE, {
+    bank: G.bank,
+    belt: G.belt,
+    fragments: G.fragments,
+    potions: G.potions,
+  });
+  saveLife();
+}
+
+export function saveBoard() {
+  const b = G.board;
+  if (!b || !b.pieces) return;
+  const snap = {
+    seed: G.run.seed,
+    day: b.day,
+    diff: b.diff,
+    idx: b.idx,
+    grid: b.grid,
+    pieces: b.pieces,
+    nextPiece: b.nextPiece,
+    nextPiece2: b.nextPiece2,
+    score: b.score,
+    combo: b.combo,
+    streakDim: b.streakDim,
+    sinceClear: b.sinceClear,
+    hand: b.hand,
+    dealt: b.dealt,
+    dealtN: b.dealtN,
+    moves: b.moves,
+    bigNext: b.bigNext,
+    acUsed: b.acUsed,
+    acQueue: b.acQueue,
+    hintsUsed: b.hintsUsed,
+    dodgeUsed: b.dodgeUsed,
+    rerollCharge: b.rerollCharge,
+    rerollReady: b.rerollReady,
+    rerollUsed: b.rerollUsed,
+    touched: !!b.touched,
+    warmup: b.warmup,
+    reached: b.reached,
+    decided: b.decided,
+    over: b.over,
+    caveSettled: b.caveSettled,
+    undo: b.undo,
+  };
+  lsSet(K_BOARD, snap);
+  saveProfile();
+}
+
+export function clearBoardSave() {
+  lsDel(K_BOARD);
+}
+
+export function getSavedBoard() {
+  const b = lsGet(K_BOARD);
+  if (!b) return null;
+  if (!validBoardSave(b)) {
+    lsDel(K_BOARD);
+    return null;
+  }
+  if (b.seed !== G.run.seed || b.over) return null;
+  const hasHaul = Object.values(b.hand || {}).some((v) => v > 0);
+  const engaged = !!b.touched || b.moves > 0 || !!b.reached || (b.hintsUsed || 0) > 0 || !!b.rerollUsed || !!b.dodgeUsed || hasHaul;
+  if (!engaged) return null;
+  return b;
+}
+
+export function loadAll() {
+  const s = lsGet(K_SETTINGS);
+  if (s && typeof s === 'object') G.settings = { ...defaultSettings(), ...s };
+  applySettingsToRuntime();
+
+  const l = lsGet(K_LIFE);
+  if (l && typeof l === 'object') {
+    G.life = { ...newLife(), ...l, records: { ...newLife().records, ...(l.records || {}) } };
+  }
+
+  const p = lsGet(K_PROFILE);
+  if (p && typeof p === 'object') {
+    G.bank = p.bank || {};
+    G.fragments = Math.max(0, Math.min(5, p.fragments || 0));
+    G.potions = { luck: 0, rescue: 0, sight: 0, gravity: 0, ...(p.potions || {}) };
+    G.belt = Array.isArray(p.belt) ? p.belt.slice(0, BELT_MAX) : [null, null, null];
+  }
+
+  checkDay();
+  G.belt = sanitizeBelt(G.belt, beltCap());
+}
+
+// NO MISSED-DAY SETBACK! Refreshing on a new day only updates the daily boost & clears daily fail tilt.
+export function checkDay() {
+  const today = todayKey();
+  const r = lsGet(K_RUN);
+  if (!r || !r.seed) {
+    G.run = freshRun(today);
+    saveRun();
+  } else {
+    G.run = { ...freshRun(today), ...r, wk: r.wk || {}, pl: r.pl || { t: 0, z: {}, b: {} } };
+    if (G.run.day !== today) {
+      G.run.day = today;
+      G.run.fails = {};
+      G.run.attempts = {};
+      saveRun();
+    }
+  }
+  const mod = modifierFor(today);
+  if (mod) {
+    G.life.twists[mod.id] = true;
+    saveLife();
+  }
+}
+
+// ---- Dealer glue ----
+function specialOnField(b) {
+  for (let r = 0; r < N; r++) {
+    for (let c = 0; c < N; c++) {
+      if (b.grid[r][c] && MATS[b.grid[r][c]]?.kind === 'special') return true;
+    }
+  }
+  return (b.pieces || []).concat([b.nextPiece, b.nextPiece2]).some((p) => p && p.mats.some((m) => MATS[m]?.kind === 'special'));
+}
+
+function mercyTilt(b) {
+  if (!b.def.tilt) return 0;
+  const fails = (G.run.fails || {})[b.idx] || 0;
+  return Math.min(0.75, Math.max(0, fails - 1) * 0.35);
+}
+
+function dealOpts(b) {
+  const luckOn = G.potions.luck > 0 ? 1 : 0;
+  const tilt = mercyTilt(b);
+  return {
+    luck: luckOn,
+    tilt,
+    big: b.bigNext > 0,
+    mercy: b.def.ramp.mercy,
+    acPlan: b.def.acPlan,
+    acLeft: (b.def.acMax || 0) - b.acUsed,
+    acQueue: b.acQueue,
+    onAc: (rest) => { b.acUsed++; b.acQueue.push(...rest); },
+    wild: (luckOn ? 0.5 : 1) * (1 - tilt) * wildOf(b.moves, b.def.grace, b.def.ramp),
+  };
+}
+
+function dealD(b) {
+  return rampD(b.def.d, b.moves, b.def.grace, b.def.ramp);
+}
+
+function dressAndOre(b, shape, setSoFar = []) {
+  b.dealtN++;
+  const def = G.potions.luck > 0 ? { ...b.def, specialMul: (b.def.specialMul || 1) * 2 } : b.def;
+  const blocked = specialOnField(b) || setSoFar.some((p) => p && p.mats.some((m) => MATS[m]?.kind === 'special'));
+  const p = dressPiece(shape, def, { specialBlocked: blocked });
+  orePiece(p, b.def, b.dealt);
+  return p;
+}
+
+export function dealOne(b, extra = []) {
+  const [lo, hi] = occBits(b.grid);
+  const held = (b.pieces || []).filter(Boolean).concat(extra).map((p) => SHAPES[p.sid]);
+  const s = chooseNext(lo, hi, held, dealD(b), dealOpts(b));
+  if (b.bigNext > 0) b.bigNext--;
+  return dressAndOre(b, s, (b.pieces || []).filter(Boolean).concat(extra));
+}
+
+export function dealAhead(b) {
+  if (G.potions.sight > 0 && b.nextPiece && !b.nextPiece2) {
+    b.nextPiece2 = dealOne(b, [b.nextPiece]);
+  }
+}
+
+export function dealFreshTray(b) {
+  const [lo, hi] = occBits(b.grid);
+  const set = chooseTray(lo, hi, 3, dealD(b), { ...dealOpts(b), wild: 0 });
+  b.nextPiece = null;
+  b.nextPiece2 = null;
+  b.pieces = [null, null, null];
+  set.forEach((sh, i) => {
+    b.pieces[i] = dressAndOre(b, sh, b.pieces.filter(Boolean));
+  });
+  b.nextPiece = dealOne(b);
+  dealAhead(b);
+}
+
+function prefillGrid(def) {
+  if (!def.pre) return emptyGrid();
+  for (let attempt = 0; attempt < 80; attempt++) {
+    const g = emptyGrid();
+    let count = def.pre + Math.round(Math.random() * 2 - 1);
+    const rowN = Array(N).fill(0);
+    const colN = Array(N).fill(0);
+    const ok = (r, c) => r >= 0 && c >= 0 && r < N && c < N && !g[r][c] && rowN[r] < 4 && colN[c] < 4;
+    let guard = 0;
+    while (count > 0 && guard++ < 200) {
+      let r = Math.floor(Math.random() * N);
+      let c = Math.floor(Math.random() * N);
+      const clump = 1 + Math.floor(Math.random() * 3);
+      for (let k = 0; k < clump && count > 0; k++) {
+        if (!ok(r, c)) break;
+        g[r][c] = pickBase(def);
+        rowN[r]++;
+        colN[c]++;
+        count--;
+        if (Math.random() < 0.5) r += Math.random() < 0.5 ? 1 : -1;
+        else c += Math.random() < 0.5 ? 1 : -1;
+      }
+    }
+    const [lo, hi] = occBits(g);
+    if (hasLockedHole(lo, hi)) continue;
+    let bad = false;
+    const seen = new Uint8Array(64);
+    for (let r = 0; r < N && !bad; r++) {
+      for (let c = 0; c < N && !bad; c++) {
+        if (g[r][c] || seen[r * 8 + c]) continue;
+        let size = 0;
+        const st = [[r, c]];
+        seen[r * 8 + c] = 1;
+        while (st.length) {
+          const [a, bb] = st.pop();
+          size++;
+          [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(([dr, dc]) => {
+            const A = a + dr, B = bb + dc;
+            if (A < 0 || B < 0 || A >= N || B >= N || seen[A * 8 + B] || g[A][B]) return;
+            seen[A * 8 + B] = 1;
+            st.push([A, B]);
+          });
+        }
+        if (size <= 2) bad = true;
+      }
+    }
+    if (!bad) return g;
+  }
+  return emptyGrid();
+}
+
+// Pure Just-In-Time Onboarding: gentle rigged Move-1 warmup on F-1 for brand-new players
+function setupMove1Warmup(b) {
+  const g = emptyGrid();
+  // Row 3 has 5 blocks (cols 0,1,5,6,7) leaving exact 3-cell gap at cols 2..4!
+  g[3][0] = 'grass';
+  g[3][1] = 'bone';
+  g[3][5] = 'log';
+  g[3][6] = 'coal';
+  g[3][7] = 'grass';
+  b.grid = g;
+
+  const sBar3 = SHAPES[SHAPE_STRS.indexOf('###')];
+  const sSq = SHAPES[SHAPE_STRS.indexOf('##/##')];
+  const sL = SHAPES[SHAPE_STRS.indexOf('#./##')];
+  const sV2 = SHAPES[SHAPE_STRS.indexOf('#/#')];
+  b.pieces = [
+    { cells: sBar3.cells, h: sBar3.h, w: sBar3.w, mats: ['grass', 'bone', 'log'], sid: sBar3.id },
+    { cells: sSq.cells, h: sSq.h, w: sSq.w, mats: ['grass', 'grass', 'log', 'grass'], sid: sSq.id },
+    { cells: sL.cells, h: sL.h, w: sL.w, mats: ['grass', 'coal', 'grass'], sid: sL.id },
+  ];
+  b.nextPiece = { cells: sV2.cells, h: sV2.h, w: sV2.w, mats: ['grass', 'log'], sid: sV2.id };
+  b.nextPiece2 = null;
+  b.warmup = { active: true, targetRow: 3, targetCol: 2, slot: 0 };
+}
+
+export function startBoard(idx) {
+  const diff = G.settings.diff || 'casual';
+  const day = G.run.day || todayKey();
+  const def = boardDefFor(idx, diff, day);
+  const att = G.run.attempts || (G.run.attempts = {});
+  att[idx] = (att[idx] || 0) + 1;
+  G.life.zones[def.zone] = true;
+  saveRun();
+  saveLife();
+
+  const b = {
+    idx,
+    day,
+    diff,
+    def,
+    grid: emptyGrid(),
+    pieces: [null, null, null],
+    nextPiece: null,
+    nextPiece2: null,
+    score: 0,
+    combo: 0,
+    streakDim: false,
+    sinceClear: 0,
+    hand: {},
+    dealt: {},
+    dealtN: 0,
+    moves: 0,
+    bigNext: 0,
+    acUsed: 0,
+    acQueue: [],
+    hintsUsed: 0,
+    dodgeUsed: false,
+    rerollCharge: 0,
+    rerollReady: false,
+    rerollUsed: false,
+    touched: false,
+    warmup: null,
+    reached: false,
+    decided: true,
+    over: false,
+    caveSettled: true,
+    undo: null,
+    startedAt: performance.now(),
+    lastActAt: performance.now(),
+  };
+
+  if (idx === 0 && !G.life.warmupDone) {
+    setupMove1Warmup(b);
+  } else {
+    b.grid = prefillGrid(def);
+    dealFreshTray(b);
+  }
+
+  G.board = b;
+  saveBoard();
+  analytics.setBoard(boardTag(idx));
+  analytics.track('board_start', {
+    idx,
+    tag: boardTag(idx),
+    zone: def.zoneName,
+    diff,
+    iron_rich: def.ironRich,
+    attempt: att[idx],
+    warmup: !!b.warmup,
+  });
+  emit('board_start', b);
+  return b;
+}
+
+export function restoreSavedBoard(snap) {
+  const def = boardDefFor(snap.idx, snap.diff || 'casual', snap.day || G.run.day);
+  const grid = snap.grid.map((row) => row.map((m) => sanitizeMat(m)));
+  const fixPiece = (p) => (p ? { ...p, mats: p.mats.map(sanitizeMat) } : null);
+  const b = {
+    idx: snap.idx,
+    day: snap.day || G.run.day,
+    diff: snap.diff || 'casual',
+    def,
+    grid,
+    pieces: snap.pieces.map(fixPiece),
+    nextPiece: fixPiece(snap.nextPiece),
+    nextPiece2: fixPiece(snap.nextPiece2),
+    score: snap.score || 0,
+    combo: snap.combo || 0,
+    streakDim: !!snap.streakDim,
+    sinceClear: snap.sinceClear || 0,
+    hand: { ...(snap.hand || {}) },
+    dealt: { ...(snap.dealt || {}) },
+    dealtN: snap.dealtN || 0,
+    moves: snap.moves || 0,
+    bigNext: snap.bigNext || 0,
+    acUsed: snap.acUsed || 0,
+    acQueue: Array.isArray(snap.acQueue) ? snap.acQueue.filter(Number.isInteger) : [],
+    hintsUsed: snap.hintsUsed || 0,
+    dodgeUsed: !!snap.dodgeUsed,
+    rerollCharge: snap.rerollCharge || 0,
+    rerollReady: !!snap.rerollReady,
+    rerollUsed: !!snap.rerollUsed,
+    touched: !!snap.touched || (snap.moves || 0) > 0 || !!snap.reached,
+    warmup: snap.warmup || null,
+    reached: !!snap.reached,
+    decided: snap.decided !== false,
+    over: !!snap.over,
+    caveSettled: snap.caveSettled !== false,
+    undo: snap.undo || null,
+    startedAt: performance.now(),
+    lastActAt: performance.now(),
+  };
+  if (!b.nextPiece && !b.over && !b.reached) b.nextPiece = dealOne(b);
+  dealAhead(b);
+  G.board = b;
+  analytics.setBoard(boardTag(b.idx));
+  analytics.track('board_resume', { idx: b.idx, tag: boardTag(b.idx), score: b.score, moves: b.moves });
+  emit('board_restore', b);
+  return b;
+}
+
+export function previewLines(grid, p, r0, c0) {
+  const occ = grid.map((row) => row.map(Boolean));
+  p.cells.forEach(([r, c]) => { occ[r0 + r][c0 + c] = true; });
+  const hl = new Set();
+  for (let i = 0; i < N; i++) {
+    if (occ[i].every(Boolean)) for (let j = 0; j < N; j++) hl.add(i * N + j);
+    if (occ.every((row) => row[i])) for (let j = 0; j < N; j++) hl.add(j * N + i);
+  }
+  return hl;
+}
+
+function linesNow(grid) {
+  const rows = [], cols = [];
+  for (let i = 0; i < N; i++) {
+    if (grid[i].every(Boolean)) rows.push(i);
+    if (grid.every((row) => row[i])) cols.push(i);
+  }
+  return { rows, cols };
+}
+
+function cloneUndo(b) {
+  return JSON.parse(JSON.stringify({
+    grid: b.grid,
+    pieces: b.pieces,
+    nextPiece: b.nextPiece,
+    nextPiece2: b.nextPiece2,
+    score: b.score,
+    combo: b.combo,
+    streakDim: b.streakDim,
+    sinceClear: b.sinceClear,
+    hand: b.hand,
+    dealt: b.dealt,
+    dealtN: b.dealtN,
+    moves: b.moves,
+    bigNext: b.bigNext,
+    rerollCharge: b.rerollCharge,
+    rerollReady: b.rerollReady,
+    rerollUsed: b.rerollUsed,
+  }));
+}
+
+function mineCellSync(b, r, c, events) {
+  const m = b.grid[r][c];
+  if (!m) return;
+  const M = MATS[m];
+  G.life.mined[m] = (G.life.mined[m] || 0) + 1;
+  G.run.mined[m] = (G.run.mined[m] || 0) + 1;
+  events.broken.push({ r, c, m });
+  if (M && M.drop) {
+    b.hand[M.drop] = (b.hand[M.drop] || 0) + 1;
+    events.haul.push({ r, c, m, res: M.drop });
+    if (M.kind === 'gem') events.gems++;
+    if (m === 'prismore') events.prisms++;
+  }
+  b.grid[r][c] = null;
+}
+
+function specialHitSync(b, m, r, c, events) {
+  G.life.seen[m] = true;
+  const h = specialHaul(m, b.def.zone);
+  b.hand[h.k] = (b.hand[h.k] || 0) + h.n;
+  b.grid[r][c] = null;
+  events.broken.push({ r, c, m });
+  events.specials.push({
+    m,
+    r,
+    c,
+    title: MATS[m].name,
+    res: h.k,
+    n: h.n,
+    sub: `+${h.n} ${DROPS[h.k][0]}`,
+  });
+}
+
+function detonateBlastSync(b, r, c, events) {
+  const queue = [[r, c]];
+  const visited = new Set([`${r},${c}`]);
+  let blasts = 0;
+  while (queue.length) {
+    const [cr, cc] = queue.shift();
+    blasts++;
+    events.blasts.push({ r: cr, c: cc });
+    // Center cell might be a Fossil/Treasure or rock (if dropped directly on top!)
+    const centerMat = b.grid[cr][cc];
+    if (centerMat && centerMat !== 'blast') {
+      if (MATS[centerMat]?.kind === 'special') specialHitSync(b, centerMat, cr, cc, events);
+      else mineCellSync(b, cr, cc, events);
+    }
+    b.grid[cr][cc] = null;
+    for (let a = cr - 1; a <= cr + 1; a++) {
+      for (let bb = cc - 1; bb <= cc + 1; bb++) {
+        if (a < 0 || bb < 0 || a >= N || bb >= N) continue;
+        const cell = b.grid[a][bb];
+        if (!cell) continue;
+        if (cell === 'blast' && !visited.has(`${a},${bb}`)) {
+          visited.add(`${a},${bb}`);
+          queue.push([a, bb]);
+          continue;
+        }
+        if (MATS[cell]?.kind === 'special') {
+          specialHitSync(b, cell, a, bb, events);
+        } else {
+          mineCellSync(b, a, bb, events);
+        }
+      }
+    }
+  }
+  return blasts;
+}
+
+function tickPotionsSync(b, events) {
+  for (const key of ['luck', 'rescue', 'sight', 'gravity']) {
+    if (G.potions[key] > 0) {
+      G.potions[key]--;
+      if (G.potions[key] === 0) {
+        events.potionsExpired.push(key);
+      }
+    }
+  }
+}
+
+function checkAllClearSync(b, events, awardPoints = true) {
+  if (b.grid.every((row) => row.every((v) => !v))) {
+    b.bigNext = 3;
+    if (awardPoints) {
+      const bonus = allClearBonus(b.def.starAt);
+      b.score += bonus;
+      events.allClear = bonus;
+      analytics.track('all_clear', { idx: b.idx, bonus, score: b.score });
+    }
+  }
+}
+
+function checkCaveInAndProtectionSync(b, events) {
+  const stuck = b.pieces.every((q) => !q || !canPlaceAnywhere(b.grid, q));
+  if (!stuck) return;
+
+  // POTION OF PROTECTION INTEGRITY FIX:
+  // Execute synchronously BEFORE animations, consume Protection (rescue = 0), clear undo, deal fresh solvable tray,
+  // and commit atomically to storage — zero infinite re-roll exploit and zero reload soft-lock!
+  if (G.potions.rescue > 0 && !b.reached) {
+    G.potions.rescue = 0; // Consumed cleanly on save!
+    G.life.seen.rescue = true;
+    if (b.undo) {
+      Object.assign(b, JSON.parse(JSON.stringify(b.undo)));
+      b.undo = null;
+    }
+    b.touched = true;
+    b.over = false;
+    b.caveSettled = true;
+    dealFreshTray(b);
+    events.protectionSaved = true;
+    analytics.track('protection_saved', { idx: b.idx, score: b.score, moves: b.moves });
+    return;
+  }
+
+  // Real cave-in
+  const fails = G.run.fails || (G.run.fails = {});
+  fails[b.idx] = (fails[b.idx] || 0) + 1;
+  G.life.caveIns++;
+  b.over = true;
+  b.caveSettled = !canLuckyDodge(b);
+  if (b.caveSettled) {
+    b.hand = {};
+  }
+  events.caveIn = true;
+  analytics.track('board_fail', { idx: b.idx, score: b.score, moves: b.moves, can_dodge: canLuckyDodge(b) });
+}
+
+function countPlacementStat(b) {
+  const pl = G.run.pl || (G.run.pl = { t: 0, z: {}, b: {} });
+  pl.t++;
+  pl.z[b.def.zone] = (pl.z[b.def.zone] || 0) + 1;
+  pl.b[b.idx] = (pl.b[b.idx] || 0) + 1;
+  saveRun();
+}
+
+// Synchronous, atomic piece placement! Commits full post-move state & saves BEFORE returning animation events.
+export function placePiece(slotIdx, r0, c0) {
+  const b = G.board;
+  if (!b || b.over || b.reached) return null;
+  const p = b.pieces[slotIdx];
+  if (!p || !fitsAt(b.grid, p, r0, c0)) return null;
+
+  const events = {
+    placed: { slotIdx, r0, c0, p },
+    lines: 0,
+    rows: [],
+    cols: [],
+    pointsGained: 0,
+    broken: [],
+    haul: [],
+    gems: 0,
+    prisms: 0,
+    specials: [],
+    blasts: [],
+    gravityCells: [],
+    allClear: 0,
+    streakGrew: false,
+    streakDimmed: false,
+    streakLost: false,
+    rerollChargedNow: false,
+    potionsExpired: [],
+    reachedThreeStars: false,
+    protectionSaved: false,
+    caveIn: false,
+    warmupCleared: false,
+  };
+
+  b.undo = cloneUndo(b);
+  p.cells.forEach(([r, c], k) => { b.grid[r0 + r][c0 + c] = p.mats[k]; });
+  const scoreBefore = b.score;
+  b.score += SCORE.block * p.cells.length;
+  b.pieces[slotIdx] = null;
+  b.moves++;
+  b.touched = true;
+
+  if (b.warmup?.active) {
+    b.warmup = null;
+    G.life.warmupDone = true;
+    events.warmupCleared = true;
+  }
+
+  const { rows, cols } = linesNow(b.grid);
+  const n = rows.length + cols.length;
+  events.lines = n;
+  events.rows = rows;
+  events.cols = cols;
+  countPlacementStat(b);
+
+  if (n > 0) {
+    const prevCombo = b.combo;
+    ({ st: b.combo, dim: b.streakDim } = stepStreak(b.combo, b.streakDim, n));
+    b.sinceClear = 0;
+    events.streakGrew = b.combo > prevCombo;
+
+    // Charge Banked Streak Re-Roll (once full on this board, stays banked until used!)
+    if (!b.rerollUsed && !b.rerollReady) {
+      b.rerollCharge = Math.min(REROLL_STREAK, b.combo);
+      if (b.rerollCharge >= REROLL_STREAK) {
+        b.rerollReady = true;
+        events.rerollChargedNow = true;
+      }
+    }
+
+    if (b.combo > G.life.records.bestCombo) G.life.records.bestCombo = b.combo;
+    if (n > G.life.records.bestLines) G.life.records.bestLines = n;
+
+    const kill = new Set();
+    rows.forEach((r) => { for (let c = 0; c < N; c++) kill.add(r * N + c); });
+    cols.forEach((c) => { for (let r = 0; r < N; r++) kill.add(r * N + c); });
+
+    const blasts = [];
+    kill.forEach((k) => {
+      const r = Math.floor(k / N), c = k % N, m = b.grid[r][c];
+      if (!m) return;
+      if (m === 'blast') { blasts.push([r, c]); return; }
+      if (MATS[m]?.kind === 'special') { specialHitSync(b, m, r, c, events); return; }
+      mineCellSync(b, r, c, events);
+    });
+
+    b.score += placePoints(0, n, b.combo, false).total;
+    for (const [br, bc] of blasts) {
+      if (b.grid[br][bc] === 'blast') detonateBlastSync(b, br, bc, events);
+    }
+    checkAllClearSync(b, events);
+  } else {
+    b.sinceClear++;
+    const had = b.combo;
+    ({ st: b.combo, dim: b.streakDim } = stepStreak(b.combo, b.streakDim, 0));
+    if (had >= 2 && !b.combo) events.streakLost = true;
+    else if (b.streakDim) events.streakDimmed = true;
+    if (!b.rerollReady && !b.rerollUsed && b.combo === 0) b.rerollCharge = 0;
+  }
+
+  // Potion of Gravity (zero points added; mines piece + orthogonal neighbors)
+  if (G.potions.gravity > 0 && Math.random() < GRAVITY_CHANCE) {
+    const hit = new Set();
+    p.cells.forEach(([r, c]) => {
+      const R = r0 + r, C = c0 + c;
+      [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]].forEach(([a, bb]) => {
+        const y = R + a, x = C + bb;
+        if (y >= 0 && x >= 0 && y < N && x < N && b.grid[y][x]) hit.add(y * N + x);
+      });
+    });
+    if (hit.size > 0) {
+      const blasts = [];
+      hit.forEach((k) => {
+        const r = Math.floor(k / N), c = k % N, m = b.grid[r][c];
+        if (!m) return;
+        events.gravityCells.push({ r, c });
+        if (m === 'blast') { blasts.push([r, c]); return; }
+        if (MATS[m]?.kind === 'special') { specialHitSync(b, m, r, c, events); return; }
+        mineCellSync(b, r, c, events);
+      });
+      for (const [br, bc] of blasts) {
+        if (b.grid[br][bc] === 'blast') detonateBlastSync(b, br, bc, events);
+      }
+      if (!events.allClear) checkAllClearSync(b, events, false);
+    }
+  }
+
+  events.pointsGained = b.score - scoreBefore;
+
+  // Rolling tray refill (atomic BEFORE saving so slot is NEVER null in saved state!)
+  b.pieces[slotIdx] = b.nextPiece;
+  if (b.nextPiece2) {
+    b.nextPiece = b.nextPiece2;
+    b.nextPiece2 = null;
+  } else {
+    b.nextPiece = dealOne(b);
+  }
+  dealAhead(b);
+
+  // Check 3-star auto-completion
+  const stars = starsFromScore(b.score, b.def.starAt);
+  if (b.def.starAt.length && stars >= 3) {
+    tickPotionsSync(b, events);
+    b.reached = true;
+    b.decided = false;
+    events.reachedThreeStars = true;
+    saveBoard();
+    analytics.track('board_three_stars', { idx: b.idx, score: b.score, moves: b.moves });
+    emit('place', events);
+    return events;
+  }
+
+  // Check cave-in BEFORE ticking potions (so Protection active on its last turn still protects!)
+  checkCaveInAndProtectionSync(b, events);
+  if (!events.caveIn && !events.protectionSaved) {
+    tickPotionsSync(b, events);
+  }
+
+  // Atomic commit BEFORE any animation plays!
+  saveBoard();
+  analytics.track('piece_place', {
+    idx: b.idx,
+    sid: p.sid,
+    cells: p.cells.length,
+    lines: n,
+    combo: b.combo,
+    score: b.score,
+    moves: b.moves,
+  });
+  emit('place', events);
+  return events;
+}
+
+// Banked Streak Re-Roll: swaps all 3 tray pieces + next piece with a fresh solvable deal (0 points)
+export function useBankedReroll() {
+  const b = G.board;
+  if (!b || b.over || b.reached || !b.rerollReady || b.rerollUsed) return false;
+  b.rerollReady = false;
+  b.rerollUsed = true;
+  b.touched = true;
+  b.undo = null;
+  dealFreshTray(b);
+  G.life.rerolls = (G.life.rerolls || 0) + 1;
+  saveBoard();
+  analytics.track('banked_reroll_used', { idx: b.idx, score: b.score, moves: b.moves });
+  emit('reroll', b);
+  return true;
+}
+
+// Drink a potion from the belt (zero points added or subtracted)
+export function drinkPotion(slotIdx) {
+  const b = G.board;
+  if (!b || b.over || b.reached) return { ok: false, reason: 'inactive' };
+  const m = G.belt[slotIdx];
+  if (!m || MATS[m]?.kind !== 'potion') return { ok: false, reason: 'invalid' };
+  if (G.potions[m] > 0) return { ok: false, reason: 'already_active', m };
+
+  G.belt[slotIdx] = null;
+  G.potions[m] = POTION_MOVES;
+  G.life.seen[m] = true;
+  b.touched = true;
+  if (m === 'sight') dealAhead(b);
+  saveBoard();
+  analytics.track('potion_drunk', { m, idx: b.idx, score: b.score, moves: b.moves });
+  emit('potion_drunk', { m, slotIdx });
+  return { ok: true, m };
+}
+
+// Equipment targeting helpers
+export function hammerBand(c) {
+  const c0 = Math.max(0, Math.min(N - 3, c - 1));
+  const out = [];
+  for (let x = c0; x < c0 + 3; x++) for (let y = 0; y < N; y++) out.push([y, x]);
+  return out;
+}
+
+export function extractorCluster(grid, r, c) {
+  if (!grid[r] || !grid[r][c]) return [];
+  const seen = new Set([r * N + c]);
+  const st = [[r, c]];
+  const out = [];
+  while (st.length) {
+    const [y, x] = st.pop();
+    const m = grid[y][x];
+    const k = MATS[m]?.kind;
+    if (k === 'ore' || k === 'gem' || (k === 'special' && m !== 'blast')) out.push([y, x]);
+    [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(([dr, dc]) => {
+      const ny = y + dr, nx = x + dc;
+      if (ny < 0 || nx < 0 || ny >= N || nx >= N) return;
+      if (!grid[ny][nx] || seen.has(ny * N + nx)) return;
+      seen.add(ny * N + nx);
+      st.push([ny, nx]);
+    });
+  }
+  return out;
+}
+
+// Synchronous, atomic equipment activation (zero points for equipment itself; lines cleared by Sledgehammer score normally)
+export function useEquipment(slotIdx, target) {
+  const b = G.board;
+  if (!b || b.over || b.reached) return null;
+  const m = G.belt[slotIdx];
+  if (!m || MATS[m]?.kind !== 'equip') return null;
+
+  const events = {
+    m,
+    broken: [],
+    haul: [],
+    gems: 0,
+    prisms: 0,
+    specials: [],
+    blasts: [],
+    sledgeMoves: [],
+    lines: 0,
+    allClear: 0,
+    reachedThreeStars: false,
+    protectionSaved: false,
+    caveIn: false,
+  };
+
+  if (m === 'drill') {
+    const hasAny = Array.from({ length: N }, (_, j) => (target.line === 'row' ? b.grid[target.k][j] : b.grid[j][target.k])).some(Boolean);
+    if (!hasAny) return { empty: true, msg: 'Nothing to drill in that line.' };
+    G.belt[slotIdx] = null;
+    G.life.seen.drill = true;
+    b.touched = true;
+    b.undo = null;
+    const blasts = [];
+    for (let j = 0; j < N; j++) {
+      const r = target.line === 'row' ? target.k : j;
+      const c = target.line === 'row' ? j : target.k;
+      const cell = b.grid[r][c];
+      if (!cell) continue;
+      if (cell === 'blast') { blasts.push([r, c]); continue; }
+      if (MATS[cell]?.kind === 'special') specialHitSync(b, cell, r, c, events);
+      else mineCellSync(b, r, c, events);
+    }
+    for (const [br, bc] of blasts) if (b.grid[br][bc] === 'blast') detonateBlastSync(b, br, bc, events);
+    checkAllClearSync(b, events, false);
+  } else if (m === 'blast') {
+    let hasAny = false;
+    for (let a = target.r - 1; a <= target.r + 1 && !hasAny; a++) {
+      for (let cc = target.c - 1; cc <= target.c + 1; cc++) {
+        if (a >= 0 && cc >= 0 && a < N && cc < N && b.grid[a][cc]) { hasAny = true; break; }
+      }
+    }
+    if (!hasAny) return { empty: true, msg: 'Nothing to blast in that 3×3 area.' };
+    G.belt[slotIdx] = null;
+    G.life.seen.blast = true;
+    b.touched = true;
+    b.undo = null;
+    // Collects center cell (INCLUDING Fossil/Treasure!) + all 8 neighbors cleanly (0 points)
+    detonateBlastSync(b, target.r, target.c, events);
+    checkAllClearSync(b, events, false);
+  } else if (m === 'sledgehammer') {
+    const band = hammerBand(target.c);
+    if (!band.some(([r, c]) => b.grid[r][c])) return { empty: true, msg: 'Nothing to drop in those columns.' };
+    const cols = [...new Set(band.map(([, x]) => x))];
+    let canFall = false;
+    for (const cc of cols) {
+      let seenEmpty = false;
+      for (let rr = N - 1; rr >= 0; rr--) {
+        if (!b.grid[rr][cc]) seenEmpty = true;
+        else if (seenEmpty) { canFall = true; break; }
+      }
+      if (canFall) break;
+    }
+    if (!canFall) return { empty: true, msg: 'Those columns are already settled at the bottom.' };
+    G.belt[slotIdx] = null;
+    G.life.seen.sledgehammer = true;
+    b.touched = true;
+    b.undo = null;
+    for (const cc of cols) {
+      let dst = N - 1;
+      for (let rr = N - 1; rr >= 0; rr--) {
+        const v = b.grid[rr][cc];
+        if (!v) continue;
+        if (rr !== dst) {
+          b.grid[dst][cc] = v;
+          b.grid[rr][cc] = null;
+          events.sledgeMoves.push({ m: v, fr: rr, fc: cc, tr: dst, tc: cc });
+        }
+        dst--;
+      }
+    }
+    const { rows, cols: fullCols } = linesNow(b.grid);
+    const n = rows.length + fullCols.length;
+    events.lines = n;
+    if (n > 0) {
+      const kill = new Set();
+      rows.forEach((y) => { for (let x = 0; x < N; x++) kill.add(y * N + x); });
+      fullCols.forEach((x) => { for (let y = 0; y < N; y++) kill.add(y * N + x); });
+      const blasts = [];
+      kill.forEach((k) => {
+        const y = Math.floor(k / N), x = k % N, mm = b.grid[y][x];
+        if (!mm) return;
+        if (mm === 'blast') { blasts.push([y, x]); return; }
+        if (MATS[mm]?.kind === 'special') { specialHitSync(b, mm, y, x, events); return; }
+        mineCellSync(b, y, x, events);
+      });
+      // Design Bible hard rule: specials & potions NEVER add or subtract points!
+      for (const [br, bc] of blasts) if (b.grid[br][bc] === 'blast') detonateBlastSync(b, br, bc, events);
+    }
+    checkAllClearSync(b, events, false);
+  } else if (m === 'extractor') {
+    const cl = extractorCluster(b.grid, target.r, target.c);
+    if (!cl.length) return { empty: true, msg: 'No ore, gems, or finds in that cluster.' };
+    G.belt[slotIdx] = null;
+    G.life.seen.extractor = true;
+    b.touched = true;
+    b.undo = null;
+    for (const [y, x] of cl) {
+      const mm = b.grid[y][x];
+      if (MATS[mm]?.kind === 'special') specialHitSync(b, mm, y, x, events);
+      else mineCellSync(b, y, x, events);
+    }
+    checkAllClearSync(b, events, false);
+  }
+
+  const stars = starsFromScore(b.score, b.def.starAt);
+  if (b.def.starAt.length && stars >= 3) {
+    b.reached = true;
+    b.decided = false;
+    events.reachedThreeStars = true;
+  } else {
+    checkCaveInAndProtectionSync(b, events);
+  }
+
+  saveBoard();
+  analytics.track('equipment_used', { m, idx: b.idx, score: b.score });
+  emit('equipment_used', events);
+  return events;
+}
+
+// Hints (5 / 10 / 20 coal, max 3 per board)
+export function nextHintCost() {
+  const b = G.board;
+  if (!b) return null;
+  return HINT_COSTS[b.hintsUsed] || null;
+}
+
+export function computeHint() {
+  const b = G.board;
+  const cost = nextHintCost();
+  if (!b || !cost || (G.bank.coal || 0) < cost) return null;
+  const [lo, hi] = occBits(b.grid);
+  const ranked = rankMoves(lo, hi, b.pieces.map((p) => (p ? SHAPES[p.sid] : null)), b.nextPiece ? SHAPES[b.nextPiece.sid] : null);
+  if (!ranked.length) return null;
+  G.bank.coal -= cost;
+  b.hintsUsed++;
+  b.touched = true;
+  G.life.hints++;
+  saveBoard();
+  const best = ranked[0];
+  analytics.track('hint_used', { idx: b.idx, cost, sid: b.pieces[best.i].sid });
+  return { i: best.i, r0: best.pl.r0, c0: best.pl.c0, cost };
+}
+
+// Mine Cart Exit (at 1★+) & Banking the Board
+export function triggerCartExit() {
+  const b = G.board;
+  if (!b || b.over || b.reached) return false;
+  if (starsFromScore(b.score, b.def.starAt) < 1) return false;
+  b.reached = true;
+  b.decided = false;
+  saveBoard();
+  emit('board_reached', b);
+  return true;
+}
+
+export function bankCurrentBoard() {
+  const b = G.board;
+  if (!b || !b.reached || b.decided) return null;
+  const stars = starsFromScore(b.score, b.def.starAt);
+  if (stars < 1) return null;
+  b.decided = true;
+
+  const idx = b.idx;
+  const today = G.run.day || todayKey();
+  const clearBonus = 150 + 100 * zoneOfIdx(idx);
+  const sb = starBonus(stars, b.def.target);
+  const totalPts = b.score + clearBonus + sb;
+
+  // Move haul into permanent bank
+  const haul = { ...b.hand };
+  Object.entries(haul).forEach(([k, v]) => {
+    G.bank[k] = (G.bank[k] || 0) + v;
+  });
+  b.hand = {};
+
+  if (!G.life.firstDay) G.life.firstDay = today;
+  touchStreak(G.life, today);
+  if (!G.run.done.includes(idx)) {
+    G.run.done.push(idx);
+    G.life.cleared++;
+  }
+  if (G.run.lastClear !== today) {
+    G.run.lastClear = today;
+    G.run.days = (G.run.days || 0) + 1;
+    G.life.days++;
+  }
+  const prevStars = G.run.stars[idx] || 0;
+  if (stars > prevStars) {
+    G.life.stars += stars - prevStars;
+    G.run.stars[idx] = stars;
+  }
+  const prevScore = G.run.scores[idx] || 0;
+  if (totalPts > prevScore) {
+    G.life.points += totalPts - prevScore;
+    G.run.scores[idx] = totalPts;
+  }
+  G.run.boardBest = G.run.boardBest || {};
+  if (b.score > (G.run.boardBest[idx] || 0)) G.run.boardBest[idx] = b.score;
+
+  G.life.records.deepest = Math.max(G.life.records.deepest || 0, zoneOfIdx(idx));
+  G.life.records.bestBoard = Math.max(G.life.records.bestBoard || 0, totalPts);
+
+  saveRun();
+  saveProfile();
+  clearBoardSave();
+  G.board = null;
+  analytics.track('board_complete', { idx, tag: boardTag(idx), stars, score: b.score, totalPts });
+  emit('board_banked', { idx, stars, totalPts, haul });
+  return { idx, stars, totalPts, haul };
+}
+
+export function canLuckyDodge(b = G.board) {
+  if (!b || b.dodgeUsed || !b.undo) return false;
+  return Object.values(b.hand || {}).reduce((a, v) => a + (v || 0), 0) > 0;
+}
+
+export function useLuckyDodge() {
+  const b = G.board;
+  if (!b || !b.over || !canLuckyDodge(b)) return false;
+  const before = { ...b.hand };
+  b.dodgeUsed = true;
+  Object.assign(b, JSON.parse(JSON.stringify(b.undo)));
+  b.undo = null;
+  b.touched = true;
+  b.over = false;
+  b.caveSettled = true;
+  // Half the board haul (rounded in player's favor)
+  Object.keys(before).forEach((k) => {
+    const v = b.hand[k] || 0;
+    const give = Math.floor(v / 2);
+    if (give) b.hand[k] = v - give;
+  });
+  dealFreshTray(b);
+  G.life.seen.dodge = true;
+  saveBoard();
+  analytics.track('lucky_dodge', { idx: b.idx, score: b.score, moves: b.moves });
+  emit('lucky_dodge', b);
+  return true;
+}
+
+export function abandonBoard() {
+  clearBoardSave();
+  G.board = null;
+  emit('board_abandoned');
+}
+
+// Crafting & Forging (only from Camp on the Map!)
+export function forgeNextTool() {
+  const nextTier = (G.run.tool || 0) + 1;
+  if (nextTier >= TOOLS.length) return { ok: false, reason: 'max' };
+  const neededBoard = Z_START[nextTier] - 1;
+  if (!isDone(neededBoard)) return { ok: false, reason: 'not_reached', layer: ZONES[nextTier - 1].name };
+  const cost = toolCost(nextTier);
+  if (!canAfford(cost)) return { ok: false, reason: 'short', cost };
+  spendCost(cost);
+  G.run.tool = nextTier;
+  G.life.seen['tool_' + TOOLS[nextTier].id] = true;
+  saveRun();
+  saveProfile();
+  analytics.track('tool_forged', { tier: nextTier, id: TOOLS[nextTier].id });
+  emit('tool_forged', { tier: nextTier, tool: TOOLS[nextTier], zone: ZONES[nextTier] });
+  return { ok: true, tier: nextTier, tool: TOOLS[nextTier], zone: ZONES[nextTier] };
+}
+
+export function forgePrismKey() {
+  if (G.run.prismKey) return { ok: false, reason: 'already_forged' };
+  if (!isDone(CORE_IDX - 1)) return { ok: false, reason: 'not_reached' };
+  if (!canAfford(PRISM_KEY.cost)) return { ok: false, reason: 'short', cost: PRISM_KEY.cost };
+  spendCost(PRISM_KEY.cost);
+  G.run.prismKey = true;
+  G.life.seen.prism_key = true;
+  saveRun();
+  saveProfile();
+  analytics.track('prism_key_forged', { days: G.run.days });
+  emit('prism_key_forged', PRISM_KEY);
+  return { ok: true };
+}
+
+export function buildWorkshopItem(id) {
+  const w = WORKSHOP[id];
+  if (!w) return { ok: false, reason: 'invalid' };
+  const wk = G.run.wk || (G.run.wk = {});
+  if (wk[id]) return { ok: false, reason: 'already_built' };
+  if (w.needs && !wk[w.needs]) return { ok: false, reason: 'needs_prev' };
+  if (w.stars) {
+    if (runStarsEarned() < w.stars) return { ok: false, reason: 'short_stars', need: w.stars };
+  } else if (!canAfford(w.cost)) {
+    return { ok: false, reason: 'short', cost: w.cost };
+  }
+  spendCost(w.cost);
+  wk[id] = 1;
+  G.life.seen['ws_' + id] = true;
+  G.belt = sanitizeBelt(G.belt, beltCap());
+  saveRun();
+  saveProfile();
+  analytics.track('workshop_built', { id });
+  emit('workshop_built', { id, item: w });
+  return { ok: true, item: w };
+}
+
+export function craftRecipe(m) {
+  const rc = RECIPES.find((r) => r.m === m);
+  if (!rc) return { ok: false, reason: 'invalid' };
+  const wk = G.run.wk || {};
+  const req = rc.kind === 'equip' ? 'bench' : 'table';
+  if (!wk[req]) return { ok: false, reason: 'needs_station', station: WORKSHOP[req].name };
+  if (!canAfford(rc.cost)) return { ok: false, reason: 'short', cost: rc.cost };
+  const slot = beltFreeSlot();
+  if (slot < 0) return { ok: false, reason: 'belt_full' };
+  spendCost(rc.cost);
+  G.belt[slot] = rc.m;
+  G.life.specialsCrafted++;
+  G.life.seen[rc.m] = true;
+  saveProfile();
+  analytics.track('item_crafted', { m: rc.m, kind: rc.kind });
+  emit('item_crafted', { m: rc.m, slot, rc });
+  return { ok: true, slot, rc };
+}
+
+export function swapBeltSlots(a, b) {
+  const cap = beltCap();
+  if (a < 0 || b < 0 || a >= cap || b >= cap || a === b) return false;
+  const tmp = G.belt[a];
+  G.belt[a] = G.belt[b];
+  G.belt[b] = tmp;
+  saveProfile();
+  emit('belt_changed');
+  return true;
+}
+
+export function dropBeltSlot(idx) {
+  const cap = beltCap();
+  if (idx < 0 || idx >= cap || !G.belt[idx]) return false;
+  G.belt[idx] = null;
+  saveProfile();
+  emit('belt_changed');
+  return true;
+}
+
+export function completeAncientCore(playerName = 'Miner') {
+  const cleanName = String(playerName || 'Miner').trim().slice(0, 18) || 'Miner';
+  const total = runTotalScore();
+  const stars = runStarsEarned();
+  const days = Math.max(1, G.run.days || 1);
+  G.life.lastName = cleanName;
+  G.life.runs = (G.life.runs || 0) + 1;
+  G.life.zones[String(ZONES.length - 1)] = true;
+  G.life.records.deepest = ZONES.length - 1;
+  G.life.records.bestRun = Math.max(G.life.records.bestRun || 0, total);
+  G.life.hall = [...(G.life.hall || []), { name: cleanName, total, days, stars, day: G.run.day }].slice(-10);
+
+  G.fragments = Math.min(5, (G.fragments || 0) + 1);
+  G.run = freshRun(todayKey());
+  G.bank = {};
+  G.belt = [null, null, null];
+  G.potions = { luck: 0, rescue: 0, sight: 0, gravity: 0 };
+  G.board = null;
+  clearBoardSave();
+  saveRun();
+  saveProfile();
+  analytics.track('core_completed', { fragments: G.fragments, total, stars, days });
+  emit('core_completed', { fragments: G.fragments, total, stars, days });
+}

@@ -1,0 +1,95 @@
+// Atomic offline-first localStorage persistence under dedicated `deepcore-agy-*` keys.
+// Never collides with DeepCore v3.0.1 saves, never rolls back progress on missed days,
+// and strictly validates saved boards so partial/corrupted state is impossible.
+import { BOARD_COUNT, MATS, RECIPES } from './data.js';
+import { N, SHAPES } from './core.js';
+
+export const K_PROFILE = 'deepcore-agy-profile';
+export const K_RUN = 'deepcore-agy-run';
+export const K_BOARD = 'deepcore-agy-board';
+export const K_LIFE = 'deepcore-agy-life';
+export const K_SETTINGS = 'deepcore-agy-settings';
+
+let suppressWrites = false;
+
+export function setSuppressWrites(flag) {
+  suppressWrites = !!flag;
+}
+
+export function lsGet(key) {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function lsSet(key, val) {
+  if (suppressWrites) return;
+  try {
+    localStorage.setItem(key, JSON.stringify(val));
+  } catch {}
+}
+
+export function lsDel(key) {
+  try {
+    localStorage.removeItem(key);
+  } catch {}
+}
+
+export function clearAllGameStorage() {
+  suppressWrites = true;
+  try {
+    Object.keys(localStorage)
+      .filter((k) => k.startsWith('deepcore-agy-') && k !== 'deepcore-agy-aid' && k !== 'deepcore-agy-analytics')
+      .forEach((k) => localStorage.removeItem(k));
+  } catch {}
+}
+
+export function validBoardSave(b) {
+  try {
+    if (!b || typeof b !== 'object') return false;
+    if (!Array.isArray(b.grid) || b.grid.length !== N || !b.grid.every((r) => Array.isArray(r) && r.length === N)) return false;
+    if (!Array.isArray(b.pieces) || b.pieces.length !== 3) return false;
+    // Atomic invariant: an active non-over non-reached saved board must never have an empty tray slot!
+    if (!b.over && !b.reached && b.pieces.some((p) => !p)) return false;
+    const validPiece = (p) => !p || (
+      Array.isArray(p.cells) &&
+      Array.isArray(p.mats) &&
+      p.cells.length === p.mats.length &&
+      Number.isInteger(p.sid) &&
+      !!SHAPES[p.sid]
+    );
+    if (!b.pieces.every(validPiece)) return false;
+    if (!validPiece(b.nextPiece) || !validPiece(b.nextPiece2)) return false;
+    if (!Number.isInteger(b.idx) || b.idx < 0 || b.idx >= BOARD_COUNT) return false;
+    if (typeof b.score !== 'number' || Number.isNaN(b.score)) return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function sanitizeMat(m) {
+  if (!m) return null;
+  if (MATS[m]) return m;
+  return 'copper';
+}
+
+export function sanitizeBelt(arr, cap) {
+  const out = [null, null, null];
+  if (!Array.isArray(arr)) return out;
+  let cursor = 0;
+  for (let i = 0; i < arr.length; i++) {
+    const m = arr[i];
+    if (!m || !RECIPES.some((r) => r.m === m)) continue;
+    if (i < cap && !out[i]) {
+      out[i] = m;
+    } else {
+      while (cursor < cap && out[cursor]) cursor++;
+      if (cursor < cap) out[cursor] = m;
+    }
+  }
+  return out;
+}
