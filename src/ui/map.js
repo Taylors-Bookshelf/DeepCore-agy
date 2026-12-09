@@ -29,9 +29,10 @@ export function createMapController(nav) {
     }
 
     const W = Math.min(window.innerWidth, 460);
-    const ts = W / 10;
+    const ts = Math.floor(W / 10);
+    const canvasW = ts * 10;
     const inner = document.getElementById('mapInner');
-    inner.style.width = `${W}px`;
+    inner.style.width = `${canvasW}px`;
     inner.style.height = `${Math.round(ROWS * ts)}px`;
 
     let maxY = 6.5;
@@ -39,7 +40,7 @@ export function createMapController(nav) {
       if ((isUnlocked(i) || isGateWaiting(i)) && n.y > maxY) maxY = n.y;
     });
 
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const dpr = Math.max(1, Math.min(3, window.devicePixelRatio || 1));
     drawMap(document.getElementById('mapCanvas'), ts, mapData, {
       dug: (i) => isUnlocked(i),
       maxY,
@@ -62,20 +63,20 @@ export function createMapController(nav) {
     const overlay = document.getElementById('mapOverlay');
     overlay.innerHTML = '';
 
-    // 1. Clean Layer Headers positioned strictly inside HEADER_BAND (zero overlap with nodes!)
+    // 1. Clean Layer Headers (Forest sits high in open sky with zero black bar; underground sits in HEADER_BAND)
     ZONES.forEach((z, zi) => {
       if (zi > 0 && !isUnlocked(Z_START[zi]) && !isGateWaiting(Z_START[zi])) return;
       const hdr = document.createElement('div');
-      hdr.className = 'zone-header';
+      hdr.className = `zone-header${zi === 0 ? ' zone-header-forest' : ''}`;
       hdr.dataset.zone = String(zi);
-      const topPx = (zi === 0 ? 4.35 : ZONE_TOP[zi] + 0.25) * ts;
+      const topPx = (zi === 0 ? 0.42 : ZONE_TOP[zi] + 0.25) * ts;
       hdr.style.top = `${Math.round(topPx)}px`;
       const zs = zoneStars(zi);
       hdr.innerHTML = `<strong>${z.name}</strong><span>${zs.max ? `★ ${zs.got}/${zs.max}` : 'FINALE'}</span>`;
       overlay.append(hdr);
     });
 
-    // 2. Mining Camp buttons beside the first board of every unlocked layer (opens Full-Screen Forge & Craft!)
+    // 2. Mining Camp tent+workbench buttons beside the first board of every unlocked layer (opens Camp Forge & Craft!)
     mapData.camps.forEach((camp) => {
       if (!isUnlocked(camp.idx)) return;
       const btn = document.createElement('button');
@@ -85,7 +86,7 @@ export function createMapController(nav) {
       btn.style.left = `${(camp.x * ts).toFixed(1)}px`;
       btn.style.top = `${(camp.y * ts).toFixed(1)}px`;
       btn.title = `${ZONES[camp.zone].name} Camp — Open Forge & Craft`;
-      btn.innerHTML = `<img src="${spriteUrl('icon_workbench')}" alt="" class="pix"><span>Camp</span>`;
+      btn.innerHTML = `<img src="${spriteUrl('hud_home')}" alt="" class="pix"><span>Camp</span>`;
       btn.onclick = () => nav.openCraft(camp.zone);
       overlay.append(btn);
     });
@@ -93,7 +94,8 @@ export function createMapController(nav) {
     // 3. Board Nodes
     const sb = getSavedBoard();
     const richSet = ironRichBoards(G.run.seed);
-    let focusIdx = opts.justDone !== undefined ? Math.min(BOARD_COUNT - 1, opts.justDone + 1) : (sb ? sb.idx : Math.min(frontier(), BOARD_COUNT - 1));
+    const savedValid = sb && isUnlocked(sb.idx);
+    let focusIdx = opts.justDone !== undefined ? Math.min(BOARD_COUNT - 1, opts.justDone + 1) : (savedValid ? sb.idx : Math.min(frontier(), BOARD_COUNT - 1));
 
     mapData.nodes.forEach((pos, i) => {
       if (!isUnlocked(i) && !isGateWaiting(i)) return;
@@ -246,7 +248,7 @@ export function createMapController(nav) {
 
   document.getElementById('ndClose').addEventListener('click', () => document.getElementById('nodeDialog').close());
   document.getElementById('mapHomeBtn').addEventListener('click', () => nav.openHome());
-  document.getElementById('mapCampBtn').addEventListener('click', () => nav.openCraft(currentZone()));
+  document.getElementById('mapGuideBtn').addEventListener('click', () => nav.openGuide('Play'));
 
   return {
     openMap(opts = {}) {

@@ -91,17 +91,17 @@ export const MATS = {
 
 export const tierOf = (d) => (d < 0.2 ? 'Easy' : d < 0.5 ? 'Medium' : d < 0.8 ? 'Hard' : 'Expert');
 
-// Always-Dark Luminous Cavern per-layer palettes (locked in full_art_review_v6.html)
+// Always-Dark Luminous Cavern per-layer palettes (brightened for comfortable phone legibility & contrast)
 export const LAYER_PALETTES = {
-  f1:     { shell: '#172420', well: '#0D1613', cell: '#172420', badgeBg: '#86EFAC', rock: 'grass',    secondary: 'log' },
-  forest: { shell: '#1D1A16', well: '#110F0C', cell: '#1D1A16', badgeBg: '#FDBA74', rock: 'dirt',     secondary: 'log' },
-  lime:   { shell: '#1C2026', well: '#101318', cell: '#1B1F26', badgeBg: '#E2E8F0', rock: 'stone',    secondary: 'dirt' },
-  slate:  { shell: '#161D2B', well: '#0C1019', cell: '#161E2E', badgeBg: '#93C5FD', rock: 'deep',     secondary: 'stone' },
-  gran:   { shell: '#241B20', well: '#140F12', cell: '#231A1F', badgeBg: '#F9A8D4', rock: 'granite',  secondary: 'deep' },
-  basalt: { shell: '#171829', well: '#0D0E1A', cell: '#17192C', badgeBg: '#C4B5FD', rock: 'obsidian', secondary: 'granite' },
-  magma:  { shell: '#291514', well: '#170B0A', cell: '#281413', badgeBg: '#FB923C', rock: 'ember',    secondary: 'obsidian' },
-  crust:  { shell: '#1F142B', well: '#120B1A', cell: '#1E132B', badgeBg: '#E879F9', rock: 'crust',    secondary: 'ember' },
-  core:   { shell: '#160A1E', well: '#0D0514', cell: '#1A0B24', badgeBg: '#E879F9', rock: 'crust',    secondary: 'crust' },
+  f1:     { shell: '#22332C', well: '#141E1A', cell: '#2B4038', badgeBg: '#86EFAC', rock: 'grass',    secondary: 'log' },
+  forest: { shell: '#2C251F', well: '#1A1612', cell: '#372F27', badgeBg: '#FDBA74', rock: 'dirt',     secondary: 'log' },
+  lime:   { shell: '#2D323D', well: '#1C2028', cell: '#383E4B', badgeBg: '#E2E8F0', rock: 'stone',    secondary: 'dirt' },
+  slate:  { shell: '#232E42', well: '#151B28', cell: '#2E3C54', badgeBg: '#93C5FD', rock: 'deep',     secondary: 'stone' },
+  gran:   { shell: '#352730', well: '#20171D', cell: '#42313C', badgeBg: '#F9A8D4', rock: 'granite',  secondary: 'deep' },
+  basalt: { shell: '#24273F', well: '#151728', cell: '#303452', badgeBg: '#C4B5FD', rock: 'obsidian', secondary: 'granite' },
+  magma:  { shell: '#3A211F', well: '#231312', cell: '#482927', badgeBg: '#FB923C', rock: 'ember',    secondary: 'obsidian' },
+  crust:  { shell: '#302142', well: '#1D1329', cell: '#3E2B54', badgeBg: '#E879F9', rock: 'crust',    secondary: 'ember' },
+  core:   { shell: '#241436', well: '#140B20', cell: '#311C47', badgeBg: '#E879F9', rock: 'crust',    secondary: 'crust' },
 };
 
 // 7 layers x 8 boards + Ancient Core (57 boards total)

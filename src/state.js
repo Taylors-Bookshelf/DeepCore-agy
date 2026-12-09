@@ -93,7 +93,7 @@ export function defaultSettings() {
     reduce: mediaReduce,
     large: false,
     sfxOn: true,
-    musicOn: false,
+    musicOn: true,
     sfxVol: 70,
     musicVol: 50,
   };

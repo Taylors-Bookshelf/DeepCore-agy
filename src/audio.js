@@ -14,7 +14,7 @@ let musicHold = false;
 
 const audioState = {
   sfxOn: true,
-  musicOn: false,
+  musicOn: true,
   sfxVol: 70,
   musicVol: 50,
   reduceMotion: false,

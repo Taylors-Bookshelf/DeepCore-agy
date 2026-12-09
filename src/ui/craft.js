@@ -28,8 +28,7 @@ const PIXEL_LOCK_SVG = '<svg viewBox="0 0 12 14" width="16" height="18" shape-re
 export function createCraftController(nav) {
   let campZone = 0;
   let selectedSlot = -1;
-  let equipOpen = true;
-  let potionOpen = false;
+  let activeTab = 'tools'; // 'tools' | 'equip' | 'potions'
 
   function costChipsHtml(cost) {
     return `<div class="cost-row">${Object.entries(cost).map(([k, v]) => {
@@ -183,9 +182,11 @@ export function createCraftController(nav) {
       document.getElementById('forgeToolBtn').onclick = handleForgeTool;
     }
 
-    // Prism Key Card
+    // Prism Key Card (calm styling in early layers, glowing Prism accent from Basalt onward)
     const keyCard = document.getElementById('craftPrismKeyCard');
     const reachedCoreGate = isDone(CORE_IDX - 1);
+    const showPrismGlow = !!(G.run.prismKey || reachedCoreGate || (G.bank.prismore || 0) > 0 || campZone >= 4);
+    keyCard.classList.toggle('prism-key-card', showPrismGlow);
     if (G.run.prismKey) {
       keyCard.innerHTML = `<img src="${spriteUrl('icon_prism_key')}" alt="" class="pix craft-card-ic glow-prism">`
         + `<div class="craft-card-mid"><strong>Prism Key Forged</strong><p>The Ancient Core below The Crust is unlocked!</p></div>`;
@@ -194,7 +195,7 @@ export function createCraftController(nav) {
       const sub = reachedCoreGate
         ? PRISM_KEY.desc
         : 'Prism Ore appears rarely in Basalt, then regularly in Magmastone and The Crust.';
-      keyCard.innerHTML = `<img src="${spriteUrl('icon_prism_key')}" alt="" class="pix craft-card-ic glow-prism">`
+      keyCard.innerHTML = `<img src="${spriteUrl('icon_prism_key')}" alt="" class="pix craft-card-ic${showPrismGlow ? ' glow-prism' : ''}">`
         + `<div class="craft-card-mid"><strong>${PRISM_KEY.name}</strong><p>${sub}</p>${costChipsHtml(PRISM_KEY.cost)}</div>`
         + `<button id="forgePrismKeyBtn" type="button" class="${canKey ? 'px-btn-gold' : 'px-btn'} btn-sm"${canKey ? '' : ' disabled'}>Forge</button>`;
       document.getElementById('forgePrismKeyBtn').onclick = handleForgePrismKey;
@@ -252,42 +253,45 @@ export function createCraftController(nav) {
 
   function renderStationsAndRecipes() {
     const wk = G.run.wk || {};
-    const stationsEl = document.getElementById('craftStations');
-    stationsEl.innerHTML = '';
-
-    ['bench', 'table'].forEach((id) => {
-      if (wk[id]) return;
-      const w = WORKSHOP[id];
+    const renderStationSlot = (slotId, stationId) => {
+      const slot = document.getElementById(slotId);
+      if (!slot) return;
+      slot.innerHTML = '';
+      if (wk[stationId]) {
+        slot.hidden = true;
+        return;
+      }
+      slot.hidden = false;
+      const w = WORKSHOP[stationId];
       const can = canAfford(w.cost);
       const card = document.createElement('div');
-      card.className = 'px-well craft-card';
+      card.className = 'px-well craft-card station-card';
       card.innerHTML = `<img src="${spriteUrl(w.sprite)}" alt="" class="pix craft-card-ic">`
         + `<div class="craft-card-mid"><strong>Build ${w.name}</strong><p>${w.desc}</p>${costChipsHtml(w.cost)}</div>`
         + `<button type="button" class="${can ? 'px-btn-gold' : 'px-btn'} btn-sm"${can ? '' : ' disabled'}>Build</button>`;
       card.querySelector('button').onclick = async () => {
         const ok = await nav.ask(`Build ${w.name}?`, w.desc, 'Build', 'Cancel');
         if (!ok) return;
-        const res = buildWorkshopItem(id);
+        const res = buildWorkshopItem(stationId);
         if (res.ok) {
           SND.build();
-          if (id === 'bench') equipOpen = true;
-          if (id === 'table') potionOpen = true;
           showToast(`${w.name} built!`);
           renderCraft();
         }
       };
-      stationsEl.append(card);
-    });
+      slot.append(card);
+    };
 
     const renderList = (containerId, kind, stationId, verb) => {
       const box = document.getElementById(containerId);
       const unlocked = !!wk[stationId];
       box.innerHTML = '';
+      box.classList.toggle('locked-list', !unlocked);
       RECIPES.filter((r) => r.kind === kind).forEach((rc) => {
         const M = MATS[rc.m];
         const can = unlocked && canAfford(rc.cost) && beltFreeSlot() >= 0;
         const card = document.createElement('div');
-        card.className = 'px-well craft-card';
+        card.className = `px-well craft-card${unlocked ? '' : ' muted-card'}`;
         card.dataset.recipe = rc.m;
         card.innerHTML = `<img src="${spriteUrl(rc.m)}" alt="" class="pix craft-card-ic">`
           + `<div class="craft-card-mid"><strong>${M.name}</strong><p>${rc.desc}</p>${costChipsHtml(rc.cost)}</div>`
@@ -318,21 +322,34 @@ export function createCraftController(nav) {
       });
     };
 
-    const eqBtn = document.getElementById('toggleEquipBtn');
-    const eqMeta = document.getElementById('toggleEquipMeta');
-    const eqList = document.getElementById('craftEquipList');
-    eqBtn.setAttribute('aria-expanded', String(equipOpen));
-    eqMeta.textContent = wk.bench ? (equipOpen ? '▾' : '▸') : 'Needs Workbench';
-    eqList.hidden = !equipOpen;
+    renderStationSlot('craftBenchSlot', 'bench');
+    renderStationSlot('craftTableSlot', 'table');
     renderList('craftEquipList', 'equip', 'bench', 'Craft');
-
-    const poBtn = document.getElementById('togglePotionBtn');
-    const poMeta = document.getElementById('togglePotionMeta');
-    const poList = document.getElementById('craftPotionList');
-    poBtn.setAttribute('aria-expanded', String(potionOpen));
-    poMeta.textContent = wk.table ? (potionOpen ? '▾' : '▸') : 'Needs Brewing Table';
-    poList.hidden = !potionOpen;
     renderList('craftPotionList', 'potion', 'table', 'Brew');
+  }
+
+  function syncTabs() {
+    const wk = G.run.wk || {};
+    const curTier = G.run.tool || 0;
+    const nextTier = curTier + 1 < TOOLS.length ? curTier + 1 : -1;
+    const toolReady = (nextTier > 0 && isDone(Z_START[nextTier] - 1) && canAfford(toolCost(nextTier)))
+      || (!G.run.prismKey && isDone(CORE_IDX - 1) && canAfford(PRISM_KEY.cost));
+    const equipReady = (!wk.bench && canAfford(WORKSHOP.bench.cost))
+      || (!!wk.bench && beltFreeSlot() >= 0 && RECIPES.some((r) => r.kind === 'equip' && canAfford(r.cost)));
+    const potionReady = (!wk.table && canAfford(WORKSHOP.table.cost))
+      || (!!wk.table && beltFreeSlot() >= 0 && RECIPES.some((r) => r.kind === 'potion' && canAfford(r.cost)));
+
+    const readyMap = { tools: toolReady, equip: equipReady, potions: potionReady };
+    document.querySelectorAll('#craftTabs .craft-tab').forEach((btn) => {
+      const t = btn.dataset.tab;
+      const on = t === activeTab;
+      btn.classList.toggle('active', on);
+      btn.classList.toggle('has-ready', !!readyMap[t] && !on);
+      btn.setAttribute('aria-selected', String(on));
+    });
+    document.getElementById('craftPanelTools').hidden = activeTab !== 'tools';
+    document.getElementById('craftPanelEquip').hidden = activeTab !== 'equip';
+    document.getElementById('craftPanelPotions').hidden = activeTab !== 'potions';
   }
 
   function renderCraft() {
@@ -341,15 +358,16 @@ export function createCraftController(nav) {
     renderStash();
     renderToolsAndKey();
     renderStationsAndRecipes();
+    syncTabs();
   }
 
-  document.getElementById('toggleEquipBtn').addEventListener('click', () => {
-    equipOpen = !equipOpen;
-    renderStationsAndRecipes();
-  });
-  document.getElementById('togglePotionBtn').addEventListener('click', () => {
-    potionOpen = !potionOpen;
-    renderStationsAndRecipes();
+  document.querySelectorAll('#craftTabs .craft-tab').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      activeTab = btn.dataset.tab;
+      syncTabs();
+      const sc = document.querySelector('#screenCraft .craft-scroll');
+      if (sc) sc.scrollTop = 0;
+    });
   });
   document.getElementById('craftBackBtn').addEventListener('click', () => nav.openMap());
   document.getElementById('fmDoneBtn').addEventListener('click', () => {
@@ -361,8 +379,13 @@ export function createCraftController(nav) {
     openCraft(zoneIdx = 0) {
       campZone = zoneIdx;
       selectedSlot = -1;
+      activeTab = 'tools';
       nav.showScreen('craft');
       renderCraft();
+    },
+    setTab(tab) {
+      activeTab = tab;
+      syncTabs();
     },
     renderCraft,
   };

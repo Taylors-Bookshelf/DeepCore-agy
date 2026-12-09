@@ -195,8 +195,8 @@ export function drawMap(cv, ts, m, st, dpr = 1) {
     }
   }
 
-  // Subtle depth shading so nodes & paths pop clearly
-  x.fillStyle = 'rgba(8, 7, 14, 0.34)';
+  // Subtle depth shading so nodes & paths pop clearly without muddying rock textures
+  x.fillStyle = 'rgba(8, 7, 14, 0.22)';
   x.fillRect(0, (SURFACE + 1) * ts, W, (ROWS - SURFACE - 1) * ts);
 
   // Surface pixel trees

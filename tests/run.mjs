@@ -101,15 +101,40 @@ try {
     await test('Pure Just-In-Time Onboarding: new player drops straight into F-1 Topsoil with Move-1 Warmup', async () => {
       await page.click('#homePlayBtn');
       await page.waitForSelector('#screenBoard:not([hidden])');
-      const state = await page.evaluate(() => ({
-        idx: window.__deepcore.G.board.idx,
-        rock: window.__deepcore.G.board.def.rock,
-        warmup: window.__deepcore.G.board.warmup,
-        warmupVisible: !document.getElementById('warmupPill').hidden,
-      }));
+      const state = await page.evaluate(() => {
+        const dc = window.__deepcore;
+        const fillStyle = document.getElementById('railFill').style.width;
+        const cartLeft = parseFloat(document.getElementById('mineCartWrap').style.left || '0');
+        const fxRect = document.getElementById('fxCanvas').getBoundingClientRect();
+        const boardRect = document.getElementById('boardCanvas').getBoundingClientRect();
+        const nextStyle = getComputedStyle(document.getElementById('nextBay'));
+        return {
+          idx: dc.G.board.idx,
+          rock: dc.G.board.def.rock,
+          warmup: dc.G.board.warmup,
+          warmupVisible: !document.getElementById('warmupPill').hidden,
+          musicDefault: dc.G.settings.musicOn,
+          fillStyle,
+          cartLeft,
+          fxW: Math.round(fxRect.width),
+          fxH: Math.round(fxRect.height),
+          vw: window.innerWidth,
+          vh: window.innerHeight,
+          boardW: boardRect.width,
+          nextBorderTop: nextStyle.borderTopWidth,
+          nextBg: nextStyle.backgroundColor,
+        };
+      });
       assert.equal(state.idx, 0);
       assert.equal(state.rock, 'grass', 'F-1 must use mossy Topsoil (grass)');
       assert.ok(state.warmup?.active && state.warmupVisible, 'F-1 must show gentle Move-1 warmup');
+      assert.equal(state.musicDefault, true, 'Music must default to ON');
+      assert.equal(parseFloat(state.fillStyle || '0'), 0, 'Mine cart rail fill must be 0% at 0 placements');
+      assert.ok(state.cartLeft <= 2, `Mine cart must start parked at left (<=2%), got ${state.cartLeft}%`);
+      assert.equal(state.fxW, state.vw, 'FX canvas CSS width must match viewport width (Retina coordinate safety)');
+      assert.equal(state.fxH, state.vh, 'FX canvas CSS height must match viewport height (Retina coordinate safety)');
+      assert.ok(state.boardW >= state.vw * 0.88, `Board width (${state.boardW}) must fill >= 88% of ${state.vw}px screen`);
+      assert.equal(state.nextBorderTop, '0px', 'NEXT area must not have a bounding rectangle border');
 
       // Capture Standard iPhone F-1 screenshot
       await page.screenshot({ path: path.join(SHOT_DIR, 'iphone-390x844-board-f1.png') });
@@ -125,6 +150,17 @@ try {
           warmupDone: dc.G.life.warmupDone,
         };
       });
+      await page.waitForTimeout(120);
+      // Verify FX canvas draws particles/flyers cleanly across the board area (not stuck off-screen)
+      const fxDrawn = await page.evaluate(() => {
+        const cv = document.getElementById('fxCanvas');
+        const ctx = cv.getContext('2d');
+        const data = ctx.getImageData(0, 0, cv.width, cv.height).data;
+        let nonZero = 0;
+        for (let i = 3; i < data.length; i += 4) if (data[i] > 0) { nonZero++; break; }
+        return nonZero > 0;
+      });
+      assert.ok(fxDrawn, 'Line-clear / ore-collection overlay FX must render visibly');
       assert.ok(res.score >= 130, `Expected line-clear points >= 130, got ${res.score}`);
       assert.ok((res.hand.bone || 0) >= 2 && (res.hand.coal || 0) >= 1, 'Move-1 clear should mine Bone and Coal');
       assert.equal(res.warmup, null);
@@ -507,13 +543,50 @@ try {
       await page.waitForTimeout(300);
       await page.screenshot({ path: path.join(SHOT_DIR, 'iphone-390x844-board-basalt.png') });
 
-      // Capture Wooden Mine-Plaque Pause Screen (and confirm toast cleared on dialog open!)
+      // Capture Wooden Mine-Plaque Pause Screen (and confirm toast cleared + On This Board chips render!)
       await page.click('#pauseBtn');
       await page.waitForSelector('#pauseDialog[open]');
-      const toastHiddenOnPause = await page.evaluate(() => document.getElementById('toast').hidden);
-      assert.equal(toastHiddenOnPause, true, 'Toast must clear when Pause modal opens');
+      const pauseCheck = await page.evaluate(() => ({
+        toastHidden: document.getElementById('toast').hidden,
+        boardBlockCount: document.querySelectorAll('#pBoardBlocks .pause-block-chip').length,
+      }));
+      assert.equal(pauseCheck.toastHidden, true, 'Toast must clear when Pause modal opens');
+      assert.ok(pauseCheck.boardBlockCount >= 3, 'Pause plaque must show On This Board block chips');
       await page.screenshot({ path: path.join(SHOT_DIR, 'iphone-390x844-pause.png') });
       await page.click('#resumeBtn');
+
+      // Verify Field Guide Play Scoring section + complete Finds list
+      await page.click('#guideBtn');
+      await page.waitForSelector('#guideDialog[open]');
+      const guidePlayCheck = await page.evaluate(() => ({
+        hasScoringBox: !!document.querySelector('#guideBody .guide-scoring-box'),
+        zeroRuleText: document.querySelector('#guideBody .score-zero-rule')?.textContent || '',
+      }));
+      assert.equal(guidePlayCheck.hasScoringBox, true, 'Field Guide Play tab must render Scoring in its own dedicated section');
+      assert.ok(guidePlayCheck.zeroRuleText.includes('never add or subtract points'));
+      await page.click('#guideTabs button:nth-child(3)'); // Finds tab
+      const guideFindsText = await page.evaluate(() => document.getElementById('guideBody').innerText);
+      for (const item of ['Fossil', 'Buried Treasure', 'Wood', 'Bone', 'Coal', 'Copper', 'Iron', 'Gold', 'Pallasite Meteorite', 'Prism Ore', 'Ruby', 'Emerald', 'Diamond']) {
+        assert.ok(guideFindsText.includes(item), `Field Guide Finds tab missing "${item}"`);
+      }
+      await page.click('#guideCloseBtn');
+
+      // Capture Standard iPhone Forest Map (sky header + crisp tent/workbench Camp node + Guide/Sound top-right)
+      await page.evaluate(() => {
+        const dc = window.__deepcore;
+        dc.G.board = null;
+        localStorage.removeItem('deepcore-agy-board');
+        dc.test.markDone([0]);
+        dc.test.openMap();
+      });
+      await page.waitForTimeout(250);
+      const mapScrollCheck = await page.evaluate(() => {
+        const stripRect = document.getElementById('mapScroll').getBoundingClientRect();
+        const f1 = document.querySelector('.map-node[data-idx="0"]')?.getBoundingClientRect();
+        return !!(f1 && f1.bottom > stripRect.top && f1.top < stripRect.bottom);
+      });
+      assert.equal(mapScrollCheck, true, 'Forest F-1 must be visible on Forest Map');
+      await page.screenshot({ path: path.join(SHOT_DIR, 'iphone-390x844-map.png') });
     });
 
     await ctx.close();
@@ -534,16 +607,31 @@ try {
       });
       await page.waitForTimeout(250);
 
-      // Verify Board fits within 375x667 without vertical clipping
+      // Verify Board fits within 375x667 without vertical clipping AND all resource chips fit without overlap/clipping
       const boardBounds = await page.evaluate(() => {
         const tray = document.getElementById('pieceTray').getBoundingClientRect();
         const top = document.getElementById('boardTopRow').getBoundingClientRect();
         const board = document.getElementById('boardCanvas').getBoundingClientRect();
-        return { topY: top.top, boardBottom: board.bottom, trayBottom: tray.bottom, vh: window.innerHeight, vw: window.innerWidth, rightEdge: tray.right };
+        const strip = document.getElementById('resourceStrip').getBoundingClientRect();
+        const div = document.getElementById('rsDiv').getBoundingClientRect();
+        const rsItems = [...document.querySelectorAll('.rs-item')].map((el) => el.getBoundingClientRect());
+        const clippedRes = rsItems.filter((r) => r.right > strip.right + 1 || r.left < strip.left - 1).length;
+        let overlapRes = 0;
+        for (let i = 1; i < rsItems.length; i++) {
+          if (rsItems[i].left < rsItems[i - 1].right - 0.5) overlapRes++;
+        }
+        if (div.width > 0) {
+          for (const r of rsItems) {
+            if (!(r.right <= div.left + 0.5 || r.left >= div.right - 0.5)) overlapRes++;
+          }
+        }
+        return { topY: top.top, boardBottom: board.bottom, trayBottom: tray.bottom, vh: window.innerHeight, vw: window.innerWidth, rightEdge: tray.right, clippedRes, overlapRes };
       });
       assert.ok(boardBounds.topY >= 0, 'Top bar must not clip off top');
       assert.ok(boardBounds.trayBottom <= boardBounds.vh + 2, `Tray bottom (${boardBounds.trayBottom}) overflows iPhone SE height (${boardBounds.vh})`);
       assert.ok(boardBounds.rightEdge <= boardBounds.vw + 1, 'Board must not overflow horizontally');
+      assert.equal(boardBounds.clippedRes, 0, 'All Resource Strip items must fit without clipping past the strip');
+      assert.equal(boardBounds.overlapRes, 0, 'Resource Strip items must not overlap each other or divider');
       await page.screenshot({ path: path.join(SHOT_DIR, 'iphone-se-375x667-board.png') });
 
       // Verify Settings dialog scrolls smoothly and Reset button is reachable on 375x667 with Larger Text!
@@ -566,7 +654,7 @@ try {
       await page.screenshot({ path: path.join(SHOT_DIR, 'iphone-se-375x667-settings.png') });
       await page.click('#setCloseBtn');
 
-      // Verify Map has ZERO overlap between layer headers, board nodes, AND Camp buttons!
+      // Verify Map top bar (no Camp button, clean Home SVG, Guide + Sound), Forest sky header, and ZERO overlap!
       await page.evaluate(() => {
         const dc = window.__deepcore;
         dc.test.markDone(Array.from({ length: 16 }, (_, i) => i)); // Unlock Forest, Limestone, Slate
@@ -574,7 +662,7 @@ try {
         dc.test.openMap();
       });
       await page.waitForTimeout(250);
-      const mapOverlaps = await page.evaluate(() => {
+      const mapCheck = await page.evaluate(() => {
         const hit = (a, b) => !(a.right <= b.left || a.left >= b.right || a.bottom <= b.top || a.top >= b.bottom);
         const headers = [...document.querySelectorAll('.zone-header')].map((el) => el.getBoundingClientRect());
         const nodes = [...document.querySelectorAll('.map-node')].map((el) => ({ tag: el.textContent, r: el.getBoundingClientRect() }));
@@ -587,17 +675,44 @@ try {
         for (const c of camps) {
           for (const n of nodes) if (hit(c.r, n.r)) hits.push(`camp-${c.zone}:${n.tag}`);
         }
-        return hits;
+        const forestHdr = document.querySelector('.zone-header-forest');
+        const campImgSrc = document.querySelector('.camp-node img')?.getAttribute('src') || '';
+        return {
+          hits,
+          noTopCamp: !document.getElementById('mapCampBtn'),
+          hasGuideBtn: !!document.getElementById('mapGuideBtn'),
+          hasSoundBtn: !!document.getElementById('mapSoundBtn'),
+          homeUsesTent: !!document.querySelector('#mapHomeBtn img[src*="hud_home"]'),
+          campUsesTent: campImgSrc.includes('hud_home.png'),
+          forestSkyBg: forestHdr ? getComputedStyle(forestHdr).backgroundColor : '',
+          forestHdrTop: forestHdr ? parseFloat(forestHdr.style.top || '999') : 999,
+        };
       });
-      assert.deepEqual(mapOverlaps, [], `Map elements overlapped: ${mapOverlaps.join(', ')}`);
+      assert.deepEqual(mapCheck.hits, [], `Map elements overlapped: ${mapCheck.hits.join(', ')}`);
+      assert.equal(mapCheck.noTopCamp, true, 'Redundant top-bar Camp button must be removed');
+      assert.equal(mapCheck.hasGuideBtn && mapCheck.hasSoundBtn, true, 'Map top-right must have Guide & Sound buttons');
+      assert.equal(mapCheck.homeUsesTent, false, 'Map Home button must NOT use the Camp tent icon');
+      assert.equal(mapCheck.campUsesTent, true, 'Map Camp button must use the tent+workbench sprite (hud_home.png)');
+      assert.equal(mapCheck.forestSkyBg, 'rgba(0, 0, 0, 0)', 'Forest header must float in sky with no black bar');
+      assert.ok(mapCheck.forestHdrTop < 80, `Forest header top (${mapCheck.forestHdrTop}) must sit cleanly in the sky`);
       await page.screenshot({ path: path.join(SHOT_DIR, 'iphone-se-375x667-map.png') });
 
-      // Verify Camp -> Full-Screen Forge & Craft works, scrolls cleanly, and has zero generic UI emojis!
-      await page.click('#mapCampBtn');
+      // Verify Camp -> Full-Screen Forge & Craft works cleanly with 3 organized tabs and zero generic UI emojis!
+      await page.click('.camp-node[data-camp-zone="2"]');
       await page.waitForSelector('#screenCraft:not([hidden])');
-      const hasLockEmoji = await page.evaluate(() => document.body.innerText.includes('🔒'));
-      assert.equal(hasLockEmoji, false, 'UI must use crisp pixel-craft padlock SVG, never generic 🔒 emoji');
+      const craftCheck = await page.evaluate(() => ({
+        hasLockEmoji: document.body.innerText.includes('🔒'),
+        tabCount: document.querySelectorAll('#craftTabs .craft-tab').length,
+        toolsVisible: !document.getElementById('craftPanelTools').hidden,
+        equipHidden: document.getElementById('craftPanelEquip').hidden,
+      }));
+      assert.equal(craftCheck.hasLockEmoji, false, 'UI must use crisp pixel-craft padlock SVG, never generic 🔒 emoji');
+      assert.equal(craftCheck.tabCount, 3, 'Camp screen must organize crafting into 3 clean tabs');
+      assert.equal(craftCheck.toolsVisible && craftCheck.equipHidden, true);
       await page.screenshot({ path: path.join(SHOT_DIR, 'iphone-se-375x667-craft.png') });
+      await page.click('#craftTabEquip');
+      const equipShown = await page.evaluate(() => !document.getElementById('craftPanelEquip').hidden);
+      assert.equal(equipShown, true, 'Clicking Equipment tab must display equipment crafting panel');
     });
 
     await ctx.close();
@@ -740,6 +855,23 @@ try {
       await page.click('#coreFinishBtn');
       const frags = await page.evaluate(() => window.__deepcore.G.fragments);
       assert.equal(frags, 1, 'Completing the Ancient Core must award 1 Core Fragment');
+
+      // Verify Apple Touch Icon & PWA Icons load cleanly with exact pixel dimensions
+      const iconDims = await page.evaluate(async () => {
+        const load = (src) => new Promise((res, rej) => {
+          const im = new Image();
+          im.onload = () => res({ src, w: im.naturalWidth, h: im.naturalHeight });
+          im.onerror = () => rej(new Error(`Failed ${src}`));
+          im.src = src;
+        });
+        return Promise.all([
+          load('icons/apple-touch-icon.png'),
+          load('icons/icon-192.png'),
+          load('icons/icon-512.png'),
+        ]);
+      });
+      assert.deepEqual(iconDims.map((x) => x.w), [180, 192, 512], 'PWA and Apple Touch icons must match declared pixel sizes');
+
       assert.deepEqual(pageErrors, [], `Page errors occurred: ${pageErrors.join(' | ')}`);
       assert.deepEqual(consoleErrors, [], `Console errors occurred: ${consoleErrors.join(' | ')}`);
     });

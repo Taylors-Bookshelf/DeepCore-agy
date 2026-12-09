@@ -19,8 +19,8 @@ import {
 import { SND, buzz, blip } from '../audio.js';
 import {
   clearEffects, drawOverlayFx, spawnAllClearWave, spawnBlastWave,
-  spawnBlockShatter, spawnFloatText, spawnOreArc, spawnProtectionShield,
-  triggerShake,
+  spawnBlockShatter, spawnFloatText, spawnLineSweep, spawnOreArc,
+  spawnPlaceSettle, spawnProtectionShield, triggerShake,
 } from './effects.js';
 import { metrics, renderBoardFrame, renderNextBay, renderTray, sizeBoardCanvas } from './render.js';
 import { createDragManager } from './drag.js';
@@ -164,14 +164,20 @@ export function createBoardController(nav) {
     const s1 = at[1] || s0 + 1;
     const s2 = at[2] || s1 + 1;
     let cartLeft;
-    if (shownScore <= s0) {
-      cartLeft = 3 + (shownScore / s0) * 37; // 3% -> 40%
+    let fillPct;
+    if (shownScore <= 0) {
+      cartLeft = 0.8;
+      fillPct = 0;
+    } else if (shownScore <= s0) {
+      cartLeft = 0.8 + (shownScore / s0) * 39.2; // 0.8% -> 40%
+      fillPct = Math.max(0, cartLeft + 2);
     } else if (shownScore <= s1) {
       cartLeft = 40 + ((shownScore - s0) / Math.max(1, s1 - s0)) * 19; // 40% -> 59%
+      fillPct = cartLeft + 2;
     } else {
       cartLeft = 59 + Math.min(1, (shownScore - s1) / Math.max(1, s2 - s1)) * 18; // 59% -> 77%
+      fillPct = Math.min(82, cartLeft + 3);
     }
-    const fillPct = Math.max(0, Math.min(82, cartLeft + 4));
     cartWrap.style.left = `${cartLeft.toFixed(1)}%`;
     fill.style.width = `${fillPct.toFixed(1)}%`;
 
@@ -228,6 +234,9 @@ export function createBoardController(nav) {
 
     oresEl.innerHTML = makeChips(oreKeys);
     gemsEl.innerHTML = makeChips(gemKeys);
+    oresEl.style.flexGrow = String(Math.max(1, oreKeys.length));
+    gemsEl.style.flexGrow = String(Math.max(1, gemKeys.length));
+    gemsEl.hidden = gemKeys.length === 0;
     divEl.hidden = gemKeys.length === 0;
   }
 
@@ -348,12 +357,14 @@ export function createBoardController(nav) {
 
     SND.place();
     const b = G.board;
+    spawnPlaceSettle(ev.placed.p.cells, r0, c0, metrics.cell);
+    if (ev.lines > 0) spawnLineSweep(ev.rows, ev.cols, metrics.cell);
 
-    // Shatter particles & tossed-ore arcs
-    ev.broken.forEach(({ r, c, m }) => spawnBlockShatter(r, c, m, metrics.cell, 8));
-    ev.haul.slice(0, 14).forEach(({ r, c, m, res }, idx) => {
+    // Shatter particles & tossed-ore arcs originating from the exact cleared cells
+    ev.broken.forEach(({ r, c, m }) => spawnBlockShatter(r, c, m, metrics.cell, 10));
+    ev.haul.slice(0, 16).forEach(({ r, c, m, res }, idx) => {
       const [sx, sy] = cellCenterScreen(r, c);
-      spawnOreArc(res, m, sx, sy, idx * 0.035, () => {
+      spawnOreArc(res, m, sx, sy, idx * 0.04, () => {
         updateResourceStrip([res]);
         blip(880 + Math.random() * 260, 0.05, 'sine', 0.03);
       });
@@ -362,6 +373,13 @@ export function createBoardController(nav) {
     const rect = boardCanvas.getBoundingClientRect();
     const cx = rect.left + rect.width / 2;
     const cy = rect.top + rect.height / 2;
+    const brokenCenter = () => {
+      if (!ev.broken.length) return cellCenterScreen(ev.placed.r0, ev.placed.c0);
+      const ar = ev.broken.reduce((s, x) => s + x.r, 0) / ev.broken.length;
+      const ac = ev.broken.reduce((s, x) => s + x.c, 0) / ev.broken.length;
+      const [px, py] = cellCenterScreen(ar, ac);
+      return [Math.max(rect.left + 74, Math.min(rect.right - 74, px)), py];
+    };
 
     if (ev.prisms > 0) SND.prism();
     else if (ev.gems > 0) SND.gem();
@@ -400,11 +418,13 @@ export function createBoardController(nav) {
       SND.combo(ev.lines);
       triggerShake(ev.lines >= 3);
       buzz(ev.lines >= 3 ? [30, 25, 60] : 40);
+      const [fx, fy] = brokenCenter();
+      spawnFloatText(fx, fy, `+${ev.pointsGained}${b.combo > 1 ? ` · Streak ${b.combo}` : ''}`, '#FEF08A', 1.1);
       showComboWord(`${lineName(ev.lines)} +${ev.pointsGained}`);
     } else if (ev.lines === 1) {
       SND.clear(1, b.combo);
-      const [fx, fy] = cellCenterScreen(ev.placed.r0, ev.placed.c0);
-      spawnFloatText(fx, fy, `+${ev.pointsGained}${b.combo > 1 ? ` · ×${b.combo}` : ''}`, '#FEF08A');
+      const [fx, fy] = brokenCenter();
+      spawnFloatText(fx, fy, `+${ev.pointsGained}${b.combo > 1 ? ` · Streak ${b.combo}` : ''}`, '#FEF08A', 1.05);
     } else if (ev.streakLost) {
       SND.lost();
     } else if (ev.streakDimmed) {
@@ -480,10 +500,11 @@ export function createBoardController(nav) {
       return;
     }
 
-    ev.broken.forEach(({ r, c, m: mat }) => spawnBlockShatter(r, c, mat, metrics.cell, 8));
-    ev.haul.slice(0, 14).forEach(({ r, c, m: mat, res }, idx) => {
+    if (ev.lines > 0) spawnLineSweep(ev.rows, ev.cols, metrics.cell);
+    ev.broken.forEach(({ r, c, m: mat }) => spawnBlockShatter(r, c, mat, metrics.cell, 10));
+    ev.haul.slice(0, 16).forEach(({ r, c, m: mat, res }, idx) => {
       const [sx, sy] = cellCenterScreen(r, c);
-      spawnOreArc(res, mat, sx, sy, idx * 0.035, () => updateResourceStrip([res]));
+      spawnOreArc(res, mat, sx, sy, idx * 0.04, () => updateResourceStrip([res]));
     });
 
     const rect = boardCanvas.getBoundingClientRect();
@@ -621,6 +642,18 @@ export function createBoardController(nav) {
       nextEl.textContent = `Next star (${stars + 1}★) at ${b.def.starAt[stars].toLocaleString()} pts`;
     } else {
       nextEl.textContent = '3★ reached!';
+    }
+    const blocksEl = document.getElementById('pBoardBlocks');
+    if (blocksEl) {
+      const mats = [
+        b.def.rock,
+        ...(b.def.base?.log ? ['log'] : []),
+        ...(b.def.ores || []),
+        ...Object.keys(b.def.gems || {}),
+      ];
+      blocksEl.innerHTML = mats.map((m) =>
+        `<span class="pause-block-chip"><img src="${spriteUrl(m)}" alt="" class="pix">${MATS[m]?.name || m}</span>`
+      ).join('');
     }
     if (!dlg.open) dlg.showModal();
   }

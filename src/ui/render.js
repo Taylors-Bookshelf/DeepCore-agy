@@ -11,23 +11,23 @@ import { drawBoardFx } from './effects.js';
 export const SEAM = 2;
 
 export const metrics = {
-  cell: 41,
-  bs: 39,
-  trayCell: 21,
-  dpr: Math.max(1, Math.min(2.5, window.devicePixelRatio || 1)),
+  cell: 44,
+  bs: 42,
+  trayCell: 22,
+  dpr: Math.max(1, Math.min(3, window.devicePixelRatio || 1)),
 };
 
 export function sizeBoardCanvas(canvas) {
   const stage = canvas.closest('.board-stage');
   const isWide = window.matchMedia('(orientation: landscape) and (min-width: 820px) and (min-height: 560px)').matches;
-  const maxW = isWide ? Math.min(stage ? stage.clientWidth - 20 : 540, 560) : Math.min(window.innerWidth - 32, 392);
-  let availH = isWide ? Math.min(window.innerHeight - 64, 560) : (stage ? stage.clientHeight - 16 : 360);
-  if (availH < 210) availH = Math.min(window.innerHeight * 0.48, 360);
+  const maxW = isWide ? Math.min(stage ? stage.clientWidth - 20 : 560, 580) : Math.min(window.innerWidth - 18, 496);
+  let availH = isWide ? Math.min(window.innerHeight - 64, 580) : (stage ? stage.clientHeight - 8 : 390);
+  if (availH < 210) availH = Math.min(window.innerHeight * 0.5, 380);
   const size = Math.max(224, Math.min(maxW, availH));
   metrics.cell = Math.max(28, Math.min(68, Math.floor((size + SEAM) / N)));
   metrics.bs = metrics.cell - SEAM;
   const px = metrics.cell * N - SEAM;
-  metrics.dpr = Math.max(1, Math.min(2.5, window.devicePixelRatio || 1));
+  metrics.dpr = Math.max(1, Math.min(3, window.devicePixelRatio || 1));
   canvas.style.width = `${px}px`;
   canvas.style.height = `${px}px`;
   canvas.width = Math.round(px * metrics.dpr);
@@ -306,7 +306,9 @@ export function renderNextBay() {
   }
   const maxH = Math.max(b.nextPiece.h, sightOn ? b.nextPiece2.h : 1);
   const maxW = sightOn ? (b.nextPiece.w + b.nextPiece2.w + 1) : b.nextPiece.w;
-  const px = Math.max(4, Math.min(10, Math.floor(25 / Math.max(2, maxH)), Math.floor(96 / Math.max(3, maxW))));
+  const availH = Math.max(30, (bay.clientHeight || 46) - 4);
+  const availW = Math.max(88, (bay.clientWidth || 168) - 52);
+  const px = Math.max(7, Math.min(18, Math.floor((availH - (maxH - 1) * 1.5) / maxH), Math.floor((availW - (maxW - 1) * 1.5) / Math.max(2, maxW))));
   if (sightOn) {
     box.innerHTML = miniPieceHtml(b.nextPiece, rock, px, 1)
       + `<span class="next-sep" aria-hidden="true">›</span>`
@@ -322,8 +324,8 @@ export function renderTray(hiddenSlot = -1, hintSlot = -1) {
   const slots = [...document.querySelectorAll('#pieceTray .tray-slot')];
   if (!slots.length) return;
   const sw = slots[0].clientWidth || 110;
-  const sh = slots[0].clientHeight || 80;
-  metrics.trayCell = Math.max(12, Math.min(20, Math.floor((sw - 14) / 5), Math.floor((sh - 12) / 5)));
+  const sh = slots[0].clientHeight || 96;
+  metrics.trayCell = Math.max(13, Math.min(24, Math.floor((sw - 14) / 5), Math.floor((sh - 10) / 5)));
   const pitch = metrics.trayCell + 2;
   const dpr = metrics.dpr;
   const rock = b.def.rock;

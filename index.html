@@ -3,15 +3,18 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#171829">
+  <meta name="theme-color" content="#24273F">
   <meta name="description" content="Deepcore Blocks: a cozy pixel-craft mining block puzzle. Place pieces, clear veins, and dig from the Forest to the Ancient Core.">
   <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Deepcore Blocks">
+  <meta name="application-name" content="Deepcore Blocks">
   <title>Deepcore Blocks</title>
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="icon" type="image/png" href="assets/sprites/tools/tool_diamond.png">
-  <link rel="apple-touch-icon" href="assets/sprites/tools/tool_diamond.png">
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png">
+  <link rel="preload" href="fonts/jersey-10-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="src/styles.css">
 </head>
 <body>
@@ -101,7 +104,7 @@
             <span class="pause-bars" aria-hidden="true"><span></span><span></span></span>
           </button>
 
-          <div id="nextBay" class="px-well next-bay" aria-label="Next piece preview">
+          <div id="nextBay" class="next-bay" aria-label="Next piece preview">
             <span id="nextLbl" class="next-lbl">NEXT</span>
             <div id="nextPieces" class="next-pieces"></div>
           </div>
@@ -218,19 +221,26 @@
   <!-- ==================== MAP & CAMP SCREEN ==================== -->
   <section id="screenMap" class="screen screen-map" hidden>
     <header class="map-top">
-      <button id="mapHomeBtn" type="button" class="px-btn icon-btn" title="Home" aria-label="Home">
-        <img src="assets/sprites/hud/hud_home.png" alt="" class="pix">
+      <button id="mapHomeBtn" type="button" class="px-btn map-home-btn" title="Home" aria-label="Home">
+        <svg viewBox="0 0 16 16" width="18" height="18" shape-rendering="crispEdges" aria-hidden="true">
+          <rect x="7" y="2" width="2" height="2" fill="#F5C85B"/>
+          <rect x="5" y="4" width="6" height="2" fill="#F5C85B"/>
+          <rect x="3" y="6" width="10" height="2" fill="#C98A24"/>
+          <rect x="2" y="8" width="12" height="1" fill="#8A5810"/>
+          <rect x="4" y="9" width="8" height="5" fill="#E6CFA8"/>
+          <rect x="7" y="10" width="2" height="4" fill="#593E29"/>
+        </svg>
+        <span>Home</span>
       </button>
       <div class="map-stats">
         <div><span>Stars</span><strong id="mapStars">0/168</strong></div>
         <div><span>Placements</span><strong id="mapPlaced">0</strong></div>
       </div>
       <div class="map-top-right">
-        <button id="mapCampBtn" type="button" class="px-btn-gold camp-open-btn" title="Visit Camp Forge & Craft">
-          <img src="assets/sprites/specials/icon_workbench.png" alt="" class="pix btn-ic">
-          <span>Camp</span>
+        <button id="mapGuideBtn" type="button" class="px-btn sys-btn" title="Field Guide" aria-label="Field Guide">
+          <img src="assets/sprites/hud/hud_guide.png" alt="" class="pix">
         </button>
-        <button id="mapSoundBtn" type="button" class="px-btn icon-btn sound-trigger" title="Sound" aria-label="Sound">
+        <button id="mapSoundBtn" type="button" class="px-btn sys-btn sound-trigger" title="Sound" aria-label="Sound">
           <img src="assets/sprites/hud/hud_sound.png" alt="" class="pix">
         </button>
       </div>
@@ -251,68 +261,67 @@
     <header class="craft-top">
       <button id="craftBackBtn" type="button" class="px-btn btn-sm">← Map</button>
       <div class="craft-title-wrap">
-        <img src="assets/sprites/hud/hud_anvil.png" alt="" class="pix">
-        <h1>Camp Forge &amp; Craft</h1>
+        <img src="assets/sprites/hud/hud_home.png" alt="" class="pix">
+        <h1>Camp</h1>
       </div>
       <span id="craftLayerTag" class="layer-pill">Camp</span>
     </header>
 
+    <div class="craft-dock">
+      <div class="craft-dock-inner">
+        <div class="craft-sec-head">
+          <h2>Your Belt</h2>
+          <span id="craftBeltHint" class="craft-hint">Tap an item to move or drop</span>
+        </div>
+        <div class="belt-wrap craft-belt-wrap">
+          <div class="leather-strap" aria-hidden="true"></div>
+          <div class="belt-inner craft-belt-inner">
+            <div class="belt-keeper" aria-hidden="true"></div>
+            <div id="craftBeltSlots" class="belt-slots"></div>
+            <div class="belt-keeper" aria-hidden="true"></div>
+          </div>
+        </div>
+        <div id="craftBeltActions" class="craft-belt-actions" hidden></div>
+        <div class="px-well craft-stash" id="craftStash" aria-label="Your stash totals"></div>
+        <div id="craftTabs" class="craft-tabs" role="tablist" aria-label="Camp crafting categories">
+          <button id="craftTabTools" type="button" class="px-btn craft-tab active" role="tab" aria-selected="true" data-tab="tools">Tools</button>
+          <button id="craftTabEquip" type="button" class="px-btn craft-tab" role="tab" aria-selected="false" data-tab="equip">Equipment</button>
+          <button id="craftTabPotions" type="button" class="px-btn craft-tab" role="tab" aria-selected="false" data-tab="potions">Potions</button>
+        </div>
+      </div>
+    </div>
+
     <div class="craft-scroll">
       <div class="craft-container">
-        <!-- Leather Belt Bar -->
-        <div class="craft-section">
-          <div class="craft-sec-head">
-            <h2>Your Belt</h2>
-            <span id="craftBeltHint" class="craft-hint">Tap an item to move or drop</span>
-          </div>
-          <div class="belt-wrap craft-belt-wrap">
-            <div class="leather-strap" aria-hidden="true"></div>
-            <div class="belt-inner craft-belt-inner">
-              <div class="belt-keeper" aria-hidden="true"></div>
-              <div id="craftBeltSlots" class="belt-slots"></div>
-              <div class="belt-keeper" aria-hidden="true"></div>
+        <!-- Tab 1: Tools & Prism Key -->
+        <div id="craftPanelTools" class="craft-tab-panel">
+          <div class="craft-section">
+            <div class="craft-sec-head">
+              <h2>Hammer &amp; Chisel</h2>
+              <span id="craftToolSub" class="craft-hint"></span>
             </div>
+            <div id="craftToolBar" class="tool-bar"></div>
+            <div id="craftNextToolCard" class="px-well next-tool-card"></div>
           </div>
-          <div id="craftBeltActions" class="craft-belt-actions" hidden></div>
-        </div>
 
-        <!-- Stash Summary -->
-        <div class="px-well craft-stash" id="craftStash" aria-label="Your stash totals"></div>
-
-        <!-- 6-Tier Hammer & Chisel Bar -->
-        <div class="craft-section">
-          <div class="craft-sec-head">
-            <h2>Tools</h2>
-            <span id="craftToolSub" class="craft-hint"></span>
+          <div class="craft-section" id="craftPrismKeySection">
+            <div class="craft-sec-head">
+              <h2>Ancient Core Access</h2>
+            </div>
+            <div id="craftPrismKeyCard" class="px-well craft-card"></div>
           </div>
-          <div id="craftToolBar" class="tool-bar"></div>
-          <div id="craftNextToolCard" class="px-well next-tool-card"></div>
         </div>
 
-        <!-- Prism Key Card -->
-        <div class="craft-section" id="craftPrismKeySection">
-          <div id="craftPrismKeyCard" class="px-well craft-card prism-key-card"></div>
-        </div>
-
-        <!-- Workshop Stations (Workbench & Brewing Table) -->
-        <div id="craftStations" class="craft-section"></div>
-
-        <!-- Collapsible Mining Equipment -->
-        <div class="craft-section">
-          <button id="toggleEquipBtn" type="button" class="px-btn accordion-btn" aria-expanded="true">
-            <span>Mining Equipment</span>
-            <em id="toggleEquipMeta">▾</em>
-          </button>
+        <!-- Tab 2: Mining Equipment & Workbench -->
+        <div id="craftPanelEquip" class="craft-tab-panel" hidden>
+          <div id="craftBenchSlot" class="craft-section"></div>
           <div id="craftEquipList" class="craft-list"></div>
         </div>
 
-        <!-- Collapsible Potions -->
-        <div class="craft-section">
-          <button id="togglePotionBtn" type="button" class="px-btn accordion-btn" aria-expanded="false">
-            <span>Potions</span>
-            <em id="togglePotionMeta">▸</em>
-          </button>
-          <div id="craftPotionList" class="craft-list" hidden></div>
+        <!-- Tab 3: Potions & Brewing Table -->
+        <div id="craftPanelPotions" class="craft-tab-panel" hidden>
+          <div id="craftTableSlot" class="craft-section"></div>
+          <div id="craftPotionList" class="craft-list"></div>
         </div>
       </div>
     </div>
@@ -354,6 +363,10 @@
         <p id="pSub" class="pause-sub">Board 1 of 8 · Casual · 0 placements · 0 pts</p>
       </div>
       <div id="pNextStar" class="pause-next-star"></div>
+      <div id="pBoardBlocksWrap" class="pause-blocks-wrap">
+        <div class="pause-blocks-lbl">On This Board</div>
+        <div id="pBoardBlocks" class="pause-blocks"></div>
+      </div>
       <div class="pause-actions">
         <button id="resumeBtn" type="button" class="px-btn-gold btn-lg" autofocus>Resume Digging</button>
         <button id="pauseMapBtn" type="button" class="px-btn btn-md">

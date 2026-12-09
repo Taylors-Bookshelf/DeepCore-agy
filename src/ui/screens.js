@@ -334,14 +334,28 @@ export function createScreensController(nav) {
       </div>
       <div class="guide-card">
         <img src="${spriteUrl('hud_hint')}" alt="" class="pix">
-        <div><strong>Scoring &amp; Hints</strong><p>${SCORE.block} pts per block, ${SCORE.line} pts per line, plus Double (+${SCORE.combo[2]}), Triple (+${SCORE.combo[3]}), Quad (+${SCORE.combo[4]}), and All Clear (+5% of 3★). Specials and potions never add or subtract points. Hints cost 5, 10, then 20 coal.</p></div>
+        <div><strong>Lantern Hints</strong><p>Stuck on a tight board? Tap Hint to highlight the best move. Hints cost 5, 10, then 20 coal per board.</p></div>
+      </div>
+
+      <h3 class="guide-sec-h">Scoring</h3>
+      <div class="guide-scoring-box">
+        <div class="score-grid">
+          <div><span>Block placed</span><strong>+${SCORE.block}</strong></div>
+          <div><span>Line cleared</span><strong>+${SCORE.line}</strong></div>
+          <div><span>Double clear</span><strong>+${SCORE.combo[2]}</strong></div>
+          <div><span>Triple clear</span><strong>+${SCORE.combo[3]}</strong></div>
+          <div><span>Quad clear</span><strong>+${SCORE.combo[4]}</strong></div>
+          <div><span>All Clear</span><strong>+5% of 3★</strong></div>
+        </div>
+        <p class="score-streak-line">Consecutive clears build a streak (+${SCORE.streakStep} per step, up to +${SCORE.streakMax}).</p>
+        <p class="score-zero-rule">Specials and potions never add or subtract points.</p>
       </div>
     `,
     Gear: () => `
       <h3 class="guide-sec-h">Camp Forge &amp; Belt</h3>
       <div class="guide-card">
-        <img src="${spriteUrl('icon_workbench')}" alt="" class="pix">
-        <div><strong>Camp Forge &amp; Craft</strong><p>Visit Camp beside the first board of any layer on the Map to forge tools, unlock belt slots with stars, build stations, and stock your belt.</p></div>
+        <img src="${spriteUrl('hud_home')}" alt="" class="pix">
+        <div><strong>Camp Forge &amp; Craft</strong><p>Tap Camp beside the first board of any layer on the Map to forge tools, unlock belt slots with stars, build stations, and stock your belt.</p></div>
       </div>
       ${RECIPES.map((rc) => `
         <div class="guide-card">
@@ -355,7 +369,7 @@ export function createScreensController(nav) {
       </div>
     `,
     Finds: () => `
-      <h3 class="guide-sec-h">Rare Finds &amp; Ores</h3>
+      <h3 class="guide-sec-h">Rare Finds</h3>
       <div class="guide-card">
         <img src="${spriteUrl('icon_fossil')}" alt="" class="pix">
         <div><strong>Fossil</strong><p>Glows golden on full-brightness cavern rock. Clear its line or blast it to collect 6–10 Bone for deep-layer potions.</p></div>
@@ -364,13 +378,53 @@ export function createScreensController(nav) {
         <img src="${spriteUrl('icon_treasure')}" alt="" class="pix">
         <div><strong>Buried Treasure</strong><p>Yields a generous cache of Iron, Gold, Emeralds, or Diamonds. Never deleted by a Blast Charge!</p></div>
       </div>
+
+      <h3 class="guide-sec-h">Timber &amp; Ores</h3>
       <div class="guide-card">
-        <img src="${spriteUrl('ore_prism')}" alt="" class="pix glow-prism">
-        <div><strong>Prism Ore</strong><p>First glimpsed rarely in Basalt Depths, then regularly in Magmastone and The Crust. Forges the Prism Key, Matter Extractor, and Potion of Gravity.</p></div>
+        <img src="${spriteUrl('block_wood')}" alt="" class="pix">
+        <div><strong>Wood</strong><p>Found in The Forest. Builds tool handles, the Workbench, and the Brewing Table.</p></div>
+      </div>
+      <div class="guide-card">
+        <img src="${spriteUrl('ore_bone')}" alt="" class="pix">
+        <div><strong>Bone</strong><p>Mined in Topsoil, Dirt, and Fossils across every layer. Forges Bone Tools and brews all Potions.</p></div>
+      </div>
+      <div class="guide-card">
+        <img src="${spriteUrl('ore_coal')}" alt="" class="pix">
+        <div><strong>Coal</strong><p>Found in every cavern layer. Fuels Hints, the Workbench, Equipment, and Steel Tools.</p></div>
+      </div>
+      <div class="guide-card">
+        <img src="${spriteUrl('ore_copper')}" alt="" class="pix">
+        <div><strong>Copper</strong><p>Appears from Limestone Caves onward. Forges Copper Tools and core mining equipment.</p></div>
+      </div>
+      <div class="guide-card">
+        <img src="${spriteUrl('ore_iron')}" alt="" class="pix">
+        <div><strong>Iron</strong><p>Common from Slate Caverns down (with double-vein Iron-Rich boards). Essential for Iron &amp; Steel Tools.</p></div>
+      </div>
+      <div class="guide-card">
+        <img src="${spriteUrl('ore_gold')}" alt="" class="pix glow-gold">
+        <div><strong>Gold</strong><p>Precious ore from Granite Halls onward and inside Buried Treasure. Fuels Sledgehammer, Potions, and the Prism Key.</p></div>
       </div>
       <div class="guide-card">
         <img src="${spriteUrl('ore_meteorite')}" alt="" class="pix">
         <div><strong>Pallasite Meteorite</strong><p>Alien iron-olivine ore embedded in Basalt, Magmastone, and The Crust. Needed for Diamond Tools and deep crafting.</p></div>
+      </div>
+      <div class="guide-card">
+        <img src="${spriteUrl('ore_prism')}" alt="" class="pix glow-prism">
+        <div><strong>Prism Ore</strong><p>First glimpsed rarely in Basalt Depths, then regularly in Magmastone and The Crust. Forges the Prism Key, Matter Extractor, and Potion of Gravity.</p></div>
+      </div>
+
+      <h3 class="guide-sec-h">Gems</h3>
+      <div class="guide-card">
+        <img src="${spriteUrl('gem_ruby')}" alt="" class="pix glow-ruby">
+        <div><strong>Ruby</strong><p>Appears from Limestone Caves downward. Used to brew Potions, Sledgehammer, and the Brewing Table.</p></div>
+      </div>
+      <div class="guide-card">
+        <img src="${spriteUrl('gem_emerald')}" alt="" class="pix glow-gem">
+        <div><strong>Emerald</strong><p>Rare green gem from Slate Caverns downward and Buried Treasure. Key ingredient for Matter Extractor and Potions.</p></div>
+      </div>
+      <div class="guide-card">
+        <img src="${spriteUrl('gem_diamond')}" alt="" class="pix glow-gem">
+        <div><strong>Diamond</strong><p>Rarest deep gem from Granite Halls downward. Forges Diamond Tools, Potion of Gravity, and the Prism Key.</p></div>
       </div>
     `,
   };
