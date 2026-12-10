@@ -16,13 +16,9 @@ import {
 import { SND, buzz } from '../audio.js';
 import { showToast } from './onboarding.js';
 
-const PIXEL_LOCK_SVG = '<svg viewBox="0 0 12 14" width="16" height="18" shape-rendering="crispEdges" aria-hidden="true">'
-  + '<rect x="3" y="1" width="6" height="2" fill="#8C735B"/>'
-  + '<rect x="2" y="2" width="2" height="4" fill="#8C735B"/>'
-  + '<rect x="8" y="2" width="2" height="4" fill="#8C735B"/>'
-  + '<rect x="1" y="6" width="10" height="7" fill="#5E4634"/>'
-  + '<rect x="2" y="7" width="8" height="5" fill="#7A5C44"/>'
-  + '<rect x="5" y="8" width="2" height="3" fill="#231812"/>'
+const PIXEL_LOCK_SVG = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+  + '<rect x="5" y="11" width="14" height="9" rx="2"/>'
+  + '<path d="M8 11V7a4 4 0 0 1 8 0v4"/>'
   + '</svg>';
 
 export function createCraftController(nav) {
@@ -353,7 +349,7 @@ export function createCraftController(nav) {
   }
 
   function renderCraft() {
-    document.getElementById('craftLayerTag').textContent = `${ZONES[campZone]?.name || 'Forest'} Camp`;
+    document.getElementById('craftLayerTag').textContent = ZONES[campZone]?.name || 'Forest';
     renderBelt();
     renderStash();
     renderToolsAndKey();

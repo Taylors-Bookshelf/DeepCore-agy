@@ -1,131 +1,19 @@
-// Procedural world map generator & pixel-craft canvas renderer.
-// Guarantees clean non-overlapping layer headers and Mining Camp placement on each layer's first board.
-import { ZONES, BOARD_COUNT, Z_START, zoneOfIdx, rng, hashStr } from './data.js';
+// World Map Data & Pixel-Craft Canvas Renderers:
+// - Vibrant sunlit Surface World with clear Forest trees (100% visible trunks) and central Camp clearing
+// - Exact 8-block-tall expanded layer grids with whole-block orthogonal mined tunnels (NO partial rounded cuts!)
+// - Exact single-rock-type per layer (zero diagonal rock mixing)
+// - Exact 1-block-tall collapsed strata strips (real rock for reached layers, mystery "???" bedrock for unreached)
+
+import { BOARD_COUNT, ZONES, Z_START, rng, hashStr } from './data.js';
 import { spriteImg } from './assets.js';
 
 export const COLS = 10;
-export const SURFACE = 5;
-export const PITCH = 1.65;
-export const HEADER_BAND = 1.55; // Dedicated vertical room above each layer's first node so headers NEVER overlap nodes!
-export const CORE_ROWS = 11;
-export const NZ = ZONES.length;
-export const NB = BOARD_COUNT;
+export const LAYER_ROWS = 8;     // Exact 8 blocks tall per layer (1 row per board 0..7)
+export const SURFACE_ROWS = 3.8; // Compact vibrant forest sky + hills + trees + grass
 
-export const ZONE_TOP = [0];
-for (let i = 1; i < NZ; i++) {
-  const prev = ZONES[i - 1];
-  if (i === 1) {
-    ZONE_TOP[i] = Math.round(SURFACE + HEADER_BAND + (prev.boards - 1) * PITCH + 2.1);
-  } else {
-    ZONE_TOP[i] = Math.round(ZONE_TOP[i - 1] + HEADER_BAND + (prev.boards - 1) * PITCH + 2.3);
-  }
-}
-export const ROWS = ZONE_TOP[NZ - 1] + CORE_ROWS;
-
-export function zoneAt(row) {
-  let z = 0;
-  for (let k = 1; k < ZONE_TOP.length; k++) if (row >= ZONE_TOP[k]) z = k;
-  return z;
-}
-
-const WEATHER = ['clear', 'clear', 'cloudy', 'sunset', 'dusk', 'snow'];
-const SCENERY = ['mountains', 'hills', 'mountains'];
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
-export function genMap(seed, day = seed) {
-  const rnd = rng(hashStr('map-agy:' + seed) + 7);
-  const sky = rng(hashStr('sky-agy:' + day) + 11);
-  const pick = (a) => a[Math.floor(rnd() * a.length)];
-  const spick = (a) => a[Math.floor(sky() * a.length)];
-  const rr = (a, b) => a + rnd() * (b - a);
-  const sr = (a, b) => a + sky() * (b - a);
-
-  const m = {
-    day,
-    seed,
-    weather: spick(WEATHER),
-    scenery: spick(SCENERY),
-    nodes: [],
-    segs: [],
-    camps: [],
-    clouds: [],
-    peaks: [],
-    trees: [],
-    sun: { x: sr(1.5, 8.5), y: sr(1.0, 2.0) },
-  };
-
-  // Place nodes strictly below each layer's dedicated header band
-  const ys = [];
-  for (let z = 0; z < NZ; z++) {
-    const zn = ZONES[z];
-    if (zn.core) {
-      ys.push(ZONE_TOP[z] + CORE_ROWS * 0.56);
-      continue;
-    }
-    const baseY = z === 0 ? SURFACE + 1.35 : ZONE_TOP[z] + HEADER_BAND + 0.75;
-    for (let k = 0; k < zn.boards; k++) {
-      ys.push(baseY + k * PITCH + (k === 0 ? 0 : rr(-0.12, 0.12)));
-    }
-  }
-
-  let x = rr(2.4, 7.6);
-  let dir = rnd() < 0.5 ? -1 : 1;
-  for (let i = 0; i < NB; i++) {
-    if (ZONES[zoneOfIdx(i)].core) {
-      m.nodes.push({ x: 5, y: +ys[i].toFixed(2) });
-      continue;
-    }
-    if (i > 0) {
-      let step = dir * rr(1.7, 3.3);
-      let nx = x + step;
-      if (nx < 1.8 || nx > 8.2) {
-        dir = -dir;
-        nx = x + dir * rr(1.7, 3.3);
-      }
-      x = clamp(nx, 1.8, 8.2);
-      if (rnd() < 0.35) dir = -dir;
-    }
-    m.nodes.push({ x: +x.toFixed(2), y: +ys[i].toFixed(2) });
-  }
-
-  for (let i = 1; i < NB; i++) {
-    const a = m.nodes[i - 1];
-    const b = m.nodes[i];
-    const z = zoneOfIdx(i);
-    const style = ZONES[z].core ? 'diag' : pick(['diag', 'elbowV', 'wiggle', 'diag']);
-    let pts = [[a.x, a.y], [b.x, b.y]];
-    if (style === 'elbowV') pts = [[a.x, a.y], [a.x, b.y], [b.x, b.y]];
-    if (style === 'wiggle') {
-      const mx = clamp((a.x + b.x) / 2 + rr(-1.0, 1.0), 1.2, 8.8);
-      pts = [[a.x, a.y], [mx, (a.y + b.y) / 2], [b.x, b.y]];
-    }
-    m.segs.push({ from: i - 1, to: i, pts, w: ZONES[z].core ? 0.85 : 0.55 });
-  }
-
-  // Mining Camp beside the first board of EVERY layer (spaced cleanly so Camp never overlaps node even with Larger Text!)
-  for (let z = 0; z < NZ; z++) {
-    if (ZONES[z].core) continue;
-    const idx = Z_START[z];
-    const n = m.nodes[idx];
-    const side = n.x < 5 ? 2.15 : -2.15;
-    m.camps.push({
-      zone: z,
-      idx,
-      x: +clamp(n.x + side, 1.45, 8.55).toFixed(2),
-      y: n.y,
-    });
-  }
-
-  for (let i = 0; i < 4; i++) m.clouds.push({ x: sr(0, 8.5), y: sr(0.6, 2.8), w: sr(1.5, 3.0) });
-  for (let i = 0; i < 4; i++) m.peaks.push({ x: sr(0, 10), h: sr(1.5, 2.8), w: sr(2.0, 3.6) });
-  for (let tx = 0.6; tx < 9.6; tx += sr(1.3, 2.2)) {
-    if (Math.abs(tx - m.nodes[0].x) < 1.1) continue;
-    m.trees.push({ x: +tx.toFixed(2), h: +sr(1.2, 2.2).toFixed(2), tone: sky() });
-  }
-  return m;
-}
-
-const ROCK_SPRITE = {
+export const ROCK_SPRITE = {
   grass: 'block_topsoil',
   dirt: 'block_dirt',
   stone: 'block_limestone',
@@ -136,174 +24,299 @@ const ROCK_SPRITE = {
   crust: 'block_crust',
 };
 
-export function drawMap(cv, ts, m, st, dpr = 1) {
-  const W = COLS * ts;
-  const H = ROWS * ts;
-  cv.width = Math.round(W * dpr);
-  cv.height = Math.round(H * dpr);
-  cv.style.width = `${W}px`;
-  cv.style.height = `${H}px`;
+// Generate deterministic integer grid columns (1..8) per board (0..7) in each mining layer
+export function genMap(seed, day = seed) {
+  const rnd = rng(hashStr('map-agy-v3:' + seed) + 7);
+  const sky = rng(hashStr('sky-agy:' + day) + 11);
+
+  const layers = [];
+  let prevExitCol = 4;
+
+  for (let zi = 0; zi < ZONES.length - 1; zi++) {
+    const z = ZONES[zi];
+    const cols = [];
+    let c = zi === 0 ? (rnd() < 0.5 ? 2 : 7) : (prevExitCol <= 4 ? Math.min(3, Math.max(1, prevExitCol)) : Math.max(6, Math.min(COLS - 2, prevExitCol)));
+    for (let j = 0; j < z.boards; j++) {
+      if (j > 0) {
+        const dir = c <= 2 ? 1 : c >= 7 ? -1 : (rnd() < 0.5 ? -1 : 1);
+        const step = 2 + Math.floor(rnd() * 3); // 2..4 whole blocks sideways
+        c = clamp(c + dir * step, 1, COLS - 2);
+      }
+      cols.push(c);
+    }
+    prevExitCol = cols[cols.length - 1];
+    layers.push({ zi, cols });
+  }
+
+  const clouds = [];
+  for (let i = 0; i < 4; i++) clouds.push({ x: sky() * 8.2, y: 0.35 + sky() * 1.15, w: 1.2 + sky() * 1.3 });
+
+  return {
+    day,
+    seed,
+    layers,
+    clouds,
+    entranceCol: layers[0].cols[0],
+  };
+}
+
+// Vibrant sunlit Surface World (Sky, Clouds, Rolling Hills, Left/Right Framing Trees with Visible Trunks, Lush Meadow)
+export function drawSurfaceCanvas(cv, widthCss, ts, mapData, fragments = 0, dpr = 1) {
+  const heightCss = Math.round(SURFACE_ROWS * ts);
+  cv.width = Math.round(widthCss * dpr);
+  cv.height = Math.round(heightCss * dpr);
+  cv.style.width = `${widthCss}px`;
+  cv.style.height = `${heightCss}px`;
   const x = cv.getContext('2d');
   x.setTransform(dpr, 0, 0, dpr, 0, 0);
   x.imageSmoothingEnabled = false;
 
-  // Atmospheric dark twilight sky (matches always-dark luminous cavern aesthetic!)
-  const skyGrad = x.createLinearGradient(0, 0, 0, SURFACE * ts);
-  if (m.weather === 'sunset') {
-    skyGrad.addColorStop(0, '#1B1633');
-    skyGrad.addColorStop(1, '#5A3248');
-  } else if (m.weather === 'dusk') {
-    skyGrad.addColorStop(0, '#0F152B');
-    skyGrad.addColorStop(1, '#2B2B52');
-  } else {
-    skyGrad.addColorStop(0, '#132038');
-    skyGrad.addColorStop(1, '#263B59');
-  }
+  const W = widthCss;
+  const H = heightCss;
+  const grassH = Math.max(18, Math.round(ts * 0.56));
+  const groundY = H - grassH;
+
+  // Bright cheerful daylight sky
+  const skyGrad = x.createLinearGradient(0, 0, 0, groundY);
+  skyGrad.addColorStop(0, '#49A3E6');
+  skyGrad.addColorStop(0.65, '#89D1FA');
+  skyGrad.addColorStop(1, '#CFEFFF');
   x.fillStyle = skyGrad;
-  x.fillRect(0, 0, W, SURFACE * ts);
+  x.fillRect(0, 0, W, groundY);
 
-  // Stars & moon/sun glow
-  const R = rng(hashStr('skypts:' + m.day));
-  for (let i = 0; i < 24; i++) {
-    x.fillStyle = i % 3 === 0 ? 'rgba(254,240,138,0.75)' : 'rgba(226,232,240,0.5)';
-    x.fillRect(R() * W, R() * (SURFACE - 1.2) * ts, 2, 2);
-  }
-  x.fillStyle = m.weather === 'sunset' ? '#FDBA74' : '#FEF3C7';
-  x.fillRect((m.sun.x - 0.35) * ts, (m.sun.y - 0.35) * ts, 0.7 * ts, 0.7 * ts);
+  // Sun & clouds
+  const sunSz = Math.round(ts * 0.58);
+  x.fillStyle = '#FFF5B8';
+  x.fillRect(Math.round(ts * 0.55), Math.round(ts * 0.35), sunSz, sunSz);
+  x.fillStyle = '#FFE066';
+  x.fillRect(Math.round(ts * 0.55) + 3, Math.round(ts * 0.35) + 3, sunSz - 6, sunSz - 6);
 
-  // Distant mountain silhouettes
-  m.peaks.forEach((p) => {
-    const px = p.x * ts;
-    x.fillStyle = '#1E293B';
-    for (let r = 0; r < p.h * 6; r++) {
-      const wd = p.w * ts * (1 - r / (p.h * 6));
-      x.fillRect(px - wd / 2, (SURFACE - r / 6) * ts, wd, ts / 6 + 1);
-    }
+  mapData.clouds.forEach((cl) => {
+    const cx = Math.round(cl.x * ts);
+    const cy = Math.round(cl.y * ts);
+    const cw = Math.round(cl.w * ts);
+    x.fillStyle = 'rgba(255, 255, 255, 0.92)';
+    x.fillRect(cx, cy + 4, cw, 8);
+    x.fillRect(cx + 6, cy, Math.max(10, cw - 12), 10);
   });
 
-  // Underground strata drawn with finalized 32x32 pixel-art blocks
-  for (let row = SURFACE; row < ROWS; row++) {
-    const zi = zoneAt(row);
-    const rockKey = zi === 0 ? (row === SURFACE ? 'grass' : 'dirt') : ZONES[zi].rock;
-    const img = spriteImg(ROCK_SPRITE[rockKey] || 'block_dirt');
-    for (let col = 0; col < COLS; col++) {
-      if (img) x.drawImage(img, col * ts, row * ts, ts, ts);
-      else {
-        x.fillStyle = '#242028';
-        x.fillRect(col * ts, row * ts, ts, ts);
-      }
-    }
+  // Distant green foothills
+  x.fillStyle = '#5CA177';
+  for (let px = 0; px < W; px += 4) {
+    const hh = Math.round(ts * 0.45 + Math.sin(px * 0.022) * (ts * 0.16) + Math.cos(px * 0.011) * (ts * 0.12));
+    x.fillRect(px, groundY - hh, 4, hh);
   }
 
-  // Subtle depth shading so nodes & paths pop clearly without muddying rock textures
-  x.fillStyle = 'rgba(8, 7, 14, 0.22)';
-  x.fillRect(0, (SURFACE + 1) * ts, W, (ROWS - SURFACE - 1) * ts);
-
-  // Surface pixel trees
+  // Lush left & right forest trees with 100% VISIBLE WOODEN TRUNKS (framing Camp clearing!)
   const woodImg = spriteImg('block_wood');
-  m.trees.forEach((t) => {
-    const base = SURFACE * ts;
-    const tx = t.x * ts;
-    const h = t.h * ts;
-    if (woodImg) x.drawImage(woodImg, tx - ts * 0.16, base - h * 0.55, ts * 0.32, h * 0.55);
-    else { x.fillStyle = '#5C3A21'; x.fillRect(tx - ts * 0.14, base - h * 0.55, ts * 0.28, h * 0.55); }
-    x.fillStyle = t.tone < 0.5 ? '#265935' : '#2E6B3E';
-    x.fillRect(tx - ts * 0.52, base - h, ts * 1.04, h * 0.62);
-    x.fillStyle = '#3E8C50';
-    x.fillRect(tx - ts * 0.38, base - h - ts * 0.18, ts * 0.76, h * 0.32);
+  const trees = [
+    [0.52, 1.55, '#2B7A37'],
+    [1.38, 1.85, '#378E43'],
+    [2.12, 1.32, '#2F823A'],
+    [7.88, 1.40, '#2F823A'],
+    [8.62, 1.82, '#378E43'],
+    [9.42, 1.48, '#2B7A37'],
+  ];
+  trees.forEach(([txCell, thScale, crownCol]) => {
+    const tx = Math.round(txCell * ts);
+    const th = Math.round(thScale * ts);
+    const trunkW = Math.max(6, Math.round(ts * 0.24));
+    const trunkH = Math.round(th * 0.46);
+    if (woodImg) {
+      x.drawImage(woodImg, tx - trunkW / 2, groundY - trunkH, trunkW, trunkH);
+    } else {
+      x.fillStyle = '#744827';
+      x.fillRect(tx - trunkW / 2, groundY - trunkH, trunkW, trunkH);
+    }
+    const cw = Math.round(ts * 0.86);
+    const ch = Math.round(th * 0.62);
+    x.fillStyle = crownCol;
+    x.fillRect(tx - cw / 2, groundY - th, cw, ch);
+    x.fillStyle = '#62BD65';
+    x.fillRect(tx - Math.round(cw * 0.36), groundY - th - Math.round(ts * 0.12), Math.round(cw * 0.72), Math.round(ch * 0.38));
   });
 
-  // Core fragment glints on the grass
-  for (let k = 0; k < (st.fragments || 0); k++) {
-    const gx = (m.nodes[0].x + (k % 2 ? 1 : -1) * (1.2 + k * 0.4)) * ts;
-    const gy = (SURFACE + 0.12) * ts;
-    x.fillStyle = '#C084FC';
+  // Bright sunny grass foreground & soft dirt footpath lip
+  x.fillStyle = '#4CB848';
+  x.fillRect(0, groundY, W, grassH);
+  x.fillStyle = '#7CE268';
+  x.fillRect(0, groundY, W, 3);
+  x.fillStyle = '#6C492B';
+  x.fillRect(0, H - 5, W, 5);
+
+  // Tiny wildflowers
+  [[1.85, '#FDE047'], [2.55, '#FFFFFF'], [7.45, '#F472B6'], [8.25, '#FDE047']].forEach(([fx, col]) => {
+    x.fillStyle = col;
+    x.fillRect(Math.round(fx * ts), groundY - 2, 3, 3);
+  });
+
+  // Core fragment crystal sparkles along grass edge when earned
+  for (let k = 0; k < fragments; k++) {
+    const gx = Math.round((0.8 + k * 0.45) * ts);
+    const gy = groundY + 6;
+    x.fillStyle = '#E879F9';
     x.fillRect(gx - 3, gy - 3, 6, 6);
     x.fillStyle = '#FFFFFF';
     x.fillRect(gx - 1, gy - 1, 2, 2);
   }
+}
 
-  // Carved tunnels through dug boards
-  const carve = new Set();
-  const brush = (px, py, r, top = SURFACE + 1) => {
-    for (let dy = -r; dy <= r; dy += 0.28) {
-      for (let dx = -r; dx <= r; dx += 0.28) {
-        if (dx * dx + dy * dy > r * r) continue;
-        const cx = Math.floor(px + dx);
-        const cy = Math.floor(py + dy);
-        if (cy >= top && cx >= 0 && cx < COLS) carve.add(cy * COLS + cx);
-      }
+// Draw Collapsed 1-Block-High Rock Strata Strip (Reached Layer OR Mystery "???" Bedrock)
+export function drawCollapsedStrata(cv, widthCss, ts, zi, isMystery, dpr = 1) {
+  const heightCss = Math.round(ts); // Strictly 1 block high!
+  cv.width = Math.round(widthCss * dpr);
+  cv.height = Math.round(heightCss * dpr);
+  cv.style.width = `${widthCss}px`;
+  cv.style.height = `${heightCss}px`;
+  const x = cv.getContext('2d');
+  x.setTransform(dpr, 0, 0, dpr, 0, 0);
+  x.imageSmoothingEnabled = false;
+
+  const spriteKey = isMystery
+    ? 'block_basalt'
+    : (zi === 0 ? 'block_topsoil' : (ROCK_SPRITE[ZONES[zi].rock] || 'block_dirt'));
+  const img = spriteImg(spriteKey);
+
+  for (let col = 0; col < COLS; col++) {
+    if (img) x.drawImage(img, col * ts, 0, ts, ts);
+    else {
+      x.fillStyle = '#2B303A';
+      x.fillRect(col * ts, 0, ts, ts);
     }
-  };
-  const walk = (pts, w, top) => {
-    for (let k = 1; k < pts.length; k++) {
-      const [ax, ay] = pts[k - 1], [bx, by] = pts[k];
-      const len = Math.hypot(bx - ax, by - ay);
-      for (let s = 0; s <= len; s += 0.2) {
-        const t = len ? s / len : 0;
-        brush(ax + (bx - ax) * t, ay + (by - ay) * t, w, top);
-      }
-    }
-  };
-
-  m.segs.forEach((sg) => {
-    if (st.dug(sg.to)) walk(sg.pts, sg.w, sg.from === 0 ? SURFACE : SURFACE + 1);
-  });
-  m.nodes.forEach((n, i) => {
-    if (st.dug(i)) brush(n.x, n.y, 0.78, SURFACE);
-  });
-  m.camps.forEach((c) => {
-    if (st.dug(c.idx)) brush(c.x, c.y, 0.72, SURFACE);
-  });
-
-  carve.forEach((k) => {
-    const row = Math.floor(k / COLS);
-    const col = k % COLS;
-    x.fillStyle = 'rgba(10, 9, 16, 0.84)';
-    x.fillRect(col * ts, row * ts, ts, ts);
-  });
-
-  // Warm lantern-gold trail line connecting dug boards
-  x.strokeStyle = 'rgba(250, 204, 107, 0.75)';
-  x.lineWidth = Math.max(2, ts * 0.075);
-  x.setLineDash([ts * 0.16, ts * 0.16]);
-  m.segs.forEach((sg) => {
-    if (!st.dug(sg.to)) return;
-    x.beginPath();
-    sg.pts.forEach(([px, py], k) => {
-      if (k === 0) x.moveTo(px * ts, py * ts);
-      else x.lineTo(px * ts, py * ts);
-    });
-    x.stroke();
-  });
-  x.setLineDash([]);
-
-  // Layer separator ledges
-  for (let z = 1; z < NZ; z++) {
-    const y = ZONE_TOP[z] * ts;
-    x.fillStyle = 'rgba(0, 0, 0, 0.55)';
-    x.fillRect(0, y - 2, W, 4);
+    x.fillStyle = 'rgba(0, 0, 0, 0.22)';
+    x.fillRect(col * ts, 0, ts, 1);
+    x.fillRect(col * ts, 0, 1, ts);
   }
 
-  // Unexplored cavern fog below frontier
-  const fy = (st.maxY + 2.8) * ts;
-  const fg = x.createLinearGradient(0, fy, 0, fy + 4.2 * ts);
-  fg.addColorStop(0, 'rgba(11, 9, 15, 0)');
-  fg.addColorStop(1, 'rgba(11, 9, 15, 0.96)');
-  x.fillStyle = fg;
-  x.fillRect(0, fy, W, Math.max(0, H - fy));
-  x.fillStyle = 'rgba(11, 9, 15, 0.96)';
-  x.fillRect(0, fy + 4.2 * ts, W, Math.max(0, H - (fy + 4.2 * ts)));
+  x.fillStyle = isMystery ? 'rgba(13, 15, 22, 0.86)' : 'rgba(13, 16, 23, 0.42)';
+  x.fillRect(0, 0, widthCss, heightCss);
+}
 
-  // Ancient Core chamber shimmer when close
-  const cz = NZ - 1;
-  if (st.maxY > ZONE_TOP[cz] - 6) {
-    const cy = (ZONE_TOP[cz] + CORE_ROWS * 0.56) * ts;
-    const g = x.createRadialGradient(W / 2, cy, 0, W / 2, cy, ts * 3.8);
-    g.addColorStop(0, 'rgba(192, 132, 252, 0.42)');
-    g.addColorStop(0.6, 'rgba(249, 115, 22, 0.16)');
-    g.addColorStop(1, 'rgba(11, 9, 15, 0)');
-    x.fillStyle = g;
-    x.fillRect(0, ZONE_TOP[cz] * ts, W, CORE_ROWS * ts);
+// Draw Expanded 8-Block-High Single-Rock Layer with Whole-Block Mined Tunnel + Anti-Spoiler Fog of War
+export function drawExpandedLayer(cv, widthCss, ts, mapData, zi, dugFn, dpr = 1) {
+  const heightCss = LAYER_ROWS * ts; // Strictly 8 blocks high (rows 0..7)!
+  cv.width = Math.round(widthCss * dpr);
+  cv.height = Math.round(heightCss * dpr);
+  cv.style.width = `${widthCss}px`;
+  cv.style.height = `${heightCss}px`;
+  const x = cv.getContext('2d');
+  x.setTransform(dpr, 0, 0, dpr, 0, 0);
+  x.imageSmoothingEnabled = false;
+
+  const z = ZONES[zi];
+  const cols = mapData.layers[zi].cols;
+  const startIdx = Z_START[zi];
+  const rockImg = spriteImg(ROCK_SPRITE[z.rock] || 'block_dirt');
+  const topsoilImg = spriteImg('block_topsoil');
+
+  // Determine how far down this layer has been excavated (strictly hidden past maxDug!)
+  let maxDug = -1;
+  for (let j = 0; j < z.boards; j++) {
+    if (dugFn(startIdx + j)) maxDug = j;
+  }
+
+  // 1) Carve WHOLE-BLOCK orthogonal mined grid (8 rows x 10 cols) — NO partial rounded cuts!
+  const carved = Array.from({ length: LAYER_ROWS }, () => Array(COLS).fill(false));
+  const pathPoints = [];
+
+  for (let j = 0; j <= maxDug; j++) {
+    const c = cols[j];
+    carved[j][c] = true;
+    pathPoints.push([c, j]);
+    if (j > 0) {
+      const prevC = cols[j - 1];
+      const cMin = Math.min(prevC, c);
+      const cMax = Math.max(prevC, c);
+      // Orthogonal corridor along row (j - 1) between prevC and c, dropping cleanly into (c, j)
+      for (let cc = cMin; cc <= cMax; cc++) {
+        carved[j - 1][cc] = true;
+      }
+    }
+  }
+
+  // 2) Draw every cell as either SOLID single-rock block OR WHOLE MINED dark tunnel block
+  const wellBg = {
+    forest: '#141D17',
+    lime: '#1A1E26',
+    slate: '#141B29',
+    gran: '#21171F',
+    basalt: '#151626',
+    magma: '#221311',
+    crust: '#1A1128',
+  }[z.id] || '#161922';
+
+  for (let r = 0; r < LAYER_ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      const px = c * ts;
+      const py = r * ts;
+      if (carved[r][c]) {
+        // Excavated whole block: deep rocky tunnel recess
+        x.fillStyle = wellBg;
+        x.fillRect(px, py, ts, ts);
+        // Subtle rocky inner border wherever carved touches intact rock
+        x.fillStyle = 'rgba(0, 0, 0, 0.52)';
+        if (r === 0 || !carved[r - 1][c]) x.fillRect(px, py, ts, 3);
+        if (r === LAYER_ROWS - 1 || !carved[r + 1][c]) x.fillRect(px, py + ts - 3, ts, 3);
+        if (c === 0 || !carved[r][c - 1]) x.fillRect(px, py, 3, ts);
+        if (c === COLS - 1 || !carved[r][c + 1]) x.fillRect(px + ts - 3, py, 3, ts);
+      } else {
+        // Uncarved whole block: STRICTLY this layer's own rock block (Forest row 0 uses Topsoil grass lip)
+        const blkImg = (zi === 0 && r === 0 && topsoilImg) ? topsoilImg : rockImg;
+        if (blkImg) x.drawImage(blkImg, px, py, ts, ts);
+        else {
+          x.fillStyle = '#3A404D';
+          x.fillRect(px, py, ts, ts);
+        }
+        // Subtle 1px block seam for crisp grid readability
+        x.fillStyle = 'rgba(0, 0, 0, 0.22)';
+        x.fillRect(px, py, ts, 1);
+        x.fillRect(px, py, 1, ts);
+      }
+    }
+  }
+
+  // Timber entrance arch over Forest F-1 where mine meets the grassy Surface
+  if (zi === 0 && maxDug >= 0) {
+    const ex = cols[0] * ts;
+    x.fillStyle = '#5C3920';
+    x.fillRect(ex + 2, 0, ts - 4, 5);
+    x.fillRect(ex + 2, 0, 4, Math.round(ts * 0.35));
+    x.fillRect(ex + ts - 6, 0, 4, Math.round(ts * 0.35));
+  }
+
+  // 3) Crisp orthogonal lantern-gold path connecting carved centers cleanly
+  if (pathPoints.length > 1) {
+    x.save();
+    x.strokeStyle = 'rgba(255, 210, 87, 0.72)';
+    x.lineWidth = Math.max(2, Math.round(ts * 0.08));
+    x.setLineDash([Math.max(4, Math.round(ts * 0.14)), Math.max(4, Math.round(ts * 0.14))]);
+    x.beginPath();
+    for (let k = 0; k < pathPoints.length; k++) {
+      const [cx, cy] = pathPoints[k];
+      const px = (cx + 0.5) * ts;
+      const py = (cy + 0.5) * ts;
+      if (k === 0) {
+        x.moveTo(px, py);
+      } else {
+        const [pcx, pcy] = pathPoints[k - 1];
+        // Orthogonal path matching the mined corridor: horizontal on pcy -> turn down at cx
+        if (pcx !== cx) x.lineTo(px, (pcy + 0.5) * ts);
+        x.lineTo(px, py);
+      }
+    }
+    x.stroke();
+    x.restore();
+  }
+
+  // 4) Unexplored fog-of-war below maxDug row (never exposes unbeaten deeper boards!)
+  if (maxDug < LAYER_ROWS - 1) {
+    const fy = (maxDug + 1) * ts;
+    const fog = x.createLinearGradient(0, fy, 0, Math.min(heightCss, fy + ts * 2.2));
+    fog.addColorStop(0, 'rgba(13, 15, 22, 0.18)');
+    fog.addColorStop(1, 'rgba(13, 15, 22, 0.72)');
+    x.fillStyle = fog;
+    x.fillRect(0, fy, widthCss, heightCss - fy);
   }
 }
+
+export const BOARD_TOTAL = BOARD_COUNT;

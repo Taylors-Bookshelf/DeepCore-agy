@@ -1,9 +1,13 @@
-const CACHE_NAME = 'deepcore-agy-v3-0-2';
+const CACHE_NAME = 'deepcore-agy-v3-0-3';
 const CORE_ASSETS = [
   './',
   './index.html',
   './manifest.webmanifest',
   './fonts/jersey-10-latin-400-normal.woff2',
+  './fonts/chakra-petch-latin-500-normal.woff2',
+  './fonts/chakra-petch-latin-600-normal.woff2',
+  './fonts/chakra-petch-latin-700-normal.woff2',
+  './assets/sprites/camp_scene.png',
   './icons/apple-touch-icon.png',
   './icons/icon-192.png',
   './icons/icon-512.png',

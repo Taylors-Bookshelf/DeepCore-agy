@@ -146,7 +146,28 @@ export function createScreensController(nav) {
   document.getElementById('homeSettingsBtn').addEventListener('click', openSettings);
   document.getElementById('homeLogBtn').addEventListener('click', () => openLog('Stats'));
 
-  // ---- Audio Dialog ----
+  // ---- Non-Obtrusive Anchored Sound Popover ----
+  const soundPop = document.getElementById('soundPop');
+  let soundAnchor = null;
+
+  function closeSoundPop() {
+    if (soundPop) soundPop.hidden = true;
+    soundAnchor = null;
+  }
+
+  function openSoundPopAt(anchorBtn) {
+    if (!soundPop || !anchorBtn) return;
+    syncSoundButtons();
+    soundPop.hidden = false;
+    const r = anchorBtn.getBoundingClientRect();
+    const popW = soundPop.offsetWidth || 252;
+    const popH = soundPop.offsetHeight || 168;
+    const left = Math.max(12, Math.min(window.innerWidth - popW - 12, r.right - popW));
+    const top = Math.max(12, Math.min(window.innerHeight - popH - 12, r.bottom + 8));
+    soundPop.style.left = `${Math.round(left)}px`;
+    soundPop.style.top = `${Math.round(top)}px`;
+  }
+
   function syncSoundButtons() {
     const muted = !G.settings.sfxOn && !G.settings.musicOn;
     document.querySelectorAll('.sound-trigger').forEach((btn) => {
@@ -162,15 +183,26 @@ export function createScreensController(nav) {
   }
 
   document.querySelectorAll('.sound-trigger').forEach((btn) => {
-    btn.addEventListener('click', () => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
       clearToast();
       unlockAudio();
-      syncSoundButtons();
-      const dlg = document.getElementById('soundDialog');
-      if (!dlg.open) dlg.showModal();
+      if (soundPop && !soundPop.hidden && soundAnchor === btn) {
+        closeSoundPop();
+      } else {
+        soundAnchor = btn;
+        openSoundPopAt(btn);
+      }
     });
   });
-  document.getElementById('sndCloseBtn').addEventListener('click', () => document.getElementById('soundDialog').close());
+  document.addEventListener('pointerdown', (e) => {
+    if (!soundPop || soundPop.hidden) return;
+    if (soundPop.contains(e.target) || e.target.closest('.sound-trigger')) return;
+    closeSoundPop();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && soundPop && !soundPop.hidden) closeSoundPop();
+  });
   document.getElementById('musicToggle').addEventListener('change', (e) => {
     G.settings.musicOn = e.target.checked;
     saveSettings();

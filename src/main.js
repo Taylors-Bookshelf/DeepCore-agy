@@ -60,9 +60,9 @@ async function boot() {
       document.getElementById('screenMap').hidden = which !== 'map';
       document.getElementById('screenCraft').hidden = which !== 'craft';
       document.getElementById('screenCore').hidden = which !== 'core';
-      if (which !== 'board') {
-        document.documentElement.style.setProperty('--shell', '#141524');
-      }
+      const soundPop = document.getElementById('soundPop');
+      if (soundPop) soundPop.hidden = true;
+      document.documentElement.style.setProperty('--shell', '#555D69');
       analytics.track('screen_view', { screen: which });
     },
     openHome() {

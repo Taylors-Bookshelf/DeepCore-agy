@@ -26,13 +26,9 @@ import { metrics, renderBoardFrame, renderNextBay, renderTray, sizeBoardCanvas }
 import { createDragManager } from './drag.js';
 import { clearToast, showToast, tipOnce } from './onboarding.js';
 
-const PIXEL_LOCK_SVG = '<svg viewBox="0 0 12 14" width="16" height="18" shape-rendering="crispEdges" aria-hidden="true">'
-  + '<rect x="3" y="1" width="6" height="2" fill="#8C735B"/>'
-  + '<rect x="2" y="2" width="2" height="4" fill="#8C735B"/>'
-  + '<rect x="8" y="2" width="2" height="4" fill="#8C735B"/>'
-  + '<rect x="1" y="6" width="10" height="7" fill="#5E4634"/>'
-  + '<rect x="2" y="7" width="8" height="5" fill="#7A5C44"/>'
-  + '<rect x="5" y="8" width="2" height="3" fill="#231812"/>'
+const PIXEL_LOCK_SVG = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+  + '<rect x="5" y="11" width="14" height="9" rx="2"/>'
+  + '<path d="M8 11V7a4 4 0 0 1 8 0v4"/>'
   + '</svg>';
 
 export function createBoardController(nav) {
@@ -118,12 +114,13 @@ export function createBoardController(nav) {
     if (!b) return;
     const pal = b.def.palette;
     const root = document.documentElement.style;
-    root.setProperty('--shell', pal.shell);
+    // Choice D system UI chrome stays permanently neutral (#555D69); ONLY the board well & cells change per layer!
+    root.setProperty('--shell', '#555D69');
     root.setProperty('--well', pal.well);
     root.setProperty('--cell', pal.cell);
     root.setProperty('--badge', pal.badgeBg);
     const metaTheme = document.querySelector('meta[name="theme-color"]');
-    if (metaTheme) metaTheme.setAttribute('content', pal.shell);
+    if (metaTheme) metaTheme.setAttribute('content', '#555D69');
   }
 
   function clearHint() {
@@ -698,7 +695,7 @@ export function createBoardController(nav) {
 
     const prevStars = (G.run.stars || {})[b.idx] || 0;
     const keptNote = prevStars > stars ? ` Your previous ${prevStars}★ record stays saved on the Map.` : '';
-    document.getElementById('resBody').textContent = `${b.moves} placement${b.moves === 1 ? '' : 's'} on ${b.def.tag}. Bank & Continue keeps your stars and mined haul.${keptNote}`;
+    document.getElementById('resBody').textContent = `${b.moves} placement${b.moves === 1 ? '' : 's'} on ${b.def.tag}. Your stars and mined haul are banked.${keptNote}`;
 
     document.getElementById('resThresholds').innerHTML = at.map((val, idx) =>
       `<div class="res-th${b.score >= val ? ' got' : ''}"><strong>${'★'.repeat(idx + 1)}</strong><span>${val.toLocaleString()}</span></div>`
@@ -722,11 +719,6 @@ export function createBoardController(nav) {
     document.getElementById('resultDialog').close();
     const res = bankCurrentBoard();
     nav.openMap({ justDone: res?.idx });
-  });
-
-  document.getElementById('resRetryBtn').addEventListener('click', () => {
-    document.getElementById('resultDialog').close();
-    if (G.board) enterBoard(G.board.idx, true);
   });
 
   function showCaveInOverlay() {

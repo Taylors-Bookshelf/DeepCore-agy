@@ -74,7 +74,7 @@ try {
   {
     const { ctx, page } = await newContext({ width: 390, height: 844 });
 
-    await test('All 51 finalized 32x32 PNG sprites load with naturalWidth === 32', async () => {
+    await test('All 51 finalized 32x32 PNG sprites + Camp 3 art load & Home 5-block strip renders Choice D neutral theme', async () => {
       const info = await page.evaluate(() => {
         const dc = window.__deepcore;
         const keys = Object.keys(dc.SPRITE_PATHS);
@@ -82,10 +82,17 @@ try {
           const img = dc.SPRITES[k];
           return !img || !img.complete || img.naturalWidth !== 32 || img.naturalHeight !== 32;
         });
-        return { count: keys.length, bad };
+        const tiles = document.querySelectorAll('#screenHome .home-crest .crest-tile').length;
+        const homeBg = getComputedStyle(document.getElementById('screenHome')).backgroundColor;
+        const topIconShadow = getComputedStyle(document.getElementById('homeSoundBtn')).boxShadow;
+        return { count: keys.length, bad, tiles, homeBg, topIconShadow };
       });
       assert.equal(info.count, 51, `Expected 51 sprites, found ${info.count}`);
       assert.deepEqual(info.bad, [], `Broken or wrong-size sprites: ${info.bad.join(', ')}`);
+      assert.equal(info.tiles, 5, 'Home strip must show 5 composited block tiles (Topsoil, Dirt+Bone, Limestone+Coal, Slate+Iron, Granite+Ruby)');
+      assert.equal(info.homeBg, 'rgb(85, 93, 105)', 'Home background must use lighter neutral Choice D (#555D69)');
+      assert.ok(!info.topIconShadow.includes('rgba(0, 0, 0'), `Top-bar icon must have zero drop shadow, got: ${info.topIconShadow}`);
+      await page.screenshot({ path: path.join(SHOT_DIR, 'iphone-390x844-home.png') });
     });
 
     await test('Zero PostHog/external analytics requests sent on localhost & automated browser', async () => {
@@ -188,8 +195,8 @@ try {
         window.__deepcore.test.setSettings({ reduce: true });
       });
       const result = await page.evaluate(() => {
-        const prismImg = document.querySelector('#screenHome .glow-prism');
-        const style = getComputedStyle(prismImg);
+        const rubyImg = document.querySelector('#screenHome .glow-ruby');
+        const style = getComputedStyle(rubyImg);
         return {
           attr: document.documentElement.dataset.reduceMotion,
           animName: style.animationName,
@@ -533,17 +540,46 @@ try {
       });
       assert.deepEqual(toastCheck.overlaps || [], [], `Board toast overlapped HUD/Tray: ${(toastCheck.overlaps || []).join(', ')}`);
 
-      // Capture Basalt B-4 board with Sight ON & 2★ in Mine Cart on Standard iPhone (390x844)
+      // Verify Sound Popover dropdown + Basalt Choice D neutral chrome + 2★ in Mine Cart on 390x844
       await page.evaluate(() => {
         const dc = window.__deepcore;
         dc.test.setBelt(['drill', 'rescue', null]);
         dc.test.setRerollReady();
         dc.test.syncUI();
       });
-      await page.waitForTimeout(300);
+      await page.click('#boardSoundBtn');
+      const soundCheck = await page.evaluate(() => {
+        const pop = document.getElementById('soundPop');
+        const btn = document.getElementById('boardSoundBtn').getBoundingClientRect();
+        const pr = pop.getBoundingClientRect();
+        const shellBg = getComputedStyle(document.getElementById('screenBoard')).backgroundColor;
+        const wellBg = getComputedStyle(document.getElementById('boardWell')).backgroundColor;
+        const pauseShadow = getComputedStyle(document.getElementById('pauseBtn')).boxShadow;
+        return {
+          open: !pop.hidden,
+          anchoredBelow: pr.top >= btn.bottom - 2 && pr.width < 290,
+          shellBg,
+          wellBg,
+          pauseShadow,
+        };
+      });
+      assert.equal(soundCheck.open, true, 'Sound button must open non-obtrusive anchored Sound Popover');
+      assert.equal(soundCheck.anchoredBelow, true, 'Sound Popover must pop down directly beneath the button');
+      assert.equal(soundCheck.shellBg, 'rgb(85, 93, 105)', 'Board outer chrome must remain Choice D neutral (#555D69)');
+      assert.notEqual(soundCheck.wellBg, 'rgb(85, 93, 105)', 'Only board well/blocks shift per layer');
+      assert.ok(!soundCheck.pauseShadow.includes('rgba(0, 0, 0'), `Top-bar icon must have zero drop shadow, got: ${soundCheck.pauseShadow}`);
+      await page.waitForTimeout(250);
       await page.screenshot({ path: path.join(SHOT_DIR, 'iphone-390x844-board-basalt.png') });
+      await page.click('#boardSoundBtn'); // Toggle closed cleanly
 
-      // Capture Wooden Mine-Plaque Pause Screen (and confirm toast cleared + On This Board chips render!)
+      // Verify Board Victory Result dialog has ONLY a single OK button!
+      const resBtns = await page.evaluate(() => {
+        const btns = [...document.querySelectorAll('#resultDialog button')];
+        return btns.map((b) => b.textContent.trim());
+      });
+      assert.deepEqual(resBtns, ['OK'], 'Board Victory dialog must have a single OK button returning to Map');
+
+      // Capture Pause Screen (and confirm toast cleared + On This Board chips render!)
       await page.click('#pauseBtn');
       await page.waitForSelector('#pauseDialog[open]');
       const pauseCheck = await page.evaluate(() => ({
@@ -551,7 +587,7 @@ try {
         boardBlockCount: document.querySelectorAll('#pBoardBlocks .pause-block-chip').length,
       }));
       assert.equal(pauseCheck.toastHidden, true, 'Toast must clear when Pause modal opens');
-      assert.ok(pauseCheck.boardBlockCount >= 3, 'Pause plaque must show On This Board block chips');
+      assert.ok(pauseCheck.boardBlockCount >= 3, 'Pause card must show On This Board block chips');
       await page.screenshot({ path: path.join(SHOT_DIR, 'iphone-390x844-pause.png') });
       await page.click('#resumeBtn');
 
@@ -571,21 +607,36 @@ try {
       }
       await page.click('#guideCloseBtn');
 
-      // Capture Standard iPhone Forest Map (sky header + crisp tent/workbench Camp node + Guide/Sound top-right)
+      // Capture Standard iPhone Cave Map (Vibrant Surface + Cropped Camp 3 + Tiled Forest + Mystery "???" Strata)
       await page.evaluate(() => {
         const dc = window.__deepcore;
         dc.G.board = null;
         localStorage.removeItem('deepcore-agy-board');
-        dc.test.markDone([0]);
+        dc.test.markDone([0, 1]); // F-1 & F-2 beaten; F-3 frontier
         dc.test.openMap();
       });
-      await page.waitForTimeout(250);
-      const mapScrollCheck = await page.evaluate(() => {
-        const stripRect = document.getElementById('mapScroll').getBoundingClientRect();
-        const f1 = document.querySelector('.map-node[data-idx="0"]')?.getBoundingClientRect();
-        return !!(f1 && f1.bottom > stripRect.top && f1.top < stripRect.bottom);
+      await page.waitForTimeout(280);
+      const mapCheck390 = await page.evaluate(() => {
+        const text = document.getElementById('mapStrata').innerText;
+        const campImg = document.querySelector('#mapCampBtn .map-camp-img');
+        const campRect = document.getElementById('mapCampBtn').getBoundingClientRect();
+        const surfRect = document.querySelector('.map-surface').getBoundingClientRect();
+        const nodeCount = document.querySelectorAll('#mapStrata .map-node').length;
+        return {
+          campLoaded: !!(campImg && campImg.complete && campImg.naturalWidth > 0),
+          campInsideSurface: campRect.width < surfRect.width * 0.55 && campRect.bottom <= surfRect.bottom + 2,
+          hasMysteryLayers: text.includes('Layer 2 · ???') && text.includes('Layer 7 · ???'),
+          spoiledUnreachedLayer: /Limestone|Slate|Granite|Basalt|Magmastone|The Crust/.test(text),
+          spoiledFutureBoard: /F-4|F-5|F-6|F-7|F-8/.test(text),
+          nodeCount,
+        };
       });
-      assert.equal(mapScrollCheck, true, 'Forest F-1 must be visible on Forest Map');
+      assert.equal(mapCheck390.campLoaded, true, 'Cropped Camp 3 image must load cleanly on Surface World');
+      assert.equal(mapCheck390.campInsideSurface, true, 'Camp must sit compactly inside sunlit Surface clearing');
+      assert.equal(mapCheck390.hasMysteryLayers, true, 'Unreached layers must render as "Layer N · ???"');
+      assert.equal(mapCheck390.spoiledUnreachedLayer, false, 'Unreached layer names must NEVER be spoiled');
+      assert.equal(mapCheck390.spoiledFutureBoard, false, 'Unbeaten future boards beyond frontier must NEVER be spoiled');
+      assert.equal(mapCheck390.nodeCount, 3, 'Only excavated nodes F-1, F-2, F-3 should appear on map');
       await page.screenshot({ path: path.join(SHOT_DIR, 'iphone-390x844-map.png') });
     });
 
@@ -654,51 +705,61 @@ try {
       await page.screenshot({ path: path.join(SHOT_DIR, 'iphone-se-375x667-settings.png') });
       await page.click('#setCloseBtn');
 
-      // Verify Map top bar (no Camp button, clean Home SVG, Guide + Sound), Forest sky header, and ZERO overlap!
+      // Verify Map 1 Collapsible Strata Accordion on 375x667 (1-block collapsed layers, 8-block active layer, Board Info Card with Rarity tags!)
       await page.evaluate(() => {
         const dc = window.__deepcore;
-        dc.test.markDone(Array.from({ length: 16 }, (_, i) => i)); // Unlock Forest, Limestone, Slate
+        dc.test.markDone(Array.from({ length: 16 }, (_, i) => i)); // Unlock Forest, Limestone, Slate (S-1 frontier)
         dc.test.setTool(2);
         dc.test.openMap();
       });
       await page.waitForTimeout(250);
       const mapCheck = await page.evaluate(() => {
-        const hit = (a, b) => !(a.right <= b.left || a.left >= b.right || a.bottom <= b.top || a.top >= b.bottom);
-        const headers = [...document.querySelectorAll('.zone-header')].map((el) => el.getBoundingClientRect());
-        const nodes = [...document.querySelectorAll('.map-node')].map((el) => ({ tag: el.textContent, r: el.getBoundingClientRect() }));
-        const camps = [...document.querySelectorAll('.camp-node')].map((el) => ({ zone: el.dataset.campZone, r: el.getBoundingClientRect() }));
-        const hits = [];
-        for (const h of headers) {
-          for (const n of nodes) if (hit(n.r, h)) hits.push(`hdr:${n.tag}`);
-          for (const c of camps) if (hit(c.r, h)) hits.push(`hdr:camp-${c.zone}`);
-        }
-        for (const c of camps) {
-          for (const n of nodes) if (hit(c.r, n.r)) hits.push(`camp-${c.zone}:${n.tag}`);
-        }
-        const forestHdr = document.querySelector('.zone-header-forest');
-        const campImgSrc = document.querySelector('.camp-node img')?.getAttribute('src') || '';
+        const ts = Math.max(30, Math.floor(Math.min(window.innerWidth, 460) / 10));
+        const colRects = [...document.querySelectorAll('.strata-collapsed')].map((el) => Math.round(el.getBoundingClientRect().height));
+        const expRect = document.querySelector('.strata-expanded')?.getBoundingClientRect();
+        const hdrRect = document.querySelector('.strata-header-badge')?.getBoundingClientRect();
+        const node0Rect = document.querySelector('.strata-expanded .map-node')?.getBoundingClientRect();
+        const hdrOverlapsNode0 = !!(hdrRect && node0Rect && !(hdrRect.right <= node0Rect.left || hdrRect.left >= node0Rect.right || hdrRect.bottom <= node0Rect.top || hdrRect.top >= node0Rect.bottom));
+        const homeBtnRect = document.getElementById('mapHomeBtn').getBoundingClientRect();
+        const text = document.getElementById('mapStrata').innerText;
         return {
-          hits,
-          noTopCamp: !document.getElementById('mapCampBtn'),
+          ts,
+          collapsedCount: colRects.length,
+          allCollapsedSingleBlock: colRects.every((h) => Math.abs(h - ts) <= 2),
+          expandedEightBlocks: !!(expRect && Math.abs(Math.round(expRect.height) - 8 * ts) <= 2),
+          hdrOverlapsNode0,
+          homeBtnW: homeBtnRect.width,
           hasGuideBtn: !!document.getElementById('mapGuideBtn'),
           hasSoundBtn: !!document.getElementById('mapSoundBtn'),
-          homeUsesTent: !!document.querySelector('#mapHomeBtn img[src*="hud_home"]'),
-          campUsesTent: campImgSrc.includes('hud_home.png'),
-          forestSkyBg: forestHdr ? getComputedStyle(forestHdr).backgroundColor : '',
-          forestHdrTop: forestHdr ? parseFloat(forestHdr.style.top || '999') : 999,
+          hasCampBtn: !!document.getElementById('mapCampBtn'),
+          spoiledUnreached: /Granite|Basalt|Magmastone|The Crust/.test(text),
         };
       });
-      assert.deepEqual(mapCheck.hits, [], `Map elements overlapped: ${mapCheck.hits.join(', ')}`);
-      assert.equal(mapCheck.noTopCamp, true, 'Redundant top-bar Camp button must be removed');
-      assert.equal(mapCheck.hasGuideBtn && mapCheck.hasSoundBtn, true, 'Map top-right must have Guide & Sound buttons');
-      assert.equal(mapCheck.homeUsesTent, false, 'Map Home button must NOT use the Camp tent icon');
-      assert.equal(mapCheck.campUsesTent, true, 'Map Camp button must use the tent+workbench sprite (hud_home.png)');
-      assert.equal(mapCheck.forestSkyBg, 'rgba(0, 0, 0, 0)', 'Forest header must float in sky with no black bar');
-      assert.ok(mapCheck.forestHdrTop < 80, `Forest header top (${mapCheck.forestHdrTop}) must sit cleanly in the sky`);
+      assert.equal(mapCheck.collapsedCount, 6, 'Should show 6 collapsed layers (Forest, Limestone + 4 mystery)');
+      assert.equal(mapCheck.allCollapsedSingleBlock, true, `Collapsed layers must be strictly 1 block (${mapCheck.ts}px) tall`);
+      assert.equal(mapCheck.expandedEightBlocks, true, `Expanded active layer must be strictly 8 blocks (${8 * mapCheck.ts}px) tall`);
+      assert.equal(mapCheck.hdrOverlapsNode0, false, 'Expanded layer header badge must never overlap entry board node');
+      assert.ok(mapCheck.homeBtnW >= 72, `Map Home pill must fit icon + text cleanly (${mapCheck.homeBtnW}px)`);
+      assert.equal(mapCheck.hasGuideBtn && mapCheck.hasSoundBtn && mapCheck.hasCampBtn, true);
+      assert.equal(mapCheck.spoiledUnreached, false, 'Granite..Crust must remain hidden ??? when frontier is Slate');
       await page.screenshot({ path: path.join(SHOT_DIR, 'iphone-se-375x667-map.png') });
 
-      // Verify Camp -> Full-Screen Forge & Craft works cleanly with 3 organized tabs and zero generic UI emojis!
-      await page.click('.camp-node[data-camp-zone="2"]');
+      // Tapping any board node opens Board Info Card with Common / Ordinary / Rare rarity badges!
+      await page.click('.strata-collapsed[data-zone="0"]'); // Expand Forest (1-block -> 8-block accordion test!)
+      await page.waitForTimeout(120);
+      await page.click('.map-node[data-idx="0"]');
+      await page.waitForSelector('#nodeDialog[open]');
+      const cardCheck = await page.evaluate(() => {
+        const title = document.getElementById('ndTitle').textContent;
+        const rarities = [...document.querySelectorAll('#ndOres .rarity-pill')].map((el) => el.textContent.trim());
+        return { title, rarities };
+      });
+      assert.equal(cardCheck.title, 'The Forest · Board #1', 'Board Info Card must use clean Board #N naming without invented names');
+      assert.ok(cardCheck.rarities.length >= 3 && cardCheck.rarities.every((r) => ['Common', 'Ordinary', 'Rare'].includes(r)));
+      await page.click('#ndClose');
+
+      // Verify Camp surface button opens Full-Screen Camp Forge & Craft with 3 organized tabs and zero 🔒 emojis!
+      await page.click('#mapCampBtn');
       await page.waitForSelector('#screenCraft:not([hidden])');
       const craftCheck = await page.evaluate(() => ({
         hasLockEmoji: document.body.innerText.includes('🔒'),
