@@ -41,7 +41,7 @@ export const SPECIAL_RATE = { Easy: 0.005, Medium: 0.009, Hard: 0.015, Expert: 0
 export const SPECIAL_MIX = { fossil: 0.56, treasure: 0.44 };
 
 export const DROPS = {
-  wood:      ['Wood', 'log'],
+  wood:      ['Branch', 'log'],
   bone:      ['Bone', 'bone'],
   coal:      ['Coal', 'coal'],
   copper:    ['Copper', 'copper'],
@@ -57,7 +57,7 @@ export const DROPS = {
 export const MATS = {
   grass:        { name: 'Topsoil',     kind: 'base',    drop: null,        fx: ['#7CC96B', '#6E4C2F'] },
   dirt:         { name: 'Dirt',        kind: 'base',    drop: null,        fx: ['#A6764C', '#6E4C2F'] },
-  log:          { name: 'Wood',        kind: 'base',    drop: 'wood',      fx: ['#C69257', '#6E4521'] },
+  log:          { name: 'Branch',      kind: 'ore',     drop: 'wood',      fx: ['#C69257', '#6E4521'] },
   stone:        { name: 'Limestone',   kind: 'base',    drop: null,        fx: ['#C4C0B3', '#7A776E'] },
   deep:         { name: 'Slate',       kind: 'base',    drop: null,        fx: ['#7B8EA8', '#445269'] },
   granite:      { name: 'Granite',     kind: 'base',    drop: null,        fx: ['#B88D92', '#6C4B50'] },
@@ -91,17 +91,18 @@ export const MATS = {
 
 export const tierOf = (d) => (d < 0.2 ? 'Easy' : d < 0.5 ? 'Medium' : d < 0.8 ? 'Hard' : 'Expert');
 
-// Always-Dark Luminous Cavern per-layer palettes (brightened for comfortable phone legibility & contrast)
+// Recessed C (Light Airy Neutral Slate) calibrated per-layer so empty squares always read as clean
+// recessed negative space and never blend into Limestone, Slate, or any other stone block texture.
 export const LAYER_PALETTES = {
-  f1:     { shell: '#22332C', well: '#141E1A', cell: '#2B4038', badgeBg: '#86EFAC', rock: 'grass',    secondary: 'log' },
-  forest: { shell: '#2C251F', well: '#1A1612', cell: '#372F27', badgeBg: '#FDBA74', rock: 'dirt',     secondary: 'log' },
-  lime:   { shell: '#2D323D', well: '#1C2028', cell: '#383E4B', badgeBg: '#E2E8F0', rock: 'stone',    secondary: 'dirt' },
-  slate:  { shell: '#232E42', well: '#151B28', cell: '#2E3C54', badgeBg: '#93C5FD', rock: 'deep',     secondary: 'stone' },
-  gran:   { shell: '#352730', well: '#20171D', cell: '#42313C', badgeBg: '#F9A8D4', rock: 'granite',  secondary: 'deep' },
-  basalt: { shell: '#24273F', well: '#151728', cell: '#303452', badgeBg: '#C4B5FD', rock: 'obsidian', secondary: 'granite' },
-  magma:  { shell: '#3A211F', well: '#231312', cell: '#482927', badgeBg: '#FB923C', rock: 'ember',    secondary: 'obsidian' },
-  crust:  { shell: '#302142', well: '#1D1329', cell: '#3E2B54', badgeBg: '#E879F9', rock: 'crust',    secondary: 'ember' },
-  core:   { shell: '#241436', well: '#140B20', cell: '#311C47', badgeBg: '#E879F9', rock: 'crust',    secondary: 'crust' },
+  f1:     { shell: '#4E5663', well: '#303640', cell: '#454E5A', badgeBg: '#86EFAC', rock: 'grass',    secondary: 'log' },
+  forest: { shell: '#4E5663', well: '#303640', cell: '#454E5A', badgeBg: '#FDBA74', rock: 'dirt',     secondary: 'log' },
+  lime:   { shell: '#4B525E', well: '#2A2F38', cell: '#3E4551', badgeBg: '#E2E8F0', rock: 'stone',    secondary: 'dirt' },
+  slate:  { shell: '#4B525E', well: '#272D36', cell: '#3B424D', badgeBg: '#93C5FD', rock: 'deep',     secondary: 'stone' },
+  gran:   { shell: '#4E5663', well: '#303640', cell: '#454E5A', badgeBg: '#F9A8D4', rock: 'granite',  secondary: 'deep' },
+  basalt: { shell: '#4E5663', well: '#303640', cell: '#454E5A', badgeBg: '#C4B5FD', rock: 'obsidian', secondary: 'granite' },
+  magma:  { shell: '#4E5663', well: '#303640', cell: '#454E5A', badgeBg: '#FB923C', rock: 'ember',    secondary: 'obsidian' },
+  crust:  { shell: '#4E5663', well: '#303640', cell: '#454E5A', badgeBg: '#E879F9', rock: 'crust',    secondary: 'ember' },
+  core:   { shell: '#4E5663', well: '#2E3240', cell: '#434959', badgeBg: '#E879F9', rock: 'crust',    secondary: 'crust' },
 };
 
 // 7 layers x 8 boards + Ancient Core (57 boards total)
@@ -251,7 +252,7 @@ export function specialHaul(m, zi, rnd = Math.random) {
 
 export const POTION_MOVES = 15;
 export const GRAVITY_CHANCE = 0.25;
-export const REROLL_STREAK = 3; // Clear streak needed to bank the board's Streak Re-Roll
+export const REROLL_STREAK = 6; // Cumulative/contiguous streak placements needed to charge per-piece Re-Roll
 export const HINT_COSTS = [5, 10, 20];
 
 // Complete craft set (Confirmed Decision: all 4 equipment + all 4 potions + Workbench + Brewing Table + Prism Key)

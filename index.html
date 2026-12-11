@@ -64,7 +64,7 @@
           <div class="crest-tile"><img src="assets/sprites/blocks/block_dirt.png" alt="" class="pix"><img src="assets/sprites/ores/ore_bone.png" alt="" class="pix crest-ov"></div>
           <div class="crest-tile"><img src="assets/sprites/blocks/block_limestone.png" alt="" class="pix"><img src="assets/sprites/ores/ore_coal.png" alt="" class="pix crest-ov"></div>
           <div class="crest-tile"><img src="assets/sprites/blocks/block_slate.png" alt="" class="pix"><img src="assets/sprites/ores/ore_iron.png" alt="" class="pix crest-ov"></div>
-          <div class="crest-tile"><img src="assets/sprites/blocks/block_granite.png" alt="" class="pix"><img src="assets/sprites/gems/gem_ruby.png" alt="" class="pix crest-ov glow-ruby"></div>
+          <div class="crest-tile"><img src="assets/sprites/blocks/block_granite.png" alt="" class="pix"><img src="assets/sprites/gems/gem_emerald.png" alt="" class="pix crest-ov glow-emerald"></div>
         </div>
         <h1 class="game-title">Deepcore<br><span>Blocks</span></h1>
         <p id="homeDepthLine" class="home-depth">Ready at the edge of The Forest</p>
@@ -98,16 +98,11 @@
   <section id="screenBoard" class="screen screen-board" hidden>
     <div id="boardLayout" class="board-layout">
       <div class="board-col-hud">
-        <!-- Row 1: Zero-Shadow Choice D System Icons + Open Borderless NEXT Bay -->
+        <!-- Row 1: Zero-Shadow Choice D System Icons (Dynamic Island Safe-Area Cleared!) -->
         <header class="board-top-row" id="boardTopRow">
           <button id="pauseBtn" type="button" class="top-icon-btn sys-btn" title="Pause" aria-label="Pause">
             <svg viewBox="0 0 24 24" width="19" height="19" fill="currentColor" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>
           </button>
-
-          <div id="nextBay" class="next-bay" aria-label="Next piece preview">
-            <span id="nextLbl" class="next-lbl">NEXT</span>
-            <div id="nextPieces" class="next-pieces"></div>
-          </div>
 
           <div class="sys-btn-group">
             <button id="hintBtn" type="button" class="top-icon-btn top-pill sys-btn" title="Hint" aria-label="Show a good move">
@@ -123,28 +118,8 @@
           </div>
         </header>
 
-        <!-- Row 2: 50px Mine Cart Track -->
-        <div id="cartTrack" class="ui-well cart-track" role="region" aria-label="Board progress and mine cart exit">
-          <div class="rail-line" aria-hidden="true"></div>
-          <div id="railFill" class="rail-fill" aria-hidden="true"></div>
-          <div class="rail-ties" aria-hidden="true"></div>
-
-          <img id="railStar1" src="assets/sprites/hud/hud_star.png" alt="" class="pix rail-star" data-star="1">
-          <img id="railStar2" src="assets/sprites/hud/hud_star.png" alt="" class="pix rail-star" data-star="2">
-          <img id="railStar3" src="assets/sprites/hud/hud_star.png" alt="" class="pix rail-star" data-star="3">
-
-          <div id="mineCartWrap" class="mine-cart-wrap" aria-hidden="true">
-            <img src="assets/sprites/hud/hud_cart.png" alt="" class="pix mine-cart-img">
-            <div id="cartStars" class="cart-stars"></div>
-          </div>
-
-          <button id="exitDoor" type="button" class="exit-door" disabled title="Earn 1 star to wheel out with your haul" aria-label="Mine exit doorway">
-            <img id="exitImg" src="assets/sprites/hud/hud_exit.png" alt="" class="pix exit-img">
-          </button>
-        </div>
-
-        <!-- Row 3: Resource Strip -->
-        <div id="resourceStrip" class="ui-well resource-strip" aria-label="Stash and haul from this board">
+        <!-- Row 2: Fixed 11-Slot Static Camp Resource Strip (NO +x green deltas; dark silhouettes for 0!) -->
+        <div id="resourceStrip" class="ui-well resource-strip" aria-label="Resources stored at Camp">
           <div id="rsOres" class="rs-group"></div>
           <div id="rsDiv" class="rs-div" aria-hidden="true"></div>
           <div id="rsGems" class="rs-group"></div>
@@ -185,33 +160,66 @@
         </div>
       </div>
 
-      <!-- Lower / Right Controls: Active Potions, Belt 1 Clean Neutral Rail, 3-Piece Tray -->
+      <!-- Lower / Right Controls: Unboxed Next/Then + Inline Active Potions + Rugged Backpack, Cart Sandwich Track, 3-Piece Tray -->
       <div class="board-col-controls">
-        <div id="activePotions" class="active-potions" hidden></div>
-
-        <!-- Row 5: Belt 1 · Clean Neutral Rail -->
-        <div class="belt-wrap" aria-label="Specials belt">
-          <div class="belt-band" aria-hidden="true"></div>
-          <div class="belt-inner">
-            <div id="boardBeltSlots" class="belt-slots"></div>
-            <div class="belt-div" aria-hidden="true"></div>
-            <div class="belt-reroll-side">
-              <button id="rerollBtn" type="button" class="belt-pouch-reroll" disabled title="Banked Streak Re-Roll: clear 3 lines in a streak to charge" aria-label="Banked Streak Re-Roll">
-                <img src="assets/sprites/specials/icon_reroll.png" alt="" class="pix reroll-ic">
-                <span id="rerollPips" class="reroll-pips" aria-hidden="true"><i></i><i></i><i></i></span>
-              </button>
+        <!-- Row 4: Unboxed Next + Then, Inline Active Potions & Partial-Width Rugged Miner's Backpack Drawer -->
+        <div id="nextPackRow" class="next-pack-row">
+          <div id="nextBay" class="upcoming-pair" aria-label="Upcoming piece previews">
+            <div class="up-col next-col">
+              <span id="nextLbl" class="up-lbl">Next</span>
+              <div id="nextPieces" class="up-piece-wrap"></div>
             </div>
+            <div class="up-col then-col">
+              <span class="up-lbl">Then</span>
+              <div id="thenPieceWrap" class="up-piece-wrap"></div>
+            </div>
+          </div>
+
+          <div id="activePotions" class="active-potions" hidden></div>
+
+          <div id="thenWhisper" class="then-whisper" hidden>Perhaps the right potion will reveal more</div>
+
+          <button id="backpackBtn" type="button" class="pack-btn" title="Open Miner's Backpack" aria-label="Miner's Backpack" aria-expanded="false">
+            <img src="assets/sprites/hud/hud_backpack.png" alt="" class="pix">
+            <span id="backpackBadge" class="pack-badge" hidden>0</span>
+          </button>
+
+          <div id="backpackDrawer" class="pack-drawer" hidden aria-label="Miner's Backpack specials">
+            <div id="boardBeltSlots" class="belt-slots"></div>
+            <button id="backpackCloseBtn" type="button" class="pack-close" aria-label="Close Backpack">▸</button>
           </div>
         </div>
 
-        <!-- Row 6: 3-Piece Tray -->
+        <!-- Row 5: 3-Layer Cart Sandwich + Smooth Curved Receding Exit Track + Upright Foreground Stars -->
+        <div id="cartTrack" class="cart-scene-wrap" role="region" aria-label="Mine cart haul and exit track">
+          <div class="cart-scene-frame">
+            <canvas id="cartCanvas" aria-hidden="true"></canvas>
+            <button id="cartHitBtn" type="button" class="cart-hit-btn" title="Tap Mine Cart to inspect current haul" aria-label="Inspect current mine cart haul"></button>
+            <button id="exitDoor" type="button" class="exit-door-hit" disabled title="Earn 1 star to wheel out with your haul" aria-label="Mine exit doorway"></button>
+          </div>
+          <div id="cartHaulPop" class="haul-pop" hidden role="dialog" aria-label="Current Haul in Mine Cart">
+            <div class="haul-title"><span>In Cart · Haul</span><button id="cartHaulClose" type="button" class="haul-x" aria-label="Close">×</button></div>
+            <div id="cartHaulItems" class="haul-items"></div>
+            <span id="cartHaulCaret" class="caret" aria-hidden="true"></span>
+          </div>
+        </div>
+
+        <!-- Row 6: 3-Piece Tray with Per-Piece Top-Right Streak Re-Roll Icon -->
         <div id="pieceTray" class="piece-tray" aria-label="Your three pieces">
-          <div class="ui-well tray-slot" data-slot="0"><canvas></canvas></div>
-          <div class="ui-well tray-slot" data-slot="1"><canvas></canvas></div>
-          <div class="ui-well tray-slot" data-slot="2"><canvas></canvas></div>
+          <div class="ui-well tray-slot" data-slot="0"><canvas></canvas><button type="button" class="slot-reroll" data-reroll-slot="0" disabled aria-label="Re-roll piece 1"><span class="sr-fill"></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 0-15.5-6.3L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 15.5 6.3L21 16"/><path d="M16 16h5v5"/></svg></button></div>
+          <div class="ui-well tray-slot" data-slot="1"><canvas></canvas><button type="button" class="slot-reroll" data-reroll-slot="1" disabled aria-label="Re-roll piece 2"><span class="sr-fill"></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 0-15.5-6.3L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 15.5 6.3L21 16"/><path d="M16 16h5v5"/></svg></button></div>
+          <div class="ui-well tray-slot" data-slot="2"><canvas></canvas><button type="button" class="slot-reroll" data-reroll-slot="2" disabled aria-label="Re-roll piece 3"><span class="sr-fill"></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 0-15.5-6.3L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 15.5 6.3L21 16"/><path d="M16 16h5v5"/></svg></button></div>
         </div>
       </div>
     </div>
+
+    <!-- Subtle Full-Width Pixel Rubble Grounding Footer -->
+    <div id="bottomRubble" class="bottom-rubble-ground" aria-hidden="true">
+      <img src="assets/sprites/hud/hud_rubble.png" alt="" class="pix">
+    </div>
+
+    <!-- Center-Stage Fossil & Open Buried Treasure Discovery Overlay -->
+    <div id="specialRevealOverlay" class="special-reveal-ov" hidden aria-live="polite"></div>
   </section>
 
   <!-- ==================== MAP & CAMP SCREEN (Map 1 · Tiled Strata Accordion + Surface Camp 3) ==================== -->
@@ -251,8 +259,23 @@
           </button>
         </div>
 
-        <!-- Collapsible 7-Layer Real Tiled Rock Strata Accordion -->
+        <!-- Collapsible 7-Layer Real Tiled Rock Strata Accordion + 8th Core Row -->
         <div id="mapStrata" class="map-strata"></div>
+
+        <!-- Non-Modal Anchored Board Info Popover Card (Card B) -->
+        <div id="mapBoardPop" class="map-pop-card" hidden role="dialog" aria-label="Board details">
+          <div class="mp-head">
+            <div class="mp-title-wrap">
+              <span id="mpCode" class="mp-code">F-1</span>
+              <span id="mpTitle" class="mp-title">The Forest</span>
+            </div>
+            <button id="mpClose" type="button" class="mp-x" aria-label="Close">×</button>
+          </div>
+          <div id="mpStars" class="mp-stars"></div>
+          <div id="mpRows" class="mp-rows"></div>
+          <button id="mpEnter" type="button" class="mp-enter">Enter Mine</button>
+          <span id="mpCaret" class="caret" aria-hidden="true"></span>
+        </div>
       </div>
     </div>
   </section>

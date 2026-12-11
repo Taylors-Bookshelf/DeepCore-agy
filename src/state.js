@@ -842,9 +842,9 @@ export function placePiece(slotIdx, r0, c0) {
     b.sinceClear = 0;
     events.streakGrew = b.combo > prevCombo;
 
-    // Charge Banked Streak Re-Roll (once full on this board, stays banked until used!)
-    if (!b.rerollUsed && !b.rerollReady) {
-      b.rerollCharge = Math.min(REROLL_STREAK, b.combo);
+    // Charge Per-Piece Streak Re-Roll cumulatively across 6 streak placements (contiguous OR across shorter streaks!)
+    if (!b.rerollReady) {
+      b.rerollCharge = Math.min(REROLL_STREAK, (b.rerollCharge || 0) + 1);
       if (b.rerollCharge >= REROLL_STREAK) {
         b.rerollReady = true;
         events.rerollChargedNow = true;
@@ -954,19 +954,29 @@ export function placePiece(slotIdx, r0, c0) {
   return events;
 }
 
-// Banked Streak Re-Roll: swaps all 3 tray pieces + next piece with a fresh solvable deal (0 points)
-export function useBankedReroll() {
+// Per-Piece Streak Re-Roll (when slotIdx is 0..2, re-rolls ONLY that specific piece and resets charge to 0/6!)
+// If slotIdx is omitted (legacy call), swaps all 3 tray pieces cleanly.
+export function useBankedReroll(slotIdx = null) {
   const b = G.board;
-  if (!b || b.over || b.reached || !b.rerollReady || b.rerollUsed) return false;
+  if (!b || b.over || b.reached || !b.rerollReady) return false;
   b.rerollReady = false;
-  b.rerollUsed = true;
+  b.rerollCharge = 0;
   b.touched = true;
   b.undo = null;
-  dealFreshTray(b);
+  if (Number.isInteger(slotIdx) && slotIdx >= 0 && slotIdx < 3) {
+    const oldSid = b.pieces[slotIdx]?.sid;
+    let fresh = dealOne(b);
+    for (let tries = 0; tries < 5 && fresh && fresh.sid === oldSid; tries++) {
+      fresh = dealOne(b);
+    }
+    b.pieces[slotIdx] = fresh;
+  } else {
+    dealFreshTray(b);
+  }
   G.life.rerolls = (G.life.rerolls || 0) + 1;
   saveBoard();
-  analytics.track('banked_reroll_used', { idx: b.idx, score: b.score, moves: b.moves });
-  emit('reroll', b);
+  analytics.track('banked_reroll_used', { idx: b.idx, slot: slotIdx, score: b.score, moves: b.moves });
+  emit('reroll', { board: b, slotIdx });
   return true;
 }
 

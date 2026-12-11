@@ -1,8 +1,10 @@
-// Map & Camp Screen Controller (Map 1 · Tiled Strata Accordion + Compact Surface Camp 3):
-// - Vibrant sunlit Surface World at top with clear framing trees & clickable open-air Camp (no box, no "Camp" label)
-// - All 7 layers rendered as 1-block-tall rock strata bars; active/selected reached layer expands to 8 blocks tall
-// - Strict zero spoilers: unreached layers show "Layer N · ???", unbeaten deeper boards stay buried in solid rock fog-of-war
-// - Tapping any available or replayable board opens #nodeDialog with star thresholds & Common / Ordinary / Rare resources
+// Map & Camp Screen Controller:
+// - Vibrant sunlit Surface World with clear framing trees & clickable open-air Camp (no box, no "Camp" label)
+// - Dynamic Island top safe-area clearance & Home Indicator bottom safe-area clearance
+// - All 7 mining layers + 8th Ancient Core row rendered at the bottom
+// - Unexplored strata rendered as dark/unlit rows of each layer's true base rock with larger centered "UNEXPLORED" (zero black bars, zero Layer x, zero ???)
+// - Smooth simultaneous collapse + illuminate/expand transition when unlocking the next layer (continuous shaft, name revealed once lit!)
+// - Non-Modal Anchored Board Popover Card (Card B) with Ores & Gems only, 3-segment "- - -" prevalence pips, and "Enter Mine" CTA
 
 import {
   BOARD_COUNT, CORE_IDX, DROPS, GEM_KEYS, ORES, PRISM_KEY, TOOLS, ZONES, Z_START,
@@ -19,14 +21,11 @@ import {
 } from '../state.js';
 import { tipOnce } from './onboarding.js';
 
-const LOCK_SVG = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
-
 function resourceRarity(key, def) {
   if (key === 'wood') {
     const share = def.base?.log || 0;
     return share >= 0.25 ? ['Common', 3] : ['Ordinary', 2];
   }
-  if (key === 'fossil' || key === 'treasure') return ['Rare', 1];
   if (key === 'ruby') {
     const b = def.budget?.ruby ?? 1.5;
     return b >= 2.2 ? ['Ordinary', 2] : ['Rare', 1];
@@ -45,6 +44,7 @@ export function createMapController(nav) {
   let mapKey = '';
   let expandedZone = 0;
   let lastFrontierZone = -1;
+  let openPopIdx = -1;
 
   function highestReachedZone() {
     let maxZ = 0;
@@ -54,7 +54,22 @@ export function createMapController(nav) {
     return maxZ;
   }
 
+  function closeBoardPop() {
+    openPopIdx = -1;
+    const pop = document.getElementById('mapBoardPop');
+    if (pop) pop.hidden = true;
+  }
+
+  // Dismiss anchored Card B when tapping outside on the map
+  document.addEventListener('pointerdown', (e) => {
+    if (G.screen !== 'map' || openPopIdx < 0) return;
+    if (!e.target.closest('#mapBoardPop') && !e.target.closest('.map-node')) {
+      closeBoardPop();
+    }
+  });
+
   function renderMap(opts = {}) {
+    closeBoardPop();
     const key = `${G.run.seed}|${G.run.day}`;
     if (!mapData || mapKey !== key) {
       mapData = genMap(G.run.seed, G.run.day);
@@ -82,22 +97,26 @@ export function createMapController(nav) {
       boostBar.hidden = true;
     }
 
-    // Surface World Canvas + Camp 3 trigger
     drawSurfaceCanvas(document.getElementById('mapSurfaceCanvas'), widthCss, ts, mapData, G.fragments, dpr);
+
+    const prevHighest = lastFrontierZone;
     const highestZ = highestReachedZone();
+    const newlyUnlockedLayer = prevHighest >= 0 && highestZ > prevHighest && opts.justDone !== undefined;
     if (lastFrontierZone !== highestZ || opts.justDone !== undefined) {
-      expandedZone = opts.justDone !== undefined ? Math.min(highestZ, zoneOfIdx(Math.min(BOARD_COUNT - 1, opts.justDone + 1))) : highestZ;
+      expandedZone = opts.justDone !== undefined
+        ? Math.min(highestZ, zoneOfIdx(Math.min(BOARD_COUNT - 1, opts.justDone + 1)))
+        : highestZ;
       lastFrontierZone = highestZ;
     }
     if (expandedZone > highestZ) expandedZone = highestZ;
 
-    // Collapsible 7-Layer Real Tiled Strata Accordion
+    // Collapsible 7-Layer Real Tiled Rock Strata Accordion + 8th Core Row
     const strataEl = document.getElementById('mapStrata');
     strataEl.innerHTML = '';
 
     const sb = getSavedBoard();
     const richSet = ironRichBoards(G.run.seed);
-    const numMiningLayers = ZONES.length - 1; // 7 layers (0..6)
+    const numMiningLayers = ZONES.length - 1; // 7 mining layers (0..6)
 
     for (let zi = 0; zi < numMiningLayers; zi++) {
       const z = ZONES[zi];
@@ -107,7 +126,7 @@ export function createMapController(nav) {
       if (reached && zi === expandedZone) {
         // ---- Expanded 8-block-high Single-Rock Layer ----
         const wrap = document.createElement('div');
-        wrap.className = 'strata-expanded';
+        wrap.className = `strata-expanded${newlyUnlockedLayer && zi === highestZ ? ' layer-illuminating' : ''}`;
         wrap.dataset.zone = String(zi);
         wrap.style.height = `${8 * ts}px`;
 
@@ -117,12 +136,12 @@ export function createMapController(nav) {
 
         const cols = mapData.layers[zi].cols;
         const hdr = document.createElement('div');
-        hdr.className = 'strata-header-badge';
+        hdr.className = `strata-header-badge${newlyUnlockedLayer && zi === highestZ ? ' reveal-after-lit' : ''}`;
         if (cols[0] <= 4) {
           hdr.style.left = 'auto';
           hdr.style.right = '10px';
         }
-        hdr.style.maxWidth = `${Math.max(150, (cols[0] <= 4 ? (9 - cols[0]) : cols[0]) * ts - 28)}px`;
+        hdr.style.maxWidth = `${Math.max(150, (cols[0] <= 4 ? (9 - cols[0]) : cols[0]) * ts - 22)}px`;
         const thumbKey = zi === 0 ? 'block_topsoil' : (ROCK_SPRITE[z.rock] || 'block_dirt');
         hdr.innerHTML = `<img src="${spriteUrl(thumbKey)}" alt="" class="pix"><strong>${z.name}</strong><span>★ ${zs.got}/${zs.max}</span>`;
         wrap.append(hdr);
@@ -133,7 +152,7 @@ export function createMapController(nav) {
 
         for (let j = 0; j < z.boards; j++) {
           const idx = startIdx + j;
-          // Strict fog-of-war: NEVER render unreached future boards inside the layer!
+          // Strict fog-of-war: NEVER render unreached deeper boards!
           if (!isUnlocked(idx) && !isGateWaiting(idx)) continue;
 
           const btn = document.createElement('button');
@@ -161,7 +180,10 @@ export function createMapController(nav) {
           }
 
           if (sb && sb.idx === idx) btn.classList.add('progress');
-          btn.onclick = () => onNodeTap(idx);
+          btn.onclick = (e) => {
+            e.stopPropagation();
+            onNodeTap(idx, btn);
+          };
           nodesWrap.append(btn);
         }
 
@@ -171,7 +193,7 @@ export function createMapController(nav) {
         // ---- Collapsed 1-block-high Reached Layer Bar (tap to expand!) ----
         const bar = document.createElement('button');
         bar.type = 'button';
-        bar.className = 'strata-collapsed';
+        bar.className = `strata-collapsed${newlyUnlockedLayer && zi === prevHighest ? ' layer-collapsing' : ''}`;
         bar.dataset.zone = String(zi);
         bar.style.height = `${ts}px`;
         const cv = document.createElement('canvas');
@@ -188,23 +210,22 @@ export function createMapController(nav) {
         };
         strataEl.append(bar);
       } else {
-        // ---- Collapsed 1-block-high Unreached Layer (STRICTLY "Layer N · ???", zero spoilers!) ----
+        // ---- Unexplored Layer: Dark/Unlit True Base Rock + Larger Centered "UNEXPLORED" (NO black bars, NO Layer x, NO ???) ----
         const bar = document.createElement('div');
-        bar.className = 'strata-collapsed mystery';
+        bar.className = 'strata-unlit';
         bar.dataset.zone = String(zi);
         bar.style.height = `${ts}px`;
         const cv = document.createElement('canvas');
-        drawCollapsedStrata(cv, widthCss, ts, zi, true, dpr);
-        const content = document.createElement('div');
-        content.className = 'strata-bar-content';
-        content.innerHTML = `<span class="strata-bar-left">${LOCK_SVG}<span>Layer ${zi + 1} · ???</span></span>`
-          + `<span class="strata-bar-right">Unexplored</span>`;
-        bar.append(cv, content);
+        drawCollapsedStrata(cv, widthCss, ts, zi, true, dpr, false, ts);
+        const lbl = document.createElement('span');
+        lbl.className = 'strata-unlit-lbl';
+        lbl.textContent = 'Unexplored';
+        bar.append(cv, lbl);
         strataEl.append(bar);
       }
     }
 
-    // Reveal Ancient Core node ONLY once reached or waiting at the Prism Key gate
+    // ---- Row 8: The Ancient Core (ALWAYS present at bottom — dark/unlit "Unexplored" until reached!) ----
     if (isUnlocked(CORE_IDX) || isGateWaiting(CORE_IDX)) {
       const coreWrap = document.createElement('div');
       coreWrap.className = 'core-row-section';
@@ -215,12 +236,28 @@ export function createMapController(nav) {
       cbtn.style.transform = 'none';
       const ic = isGateWaiting(CORE_IDX) ? 'icon_prism_key' : 'icon_portal';
       cbtn.innerHTML = `<img src="${spriteUrl(ic)}" alt="" class="pix" style="width:28px;height:28px">`;
-      cbtn.onclick = () => onNodeTap(CORE_IDX);
+      cbtn.onclick = (e) => {
+        e.stopPropagation();
+        onNodeTap(CORE_IDX, cbtn);
+      };
       const lbl = document.createElement('div');
-      lbl.style.cssText = 'font-size:0.88rem;font-weight:700;color:#E9D5FF;';
+      lbl.style.cssText = 'font-size:0.9rem;font-weight:700;color:#E9D5FF;';
       lbl.textContent = isGateWaiting(CORE_IDX) ? 'The Ancient Core · Needs Prism Key' : 'Enter The Ancient Core';
       coreWrap.append(cbtn, lbl);
       strataEl.append(coreWrap);
+    } else {
+      const coreH = ts + 36; // Extra distinct dark Core bedrock below label to clear iOS Home Indicator generously!
+      const coreBar = document.createElement('div');
+      coreBar.className = 'strata-unlit core-row';
+      coreBar.dataset.zone = 'core';
+      coreBar.style.height = `${coreH}px`;
+      const cv = document.createElement('canvas');
+      drawCollapsedStrata(cv, widthCss, ts, 6, true, dpr, true, coreH);
+      const lbl = document.createElement('span');
+      lbl.className = 'strata-unlit-lbl';
+      lbl.textContent = 'Unexplored';
+      coreBar.append(cv, lbl);
+      strataEl.append(coreBar);
     }
 
     // Contextual one-time tips
@@ -237,78 +274,78 @@ export function createMapController(nav) {
     }
   }
 
-  function onNodeTap(idx) {
+  function onNodeTap(idx, anchorEl = null) {
     if (idx === CORE_IDX && isUnlocked(idx)) {
+      closeBoardPop();
       nav.openCore();
       return;
     }
-    // Always open the Board Info Card for any available or replayable board!
-    openNodeDialog(idx);
+    if (openPopIdx === idx) {
+      closeBoardPop();
+      return;
+    }
+    openAnchoredCard(idx, anchorEl);
   }
 
-  function openNodeDialog(idx) {
-    const dlg = document.getElementById('nodeDialog');
+  // Non-Modal Anchored Board Popover Card (Card B): Ores & Gems only, "- - -" prevalence pips, Enter Mine CTA!
+  function openAnchoredCard(idx, anchorEl) {
+    const pop = document.getElementById('mapBoardPop');
+    const inner = document.getElementById('mapInner');
+    if (!pop || !inner) return;
+    openPopIdx = idx;
+
     const def = boardDefFor(idx);
     const gate = isGateWaiting(idx);
     const done = isDone(idx);
     const sb = getSavedBoard();
 
-    document.getElementById('ndZone').textContent = def.tag;
-    document.getElementById('ndTitle').textContent = def.core ? 'The Ancient Core' : `${ZONES[def.zone].name} · Board #${def.j + 1}`;
-    const starsEl = document.getElementById('ndStars');
-    const oresEl = document.getElementById('ndOres');
-    const noteEl = document.getElementById('ndNote');
-    const goBtn = document.getElementById('ndGoBtn');
+    document.getElementById('mpCode').textContent = def.tag;
+    document.getElementById('mpTitle').textContent = def.core ? 'The Ancient Core' : ZONES[def.zone].name;
+    const starsEl = document.getElementById('mpStars');
+    const rowsEl = document.getElementById('mpRows');
+    const enterBtn = document.getElementById('mpEnter');
 
-    oresEl.innerHTML = '';
     if (gate) {
       const isCore = idx === CORE_IDX;
       const reqName = isCore ? PRISM_KEY.name : TOOLS[toolNeeded(def.zone)].name;
       const reqCost = isCore ? PRISM_KEY.cost : toolCost(toolNeeded(def.zone));
-      starsEl.textContent = `Requires ${reqName}`;
-      oresEl.innerHTML = `<div class="cost-row">${Object.entries(reqCost).map(([k, v]) => {
+      starsEl.innerHTML = `<span>Requires ${reqName}</span>`;
+      rowsEl.innerHTML = Object.entries(reqCost).map(([k, v]) => {
         const have = G.bank[k] || 0;
-        const cls = have < v ? 'cost-chip short' : 'cost-chip';
-        return `<span class="${cls}"><img src="${spriteUrl(k)}" alt="" class="pix">${have}/${v}</span>`;
-      }).join('')}</div>`;
-      noteEl.textContent = canAfford(reqCost)
-        ? `You have everything needed! Visit Camp to forge ${reqName}.`
-        : `Forge ${reqName} at Camp. Replay earlier boards anytime to gather more ore.`;
-      goBtn.textContent = 'Visit Camp Forge';
-      goBtn.onclick = () => {
-        dlg.close();
+        const ok = have >= v;
+        return `<div class="mp-row">`
+          + `<span class="mp-row-l"><img src="${spriteUrl(k)}" alt="" class="pix">${DROPS[k]?.[0] || k}</span>`
+          + `<span class="mp-row-r"><span class="mp-rar ${ok ? 'common' : 'rare'}">${have}/${v}</span></span>`
+          + `</div>`;
+      }).join('');
+      enterBtn.textContent = 'Visit Camp Forge';
+      enterBtn.onclick = () => {
+        closeBoardPop();
         nav.openCraft(Math.max(0, def.zone - 1));
       };
     } else {
-      starsEl.textContent = `★ ${def.starAt[0]?.toLocaleString()}   ·   ★★ ${def.starAt[1]?.toLocaleString()}   ·   ★★★ ${def.starAt[2]?.toLocaleString()}`;
+      starsEl.innerHTML = `<span>★ ${def.starAt[0]?.toLocaleString()}</span><span>★★ ${def.starAt[1]?.toLocaleString()}</span><span>★★★ ${def.starAt[2]?.toLocaleString()}</span>`;
+
+      // STRICTLY Ores & Gems only (NO Fossil, NO Buried Treasure!)
       const resKeys = [
         ...(def.base?.log ? ['wood'] : []),
         ...(def.ores || []),
         ...Object.keys(def.gems || {}),
-        ...(!def.core ? ['fossil', 'treasure'] : []),
       ];
-      oresEl.innerHTML = resKeys.map((k) => {
+      rowsEl.innerHTML = resKeys.map((k) => {
         const [rarity, pips] = resourceRarity(k, def);
-        const cls = rarity === 'Common' ? 'rar-common' : rarity === 'Ordinary' ? 'rar-ordinary' : 'rar-rare';
-        const label = DROPS[k]?.[0] || (k === 'fossil' ? 'Fossil' : k === 'treasure' ? 'Buried Treasure' : k);
-        const pipHtml = [1, 2, 3].map((p) => `<i class="${p <= pips ? 'on' : ''}"></i>`).join('');
-        return `<div class="nd-res-row">`
-          + `<span class="nd-res-left"><img src="${spriteUrl(k)}" alt="" class="pix">${label}</span>`
-          + `<span class="nd-res-right"><span class="nd-pips">${pipHtml}</span><span class="rarity-pill ${cls}">${rarity}</span></span>`
+        const cls = rarity === 'Common' ? 'common' : rarity === 'Ordinary' ? 'ordinary' : 'rare';
+        const label = DROPS[k]?.[0] || k;
+        const pipHtml = [1, 2, 3].map((p) => `<i class="mp-pip${p <= pips ? ` on ${cls}` : ''}"></i>`).join('');
+        return `<div class="mp-row">`
+          + `<span class="mp-row-l"><img src="${spriteUrl(k)}" alt="" class="pix">${label}</span>`
+          + `<span class="mp-row-r"><span class="mp-pips" aria-hidden="true">${pipHtml}</span><span class="mp-rar ${cls}">${rarity}</span></span>`
           + `</div>`;
       }).join('');
 
-      const best = (G.run.boardBest || {})[idx] || 0;
-      const st = (G.run.stars || {})[idx] || 0;
-      const ironNote = def.ironRich ? 'Iron-Rich vein (2× Iron). ' : '';
-      if (done) {
-        noteEl.textContent = `${ironNote}Best: ${'★'.repeat(st)}${'☆'.repeat(3 - st)}${best ? ` (${best.toLocaleString()} pts)` : ''}. Replaying keeps gathering ore.`;
-      } else {
-        noteEl.textContent = `${ironNote}${ZONES[def.zone].note}`;
-      }
-      goBtn.textContent = (sb && sb.idx === idx) ? 'Continue Board' : (done ? 'Mine Again' : 'Mine This Board');
-      goBtn.onclick = async () => {
-        dlg.close();
+      enterBtn.textContent = (sb && sb.idx === idx) ? 'Continue Mine' : 'Enter Mine';
+      enterBtn.onclick = async () => {
+        closeBoardPop();
         if (sb && sb.idx === idx) {
           restoreSavedBoard(sb);
           nav.resumeBoard();
@@ -318,7 +355,7 @@ export function createMapController(nav) {
           const ok = await nav.ask(
             `Leave ${boardTag(sb.idx)}?`,
             `Starting ${def.tag} ends your in-progress attempt on ${boardTag(sb.idx)}.`,
-            'Start New Board',
+            'Enter Mine',
             'Cancel'
           );
           if (!ok) return;
@@ -326,13 +363,48 @@ export function createMapController(nav) {
         nav.playBoard(idx, true);
       };
     }
-    if (!dlg.open) dlg.showModal();
+
+    // Measure & position anchored Card B cleanly right above (or below if near top!) the tapped node!
+    pop.hidden = false;
+    pop.classList.remove('below');
+    const cardW = Math.min(264, inner.clientWidth - 16);
+    pop.style.width = `${cardW}px`;
+    const cardH = pop.offsetHeight || 205;
+
+    const innerRect = inner.getBoundingClientRect();
+    const target = anchorEl || inner.querySelector(`.map-node[data-idx="${idx}"]`);
+    let nodeCenterX = inner.clientWidth / 2;
+    let nodeTop = 180;
+    let nodeBottom = 224;
+    if (target) {
+      const tr = target.getBoundingClientRect();
+      nodeCenterX = tr.left - innerRect.left + tr.width / 2;
+      nodeTop = tr.top - innerRect.top;
+      nodeBottom = tr.bottom - innerRect.top;
+    }
+
+    const left = Math.max(8, Math.min(inner.clientWidth - cardW - 8, nodeCenterX - cardW / 2));
+    const placeBelow = nodeTop < cardH + 22;
+    const top = placeBelow ? (nodeBottom + 12) : (nodeTop - cardH - 12);
+    pop.classList.toggle('below', placeBelow);
+    pop.style.left = `${left.toFixed(1)}px`;
+    pop.style.top = `${Math.max(8, top).toFixed(1)}px`;
+
+    const caret = document.getElementById('mpCaret');
+    if (caret) {
+      const cx = Math.max(18, Math.min(cardW - 18, nodeCenterX - left));
+      caret.style.left = `${cx.toFixed(1)}px`;
+    }
   }
 
-  document.getElementById('ndClose').addEventListener('click', () => document.getElementById('nodeDialog').close());
-  document.getElementById('mapHomeBtn').addEventListener('click', () => nav.openHome());
-  document.getElementById('mapGuideBtn').addEventListener('click', () => nav.openGuide('Play'));
-  document.getElementById('mapCampBtn').addEventListener('click', () => nav.openCraft(Math.min(highestReachedZone(), currentZone())));
+  document.getElementById('mpClose')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    closeBoardPop();
+  });
+  document.getElementById('ndClose')?.addEventListener('click', () => document.getElementById('nodeDialog')?.close());
+  document.getElementById('mapHomeBtn').addEventListener('click', () => { closeBoardPop(); nav.openHome(); });
+  document.getElementById('mapGuideBtn').addEventListener('click', () => { closeBoardPop(); nav.openGuide('Play'); });
+  document.getElementById('mapCampBtn').addEventListener('click', () => { closeBoardPop(); nav.openCraft(Math.min(highestReachedZone(), currentZone())); });
 
   return {
     openMap(opts = {}) {
@@ -340,5 +412,6 @@ export function createMapController(nav) {
       renderMap(opts);
     },
     renderMap,
+    closeBoardPop,
   };
 }

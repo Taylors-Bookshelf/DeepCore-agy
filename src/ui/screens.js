@@ -354,15 +354,15 @@ export function createScreensController(nav) {
       <h3 class="guide-sec-h">How to Dig</h3>
       <div class="guide-card">
         <img src="${spriteUrl('block_topsoil')}" alt="" class="pix">
-        <div><strong>Place Pieces &amp; Clear Veins</strong><p>Drag pieces from your 3-piece tray onto the 8×8 board. Fill any complete row or column to shatter blocks and mine every ore, gem, and log inside it.</p></div>
+        <div><strong>Place Pieces &amp; Clear Veins</strong><p>Drag pieces from your 3-piece tray onto the 8×8 board. Fill any complete row or column to shatter blocks and mine every branch, ore, and gem inside it.</p></div>
       </div>
       <div class="guide-card">
         <img src="${spriteUrl('hud_cart')}" alt="" class="pix">
-        <div><strong>Mine Cart &amp; Timber Exit</strong><p>Your mine cart rolls along the rail as you score and picks up each earned star visibly inside the cart. Once 1★ is aboard, tap the glowing Timber Exit Doorway anytime to bank your haul, or push to 3★ to complete the board.</p></div>
+        <div><strong>Mine Cart &amp; Cave Exit</strong><p>Everything you mine fills your Mine Cart visibly along the rail. Tap the cart anytime to inspect your current haul, and once 1★ lights up in front of the track, tap the glowing Cave Exit Doorway to bank your haul—or push to 3★!</p></div>
       </div>
       <div class="guide-card">
         <img src="${spriteUrl('icon_reroll')}" alt="" class="pix">
-        <div><strong>Banked Streak Re-Roll</strong><p>Clear lines on ${REROLL_STREAK} consecutive turns (1-move grace on active streaks) to charge the brass pouch on your belt. It stays banked for the rest of the board so you can swap out a tough tray once.</p></div>
+        <div><strong>Streak Piece Re-Roll</strong><p>Maintain a streak across ${REROLL_STREAK} placements (contiguous or across shorter streaks) to fill the corner Re-Roll icon on each tray piece. Tap a glowing Re-Roll icon to swap just that piece and reset the charge.</p></div>
       </div>
       <div class="guide-card">
         <img src="${spriteUrl('hud_hint')}" alt="" class="pix">
@@ -411,10 +411,10 @@ export function createScreensController(nav) {
         <div><strong>Buried Treasure</strong><p>Yields a generous cache of Iron, Gold, Emeralds, or Diamonds. Never deleted by a Blast Charge!</p></div>
       </div>
 
-      <h3 class="guide-sec-h">Timber &amp; Ores</h3>
+      <h3 class="guide-sec-h">Branches &amp; Ores</h3>
       <div class="guide-card">
-        <img src="${spriteUrl('block_wood')}" alt="" class="pix">
-        <div><strong>Wood</strong><p>Found in The Forest. Builds tool handles, the Workbench, and the Brewing Table.</p></div>
+        <img src="${spriteUrl('ore_branch')}" alt="" class="pix">
+        <div><strong>Branch</strong><p>Sturdy forest branches embedded in Topsoil and Dirt. Builds tool handles, the Workbench, and the Brewing Table.</p></div>
       </div>
       <div class="guide-card">
         <img src="${spriteUrl('ore_bone')}" alt="" class="pix">

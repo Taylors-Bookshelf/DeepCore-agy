@@ -109,7 +109,7 @@ export function decodeSave(code) {
 export const LOG = [
   { id: 'grass', name: 'Topsoil', sprite: 'block_topsoil', group: 'Rock and earth', kind: 'mined', note: 'Mossy surface earth on the first descent.' },
   { id: 'dirt', name: 'Dirt', sprite: 'block_dirt', group: 'Rock and earth', kind: 'mined', note: 'Warm forest soil under the roots.' },
-  { id: 'log', name: 'Wood', sprite: 'block_wood', group: 'Rock and earth', kind: 'mined', note: 'Solid timber for tool handles and workbenches.' },
+  { id: 'log', name: 'Branch', sprite: 'ore_branch', group: 'Ore', kind: 'mined', note: 'Sturdy fallen branches buried in forest earth, used for tool handles and workbenches.' },
   { id: 'stone', name: 'Limestone', sprite: 'block_limestone', group: 'Rock and earth', kind: 'mined', note: 'Pale sedimentary rock rich in copper.' },
   { id: 'deep', name: 'Slate', sprite: 'block_slate', group: 'Rock and earth', kind: 'mined', note: 'Cool dark sheets streaked with iron.' },
   { id: 'granite', name: 'Granite', sprite: 'block_granite', group: 'Rock and earth', kind: 'mined', note: 'Speckled rose stone deep below the caves.' },

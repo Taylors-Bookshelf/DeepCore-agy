@@ -11,6 +11,9 @@ let sfxBus = null;
 let musicBus = null;
 let music = null;
 let musicHold = false;
+let lastAudioTime = 0;
+let lastAudioCheckAt = 0;
+let needsRebuildOnGesture = false;
 
 const audioState = {
   sfxOn: true,
@@ -165,6 +168,36 @@ function createMusic(ctx, dest) {
   return { start, stop, isOn: () => on };
 }
 
+function bindCtxLifecycle(ctx) {
+  try {
+    ctx.addEventListener('statechange', () => {
+      if (ctx !== ac) return;
+      if (ctx.state === 'interrupted') {
+        // iOS phone call / Siri / alarm interruption: stop scheduler cleanly & recover on return!
+        stopMusic();
+        needsRebuildOnGesture = true;
+      } else if (ctx.state === 'running') {
+        lastAudioTime = ctx.currentTime;
+        lastAudioCheckAt = Date.now();
+        if (wantMusic() && (!music || !music.isOn())) startMusic();
+      } else if (ctx.state === 'closed') {
+        needsRebuildOnGesture = true;
+      }
+    });
+  } catch {}
+}
+
+function teardownCtx() {
+  stopMusic();
+  music = null;
+  const old = ac;
+  ac = null;
+  master = null;
+  sfxBus = null;
+  musicBus = null;
+  if (old) { try { old.close(); } catch {} }
+}
+
 function getCtx() {
   if (!ac && typeof window !== 'undefined') {
     const Ctx = window.AudioContext || window.webkitAudioContext;
@@ -181,11 +214,34 @@ function getCtx() {
       master.connect(comp);
       comp.connect(ac.destination);
       applyBusVolumes();
+      bindCtxLifecycle(ac);
+      lastAudioTime = ac.currentTime;
+      lastAudioCheckAt = Date.now();
+      needsRebuildOnGesture = false;
     } catch {
       ac = null;
     }
   }
   return ac;
+}
+
+function isAudioClockFrozen(c) {
+  if (!c) return false;
+  if (c.state === 'closed' || c.state === 'interrupted') return true;
+  if (c.state === 'running') {
+    const now = Date.now();
+    if (lastAudioCheckAt > 0 && now - lastAudioCheckAt > 350) {
+      const frozen = Math.abs(c.currentTime - lastAudioTime) < 0.0005;
+      lastAudioTime = c.currentTime;
+      lastAudioCheckAt = now;
+      return frozen;
+    }
+    if (lastAudioCheckAt === 0) {
+      lastAudioTime = c.currentTime;
+      lastAudioCheckAt = now;
+    }
+  }
+  return false;
 }
 
 const wantMusic = () => audioState.musicOn && !musicHold;
@@ -225,10 +281,24 @@ export function configureAudio({ sfxOn, musicOn, sfxVol, musicVol, reduceMotion 
 
 export function unlockAudio() {
   try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch {}
+  if (ac && (needsRebuildOnGesture || ac.state === 'closed' || ac.state === 'interrupted' || isAudioClockFrozen(ac))) {
+    teardownCtx();
+  }
   const c = getCtx();
   if (!c) return;
   if (c.state !== 'running') {
-    c.resume().then(() => { if (wantMusic()) startMusic(); }).catch(() => {});
+    c.resume().then(() => {
+      if (c !== ac) return;
+      lastAudioTime = c.currentTime;
+      lastAudioCheckAt = Date.now();
+      needsRebuildOnGesture = false;
+      if (wantMusic()) startMusic();
+    }).catch(() => {
+      // If iOS refuses resume on a broken interrupted context, rebuild cleanly inside this gesture
+      teardownCtx();
+      const fresh = getCtx();
+      if (fresh) fresh.resume().then(() => { if (wantMusic()) startMusic(); }).catch(() => {});
+    });
   } else if (wantMusic() && (!music || !music.isOn())) {
     startMusic();
   }
@@ -242,9 +312,25 @@ export function unlockAudio() {
 }
 
 export function wakeAudio() {
-  if (!ac || (typeof document !== 'undefined' && document.visibilityState !== 'visible')) return;
-  const go = () => { if (wantMusic() && (!music || !music.isOn())) startMusic(); };
-  if (ac.state !== 'running') ac.resume().then(go).catch(() => {});
+  if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+  if (!ac) return;
+  if (ac.state === 'interrupted' || ac.state === 'closed' || isAudioClockFrozen(ac)) {
+    needsRebuildOnGesture = true;
+    teardownCtx();
+    const fresh = getCtx();
+    if (!fresh) return;
+    fresh.resume().then(() => {
+      needsRebuildOnGesture = false;
+      if (wantMusic()) startMusic();
+    }).catch(() => { needsRebuildOnGesture = true; });
+    return;
+  }
+  const go = () => {
+    lastAudioTime = ac ? ac.currentTime : 0;
+    lastAudioCheckAt = Date.now();
+    if (wantMusic() && (!music || !music.isOn())) startMusic();
+  };
+  if (ac.state !== 'running') ac.resume().then(go).catch(() => { needsRebuildOnGesture = true; });
   else go();
 }
 
@@ -254,16 +340,24 @@ if (typeof document !== 'undefined') {
   );
   document.addEventListener('visibilitychange', () => {
     if (!ac) return;
-    if (document.visibilityState === 'visible') wakeAudio();
-    else if (audioState.musicOn) ac.suspend().catch(() => {});
-  });
-  window.addEventListener('pageshow', wakeAudio);
-  window.addEventListener('focus', wakeAudio);
-  setInterval(() => {
-    if (ac && wantMusic() && document.visibilityState === 'visible' && (ac.state !== 'running' || !music || !music.isOn())) {
+    if (document.visibilityState === 'visible') {
+      // Returning from phone call or background: re-verify clock & recover after brief iOS audio-session handoff
       wakeAudio();
+      setTimeout(wakeAudio, 320);
+    } else {
+      stopMusic();
+      if (ac.state === 'running') ac.suspend().catch(() => {});
     }
-  }, 4000);
+  });
+  window.addEventListener('pageshow', () => { wakeAudio(); setTimeout(wakeAudio, 300); });
+  window.addEventListener('focus', () => { wakeAudio(); setTimeout(wakeAudio, 300); });
+  setInterval(() => {
+    if (ac && document.visibilityState === 'visible') {
+      if (isAudioClockFrozen(ac) || (wantMusic() && (ac.state !== 'running' || !music || !music.isOn()))) {
+        wakeAudio();
+      }
+    }
+  }, 3000);
 }
 
 // Modal synthesis primitives (C major pentatonic)
@@ -478,12 +572,16 @@ export function blip(freq, dur = 0.08, type = 'triangle', vol = 0.05, when = 0) 
 export const SND = {
   // Pick B: Slightly Warmer Stone
   place: () => stone(jit(-7, 0.35), 0, 0.075, 2500),
-  // Pick A: Exact v2.9.2 Kalimba line clear rising cleanly up C-major pentatonic with streak
+  // Boosted Kalimba + sparkling harmonic fanfare on line clears, combos, streaks & all-clears!
   clear: (lines = 1, streak = 1) => {
     const base = 5 + Math.min(Math.max(0, streak - 1), 8);
-    const count = Math.min(4, 1 + Math.max(1, lines));
+    const count = Math.min(5, 2 + Math.max(1, lines));
     for (let j = 0; j < count; j++) {
-      kal(pn(base + j), j * 0.055, 0.088);
+      kal(pn(base + j), j * 0.048, 0.095);
+    }
+    if (lines >= 2) {
+      bel(pn(base + count), 0.14, 0.055);
+      glints(0.16, lines + 2, 0.022);
     }
   },
   praise: () => { pno(7, 0, 0.032); pno(12, 0.08, 0.024); },
@@ -509,22 +607,41 @@ export const SND = {
     glints(0.45, 8, 0.028);
   },
   combo: (n) => {
-    if (n <= 2) { kal(16, 0, 0.09); kal(19, 0.11, 0.095); }
-    else if (n === 3) { kal(12, 0, 0.09); kal(16, 0.09, 0.095); kal(19, 0.18, 0.1); glints(0.3, 3, 0.02); }
-    else { mar(-12, 0, 0.1); [12, 14, 16, 19, 21, 24].forEach((s, j) => kal(s, j * 0.075, 0.08)); }
+    if (n <= 2) { kal(16, 0, 0.10); kal(19, 0.09, 0.105); bel(24, 0.18, 0.052); glints(0.20, 4, 0.022); }
+    else if (n === 3) { kal(12, 0, 0.10); kal(16, 0.08, 0.105); kal(19, 0.16, 0.11); bel(24, 0.24, 0.068); glints(0.26, 6, 0.026); }
+    else { mar(-12, 0, 0.11); [12, 14, 16, 19, 21, 24].forEach((s, j) => kal(s, j * 0.065, 0.095)); bel(28, 0.36, 0.075); glints(0.38, 8, 0.028); }
   },
   callout: (st) => {
     const l = ({ 3: 0, 5: 2, 8: 4, 12: 7 })[st] || 0;
-    [9, 12, 16].forEach((s, j) => kalS(s + l, j * 0.06, 0.055));
+    [9, 12, 16, 21].forEach((s, j) => kalS(s + l, j * 0.055, 0.068));
+    bel(19 + l, 0.22, 0.048);
   },
   dim: () => cry(0, 0, 0.011),
   lost: () => mar(-5, 0, 0.022),
   allClear: () => {
-    [0, 4, 7, 12, 16, 19, 24].forEach((s, j) => mar(s, j * 0.06, 0.1));
-    bel(24, 0.45, 0.07);
-    glints(0.5, 6, 0.02);
+    swell([0, 7, 12], 0, 1.5, 0.032, 0.25);
+    [0, 4, 7, 12, 16, 19, 24, 28].forEach((s, j) => mar(s, j * 0.052, 0.11));
+    bel(24, 0.38, 0.082);
+    bel(31, 0.50, 0.072);
+    glints(0.45, 9, 0.028);
   },
-  find: () => { [12, 16, 19, 24, 19].forEach((s, j) => kal(s, 0.12 + j * 0.09, 0.08)); glints(0.6, 4, 0.018); },
+  find: () => {
+    swell([0, 7], 0, 1.1, 0.026, 0.2);
+    [12, 16, 19, 24, 28].forEach((s, j) => kal(s, 0.06 + j * 0.075, 0.095));
+    bel(24, 0.36, 0.065);
+    glints(0.42, 7, 0.026);
+  },
+  chestCrack: () => {
+    stone(jit(-4, 0.3), 0, 0.11, 2200);
+    thump(0.02, 0.10, 62);
+    dull(0.03, 0.09, 900, 0.12);
+  },
+  chestOpen: () => {
+    wood(7, 0, 0.08);
+    [12, 16, 19, 24, 28, 31].forEach((s, j) => cry(s, 0.06 + j * 0.055, 0.048));
+    bel(24, 0.24, 0.072);
+    glints(0.28, 8, 0.028);
+  },
   drill: () => { for (let j = 0; j < 8; j++) wood(pn(12 - j), j * 0.04, 0.07); cry(24, 0.36, 0.05); },
   sledge: () => { thunk(0, 0.12, 155); SND.blastBoom(0.02); [0, 4, 7].forEach((s, j) => marS(s, 0.55 + j * 0.05, 0.055, 1400)); },
   potion: () => { for (let j = 0; j < 5; j++) bubble(pn(10 + j), j * 0.07, 0.05); },

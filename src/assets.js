@@ -12,7 +12,8 @@ export const SPRITE_PATHS = {
   block_magma: 'assets/sprites/blocks/block_magma.png',
   block_crust: 'assets/sprites/blocks/block_crust.png',
 
-  // Ores (7)
+  // Ores & Natural Finds (8)
+  ore_branch: 'assets/sprites/ores/ore_branch.png',
   ore_bone: 'assets/sprites/ores/ore_bone.png',
   ore_coal: 'assets/sprites/ores/ore_coal.png',
   ore_copper: 'assets/sprites/ores/ore_copper.png',
@@ -33,6 +34,8 @@ export const SPRITE_PATHS = {
   icon_extractor: 'assets/sprites/specials/icon_extractor.png',
   icon_fossil: 'assets/sprites/specials/icon_fossil.png',
   icon_treasure: 'assets/sprites/specials/icon_treasure.png',
+  icon_treasure_open: 'assets/sprites/specials/icon_treasure_open.png',
+  icon_treasure_open_front: 'assets/sprites/specials/icon_treasure_open_front.png',
   icon_reroll: 'assets/sprites/specials/icon_reroll.png',
   icon_prism_key: 'assets/sprites/specials/icon_prism_key.png',
   icon_workbench: 'assets/sprites/specials/icon_workbench.png',
@@ -62,8 +65,12 @@ export const SPRITE_PATHS = {
   hud_home: 'assets/sprites/hud/hud_home.png',
   hud_star: 'assets/sprites/hud/hud_star.png',
   hud_satchel: 'assets/sprites/hud/hud_satchel.png',
+  hud_backpack: 'assets/sprites/hud/hud_backpack.png',
   hud_guide: 'assets/sprites/hud/hud_guide.png',
   hud_cart: 'assets/sprites/hud/hud_cart.png',
+  hud_cart_back: 'assets/sprites/hud/hud_cart_back.png',
+  hud_cart_front: 'assets/sprites/hud/hud_cart_front.png',
+  hud_rubble: 'assets/sprites/hud/hud_rubble.png',
   hud_exit: 'assets/sprites/hud/hud_exit.png',
 };
 
@@ -71,8 +78,8 @@ export const SPRITE_PATHS = {
 export const MAT_SPRITE = {
   grass: 'block_topsoil',
   dirt: 'block_dirt',
-  log: 'block_wood',
-  wood: 'block_wood',
+  log: 'ore_branch',
+  wood: 'ore_branch',
   stone: 'block_limestone',
   deep: 'block_slate',
   granite: 'block_granite',

@@ -13,6 +13,11 @@ const flyers = [];
 const rings = [];
 const banners = [];
 let shakeUntil = 0;
+let cartTargetProvider = null;
+
+export function setCartTargetProvider(fn) {
+  cartTargetProvider = fn;
+}
 
 const easeOut = (t) => 1 - Math.pow(1 - t, 3);
 const easeIn = (t) => t * t * t;
@@ -94,20 +99,24 @@ export function spawnScreenRing(x, y, col, maxR, dur = 0.42) {
   rings.push({ x, y, col, maxR, age: 0, dur });
 }
 
-// Tossed-ore arc flying from mined board cell into its Resource Strip icon
-export function spawnOreArc(resKey, matKey, x0, y0, delay = 0, onLand = null) {
+// Tossed-ore arc flying cleanly from mined board cell OR open chest mouth into the live Mine Cart!
+export function spawnOreArc(resKey, matKey, x0, y0, delay = 0, onLand = null, opts = {}) {
   const img = spriteImg(resKey) || spriteImg(matKey);
   if (!img) {
     if (onLand) onLand();
     return;
   }
-  const dur = isReduce() ? 0.22 : 0.52;
+  const dur = isReduce() ? 0.24 : (opts.dur || 0.56);
   const glow = MATS[matKey]?.fx?.[0] || '#FDE047';
   flyers.push({
     img,
     resKey,
     x0,
     y0,
+    liftY: opts.liftY || 32,
+    startSize: opts.startSize || 28,
+    endSize: opts.endSize || 18,
+    spreadX: opts.spreadX || 0,
     age: -delay,
     dur,
     glow,
@@ -203,10 +212,14 @@ export function drawBoardFx(ctx, cell, bs, dt) {
 }
 
 function targetForResource(resKey) {
-  const el = document.querySelector(`.rs-item[data-k="${resKey}"] img`) || document.getElementById('resourceStrip');
-  if (!el) return [window.innerWidth / 2, 100];
+  if (typeof cartTargetProvider === 'function') {
+    const pt = cartTargetProvider();
+    if (pt && Number.isFinite(pt[0]) && Number.isFinite(pt[1])) return pt;
+  }
+  const el = document.getElementById('cartHitBtn') || document.getElementById('cartTrack') || document.querySelector(`.rs-item[data-k="${resKey}"] img`);
+  if (!el) return [window.innerWidth / 2, window.innerHeight * 0.72];
   const r = el.getBoundingClientRect();
-  return [r.left + r.width / 2, r.top + r.height / 2];
+  return [r.left + r.width / 2, r.top + r.height * 0.35];
 }
 
 // Draw full-viewport overlay FX (flying ore arcs, shockwave rings, floating text)
@@ -261,22 +274,19 @@ export function drawOverlayFx(fxCanvas, dpr, dt) {
       continue;
     }
     const [tx, ty] = targetForResource(f.resKey);
-    const pop = 0.26;
-    let x, y, s;
-    if (t < pop) {
-      const e = easeOut(t / pop);
-      x = f.x0;
-      y = f.y0 - 18 * e;
-      s = 26 + 12 * e;
-    } else {
-      const e = easeIn((t - pop) / (1 - pop));
-      const sx = f.x0, sy = f.y0 - 18;
-      const cx = (sx + tx) / 2 + (sx < tx ? -28 : 28);
-      const cy = Math.min(sy, ty) - 46;
-      x = (1 - e) * (1 - e) * sx + 2 * (1 - e) * e * cx + e * e * tx;
-      y = (1 - e) * (1 - e) * sy + 2 * (1 - e) * e * cy + e * e * ty;
-      s = 38 - 16 * e;
-    }
+    // Smooth continuous lift-out-and-down parabolic arc (lifts smoothly UP out of chest/block then arcs cleanly INTO the cart!)
+    const u = Math.max(0, Math.min(1, t));
+    const lift = f.liftY || 32;
+    const sx = f.x0;
+    const sy = f.y0;
+    const cx = (sx + tx) / 2 + (f.spreadX || (sx < tx ? -22 : 22));
+    const cy = Math.min(sy, ty) - lift - 26;
+    const e = u < 0.35 ? easeOut(u / 0.35) * 0.35 : 0.35 + easeIn((u - 0.35) / 0.65) * 0.65;
+    const x = (1 - e) * (1 - e) * sx + 2 * (1 - e) * e * cx + e * e * tx;
+    const y = (1 - e) * (1 - e) * sy + 2 * (1 - e) * e * cy + e * e * ty;
+    const s0 = f.startSize || 28;
+    const s1 = f.endSize || 18;
+    const s = s0 + (s1 - s0) * u;
     ctx.save();
     ctx.imageSmoothingEnabled = false;
     ctx.shadowColor = f.glow;

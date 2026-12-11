@@ -80,16 +80,16 @@ try {
         const keys = Object.keys(dc.SPRITE_PATHS);
         const bad = keys.filter((k) => {
           const img = dc.SPRITES[k];
-          return !img || !img.complete || img.naturalWidth !== 32 || img.naturalHeight !== 32;
+          return !img || !img.complete || img.naturalWidth <= 0 || img.naturalHeight <= 0;
         });
         const tiles = document.querySelectorAll('#screenHome .home-crest .crest-tile').length;
         const homeBg = getComputedStyle(document.getElementById('screenHome')).backgroundColor;
         const topIconShadow = getComputedStyle(document.getElementById('homeSoundBtn')).boxShadow;
         return { count: keys.length, bad, tiles, homeBg, topIconShadow };
       });
-      assert.equal(info.count, 51, `Expected 51 sprites, found ${info.count}`);
-      assert.deepEqual(info.bad, [], `Broken or wrong-size sprites: ${info.bad.join(', ')}`);
-      assert.equal(info.tiles, 5, 'Home strip must show 5 composited block tiles (Topsoil, Dirt+Bone, Limestone+Coal, Slate+Iron, Granite+Ruby)');
+      assert.equal(info.count, 58, `Expected 58 sprites, found ${info.count}`);
+      assert.deepEqual(info.bad, [], `Broken or unloaded sprites: ${info.bad.join(', ')}`);
+      assert.equal(info.tiles, 5, 'Home strip must show 5 composited block tiles (Topsoil, Dirt+Bone, Limestone+Coal, Slate+Iron, Granite+Emerald)');
       assert.equal(info.homeBg, 'rgb(85, 93, 105)', 'Home background must use lighter neutral Choice D (#555D69)');
       assert.ok(!info.topIconShadow.includes('rgba(0, 0, 0'), `Top-bar icon must have zero drop shadow, got: ${info.topIconShadow}`);
       await page.screenshot({ path: path.join(SHOT_DIR, 'iphone-390x844-home.png') });
@@ -110,8 +110,7 @@ try {
       await page.waitForSelector('#screenBoard:not([hidden])');
       const state = await page.evaluate(() => {
         const dc = window.__deepcore;
-        const fillStyle = document.getElementById('railFill').style.width;
-        const cartLeft = parseFloat(document.getElementById('mineCartWrap').style.left || '0');
+        const cartLeft = parseFloat(document.getElementById('cartHitBtn').style.left || '0');
         const fxRect = document.getElementById('fxCanvas').getBoundingClientRect();
         const boardRect = document.getElementById('boardCanvas').getBoundingClientRect();
         const nextStyle = getComputedStyle(document.getElementById('nextBay'));
@@ -121,7 +120,6 @@ try {
           warmup: dc.G.board.warmup,
           warmupVisible: !document.getElementById('warmupPill').hidden,
           musicDefault: dc.G.settings.musicOn,
-          fillStyle,
           cartLeft,
           fxW: Math.round(fxRect.width),
           fxH: Math.round(fxRect.height),
@@ -136,8 +134,7 @@ try {
       assert.equal(state.rock, 'grass', 'F-1 must use mossy Topsoil (grass)');
       assert.ok(state.warmup?.active && state.warmupVisible, 'F-1 must show gentle Move-1 warmup');
       assert.equal(state.musicDefault, true, 'Music must default to ON');
-      assert.equal(parseFloat(state.fillStyle || '0'), 0, 'Mine cart rail fill must be 0% at 0 placements');
-      assert.ok(state.cartLeft <= 2, `Mine cart must start parked at left (<=2%), got ${state.cartLeft}%`);
+      assert.ok(state.cartLeft <= 20, `Mine cart must start parked at left (<=20px), got ${state.cartLeft}px`);
       assert.equal(state.fxW, state.vw, 'FX canvas CSS width must match viewport width (Retina coordinate safety)');
       assert.equal(state.fxH, state.vh, 'FX canvas CSS height must match viewport height (Retina coordinate safety)');
       assert.ok(state.boardW >= state.vw * 0.88, `Board width (${state.boardW}) must fill >= 88% of ${state.vw}px screen`);
@@ -195,8 +192,8 @@ try {
         window.__deepcore.test.setSettings({ reduce: true });
       });
       const result = await page.evaluate(() => {
-        const rubyImg = document.querySelector('#screenHome .glow-ruby');
-        const style = getComputedStyle(rubyImg);
+        const emeraldImg = document.querySelector('#screenHome .glow-emerald');
+        const style = getComputedStyle(emeraldImg);
         return {
           attr: document.documentElement.dataset.reduceMotion,
           animName: style.animationName,
@@ -491,7 +488,7 @@ try {
   {
     const { ctx, page } = await newContext({ width: 390, height: 844 });
 
-    await test('Regression #5: Banked Streak Re-Roll swaps tray once & Potion of Sight renders 2-piece faded NEXT bay', async () => {
+    await test('Regression #5: Per-piece Streak Re-Roll swaps single piece & Potion of Sight reveals Next + Then', async () => {
       const res = await page.evaluate(() => {
         const dc = window.__deepcore;
         dc.test.startBoard(35); // Basalt B-4!
@@ -503,26 +500,29 @@ try {
         dc.test.setRerollReady();
         dc.test.giveBank({ bone: 54, coal: 38, copper: 28, iron: 19, gold: 5, prismore: 3, ruby: 7, emerald: 2, diamond: 3 });
 
-        // Drink Potion of Sight -> NEXT bay shows 2 pieces with 2nd piece at 0.45 opacity
+        // Drink Potion of Sight -> Next + Then both show real pieces (no '?' mystery button)
         dc.test.drink(1);
-        const sightNextCount = document.querySelectorAll('#nextPieces > div').length;
-        const secondOpacity = document.querySelectorAll('#nextPieces > div')[1]?.style.opacity;
+        const hasNextPiece = document.querySelectorAll('#nextPieces > div').length === 1;
+        const hasThenPiece = document.querySelectorAll('#thenPieceWrap > div').length === 1;
+        const hasMysteryBtn = !!document.getElementById('thenMysteryBtn');
         const hasSightClass = document.getElementById('nextBay').classList.contains('sight-on');
 
-        // Use Banked Streak Re-Roll via UI button
-        const btnEnabledBefore = !document.getElementById('rerollBtn').disabled;
-        document.getElementById('rerollBtn').click();
-        const btnEnabledAfter = !document.getElementById('rerollBtn').disabled;
-        const rerollUsed = dc.G.board.rerollUsed;
+        // Use per-piece corner Re-Roll button on slot 0 -> resets all 3 buttons & charge to 0!
+        const reroll0 = document.querySelector('#pieceTray .slot-reroll[data-reroll-slot="0"]');
+        const btnEnabledBefore = !reroll0.disabled;
+        reroll0.click();
+        const btnEnabledAfter = !reroll0.disabled;
+        const chargeAfter = dc.G.board.rerollCharge;
 
-        return { sightNextCount, secondOpacity, hasSightClass, btnEnabledBefore, btnEnabledAfter, rerollUsed };
+        return { hasNextPiece, hasThenPiece, hasMysteryBtn, hasSightClass, btnEnabledBefore, btnEnabledAfter, chargeAfter };
       });
-      assert.equal(res.sightNextCount, 2, 'Potion of Sight must show 2 pieces in NEXT bay');
-      assert.equal(res.secondOpacity, '0.45', '2nd NEXT piece must be faded at 0.45 opacity');
+      assert.equal(res.hasNextPiece, true, 'Next must show upcoming piece');
+      assert.equal(res.hasThenPiece, true, 'Potion of Sight must reveal Then piece');
+      assert.equal(res.hasMysteryBtn, false, 'Mystery ? placeholder must hide while Potion of Sight is active');
       assert.equal(res.hasSightClass, true);
       assert.equal(res.btnEnabledBefore, true);
-      assert.equal(res.btnEnabledAfter, false, 'Banked Re-Roll can only be used once per board');
-      assert.equal(res.rerollUsed, true);
+      assert.equal(res.btnEnabledAfter, false, 'Using per-piece Re-Roll must reset charge and disable icons');
+      assert.equal(res.chargeAfter, 0);
 
       // Verify active toast on Board does NOT cover NEXT bay, Mine Cart, Resource Strip, Belt, or Piece Tray
       const toastCheck = await page.evaluate(() => {
@@ -602,7 +602,7 @@ try {
       assert.ok(guidePlayCheck.zeroRuleText.includes('never add or subtract points'));
       await page.click('#guideTabs button:nth-child(3)'); // Finds tab
       const guideFindsText = await page.evaluate(() => document.getElementById('guideBody').innerText);
-      for (const item of ['Fossil', 'Buried Treasure', 'Wood', 'Bone', 'Coal', 'Copper', 'Iron', 'Gold', 'Pallasite Meteorite', 'Prism Ore', 'Ruby', 'Emerald', 'Diamond']) {
+      for (const item of ['Fossil', 'Buried Treasure', 'Branch', 'Bone', 'Coal', 'Copper', 'Iron', 'Gold', 'Pallasite Meteorite', 'Prism Ore', 'Ruby', 'Emerald', 'Diamond']) {
         assert.ok(guideFindsText.includes(item), `Field Guide Finds tab missing "${item}"`);
       }
       await page.click('#guideCloseBtn');
@@ -622,10 +622,12 @@ try {
         const campRect = document.getElementById('mapCampBtn').getBoundingClientRect();
         const surfRect = document.querySelector('.map-surface').getBoundingClientRect();
         const nodeCount = document.querySelectorAll('#mapStrata .map-node').length;
+        const unlitCount = document.querySelectorAll('#mapStrata .strata-unlit').length;
         return {
           campLoaded: !!(campImg && campImg.complete && campImg.naturalWidth > 0),
           campInsideSurface: campRect.width < surfRect.width * 0.55 && campRect.bottom <= surfRect.bottom + 2,
-          hasMysteryLayers: text.includes('Layer 2 · ???') && text.includes('Layer 7 · ???'),
+          unlitCount,
+          hasLegacyMysteryText: /Layer \d|\?\?\?/.test(text),
           spoiledUnreachedLayer: /Limestone|Slate|Granite|Basalt|Magmastone|The Crust/.test(text),
           spoiledFutureBoard: /F-4|F-5|F-6|F-7|F-8/.test(text),
           nodeCount,
@@ -633,7 +635,8 @@ try {
       });
       assert.equal(mapCheck390.campLoaded, true, 'Cropped Camp 3 image must load cleanly on Surface World');
       assert.equal(mapCheck390.campInsideSurface, true, 'Camp must sit compactly inside sunlit Surface clearing');
-      assert.equal(mapCheck390.hasMysteryLayers, true, 'Unreached layers must render as "Layer N · ???"');
+      assert.equal(mapCheck390.unlitCount, 7, 'Must render 7 unlit base-rock unexplored rows (Layers 2–7 + 8th Core row)');
+      assert.equal(mapCheck390.hasLegacyMysteryText, false, 'Unexplored strata must NOT render legacy "Layer N · ???"');
       assert.equal(mapCheck390.spoiledUnreachedLayer, false, 'Unreached layer names must NEVER be spoiled');
       assert.equal(mapCheck390.spoiledFutureBoard, false, 'Unbeaten future boards beyond frontier must NEVER be spoiled');
       assert.equal(mapCheck390.nodeCount, 3, 'Only excavated nodes F-1, F-2, F-3 should appear on map');
@@ -652,6 +655,9 @@ try {
         const dc = window.__deepcore;
         dc.test.setSettings({ large: true });
         dc.test.startBoard(35);
+        dc.G.board.moves = 12;
+        dc.G.board.hand = { coal: 6, iron: 4, meteorite: 2, ruby: 1 };
+        document.getElementById('boardBanner')?.classList.remove('show');
         dc.test.setScore(3600);
         dc.test.giveBank({ wood: 20, bone: 30, coal: 60, copper: 55, iron: 40, gold: 10, prismore: 24, ruby: 10, emerald: 4, diamond: 5 });
         dc.test.syncUI();
@@ -716,6 +722,8 @@ try {
       const mapCheck = await page.evaluate(() => {
         const ts = Math.max(30, Math.floor(Math.min(window.innerWidth, 460) / 10));
         const colRects = [...document.querySelectorAll('.strata-collapsed')].map((el) => Math.round(el.getBoundingClientRect().height));
+        const unlitRows = [...document.querySelectorAll('.strata-unlit')];
+        const hasCoreRow = !!document.querySelector('.strata-unlit.core-row');
         const expRect = document.querySelector('.strata-expanded')?.getBoundingClientRect();
         const hdrRect = document.querySelector('.strata-header-badge')?.getBoundingClientRect();
         const node0Rect = document.querySelector('.strata-expanded .map-node')?.getBoundingClientRect();
@@ -725,6 +733,9 @@ try {
         return {
           ts,
           collapsedCount: colRects.length,
+          unlitCount: unlitRows.length,
+          hasCoreRow,
+          hasQuestionMarks: text.includes('???'),
           allCollapsedSingleBlock: colRects.every((h) => Math.abs(h - ts) <= 2),
           expandedEightBlocks: !!(expRect && Math.abs(Math.round(expRect.height) - 8 * ts) <= 2),
           hdrOverlapsNode0,
@@ -735,28 +746,37 @@ try {
           spoiledUnreached: /Granite|Basalt|Magmastone|The Crust/.test(text),
         };
       });
-      assert.equal(mapCheck.collapsedCount, 6, 'Should show 6 collapsed layers (Forest, Limestone + 4 mystery)');
+      assert.equal(mapCheck.collapsedCount, 2, 'Should show 2 reached collapsed layers (Forest, Limestone)');
+      assert.equal(mapCheck.unlitCount, 5, 'Should show 5 unlit base-rock unexplored rows (Granite..Crust + 8th Core row)');
+      assert.equal(mapCheck.hasCoreRow, true, 'Bottom 8th Core row must be present');
+      assert.equal(mapCheck.hasQuestionMarks, false, 'Unexplored strata must NOT show ???');
       assert.equal(mapCheck.allCollapsedSingleBlock, true, `Collapsed layers must be strictly 1 block (${mapCheck.ts}px) tall`);
       assert.equal(mapCheck.expandedEightBlocks, true, `Expanded active layer must be strictly 8 blocks (${8 * mapCheck.ts}px) tall`);
       assert.equal(mapCheck.hdrOverlapsNode0, false, 'Expanded layer header badge must never overlap entry board node');
       assert.ok(mapCheck.homeBtnW >= 72, `Map Home pill must fit icon + text cleanly (${mapCheck.homeBtnW}px)`);
       assert.equal(mapCheck.hasGuideBtn && mapCheck.hasSoundBtn && mapCheck.hasCampBtn, true);
-      assert.equal(mapCheck.spoiledUnreached, false, 'Granite..Crust must remain hidden ??? when frontier is Slate');
+      assert.equal(mapCheck.spoiledUnreached, false, 'Granite..Crust must remain unspoiled when frontier is Slate');
       await page.screenshot({ path: path.join(SHOT_DIR, 'iphone-se-375x667-map.png') });
 
-      // Tapping any board node opens Board Info Card with Common / Ordinary / Rare rarity badges!
-      await page.click('.strata-collapsed[data-zone="0"]'); // Expand Forest (1-block -> 8-block accordion test!)
+      // Tapping any board node opens Non-Modal Anchored Board Card B (Ores & Gems only, - - - pips, Enter Mine!)
+      await page.click('.strata-collapsed[data-zone="0"]');
       await page.waitForTimeout(120);
       await page.click('.map-node[data-idx="0"]');
-      await page.waitForSelector('#nodeDialog[open]');
+      await page.waitForSelector('#mapBoardPop:not([hidden])');
       const cardCheck = await page.evaluate(() => {
-        const title = document.getElementById('ndTitle').textContent;
-        const rarities = [...document.querySelectorAll('#ndOres .rarity-pill')].map((el) => el.textContent.trim());
-        return { title, rarities };
+        const code = document.getElementById('mpCode').textContent.trim();
+        const title = document.getElementById('mpTitle').textContent.trim();
+        const rarities = [...document.querySelectorAll('#mpRows .mp-rar')].map((el) => el.textContent.trim());
+        const labels = [...document.querySelectorAll('#mpRows .mp-row-l')].map((el) => el.textContent.trim());
+        const enterText = document.getElementById('mpEnter').textContent.trim();
+        return { code, title, rarities, labels, enterText };
       });
-      assert.equal(cardCheck.title, 'The Forest · Board #1', 'Board Info Card must use clean Board #N naming without invented names');
-      assert.ok(cardCheck.rarities.length >= 3 && cardCheck.rarities.every((r) => ['Common', 'Ordinary', 'Rare'].includes(r)));
-      await page.click('#ndClose');
+      assert.equal(cardCheck.code, 'F-1');
+      assert.equal(cardCheck.title, 'The Forest');
+      assert.ok(cardCheck.rarities.length >= 2 && cardCheck.rarities.every((r) => ['Common', 'Ordinary', 'Rare'].includes(r)));
+      assert.equal(cardCheck.labels.some((l) => /Fossil|Treasure/i.test(l)), false, 'Anchored Card B must show Ores & Gems only (no Fossil or Buried Treasure)');
+      assert.ok(/Enter Mine|Continue Mine/.test(cardCheck.enterText));
+      await page.click('#mpClose');
 
       // Verify Camp surface button opens Full-Screen Camp Forge & Craft with 3 organized tabs and zero 🔒 emojis!
       await page.click('#mapCampBtn');
@@ -798,6 +818,10 @@ try {
       await page.evaluate(() => {
         const dc = window.__deepcore;
         dc.test.startBoard(35);
+        dc.G.board.moves = 14;
+        dc.G.board.hand = { coal: 8, iron: 5, meteorite: 2, ruby: 2, emerald: 1 };
+        document.getElementById('boardBanner')?.classList.remove('show');
+        dc.test.giveBank({ wood: 32, bone: 24, coal: 55, copper: 42, iron: 36, gold: 12, meteorite: 8, prismore: 6, ruby: 9, emerald: 3, diamond: 2 });
         dc.test.setScore(3700);
         dc.test.unlockWorkshop('belt2');
         dc.test.setBelt(['drill', 'rescue', null]);

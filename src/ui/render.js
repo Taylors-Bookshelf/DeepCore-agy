@@ -20,9 +20,12 @@ export const metrics = {
 export function sizeBoardCanvas(canvas) {
   const stage = canvas.closest('.board-stage');
   const isWide = window.matchMedia('(orientation: landscape) and (min-width: 820px) and (min-height: 560px)').matches;
-  const maxW = isWide ? Math.min(stage ? stage.clientWidth - 20 : 560, 580) : Math.min(window.innerWidth - 18, 496);
-  let availH = isWide ? Math.min(window.innerHeight - 64, 580) : (stage ? stage.clientHeight - 8 : 390);
-  if (availH < 210) availH = Math.min(window.innerHeight * 0.5, 380);
+  const maxW = isWide ? Math.min(stage ? stage.clientWidth - 20 : 560, 580) : Math.min(window.innerWidth - 24, 420);
+  // Reserve exact vertical budget for safe areas + top bar + resource strip + Next/Pack + Cart Scene + Tray + bottom grounding
+  const vh = window.innerHeight || 852;
+  const chromeBudget = vh >= 780 ? 454 : (vh >= 700 ? 414 : 362);
+  let availH = isWide ? Math.min(vh - 64, 580) : Math.min(maxW, Math.max(232, vh - chromeBudget));
+  if (stage && stage.clientHeight > 220 && isWide) availH = Math.min(availH, stage.clientHeight - 12);
   const size = Math.max(224, Math.min(maxW, availH));
   metrics.cell = Math.max(28, Math.min(68, Math.floor((size + SEAM) / N)));
   metrics.bs = metrics.cell - SEAM;
@@ -35,10 +38,11 @@ export function sizeBoardCanvas(canvas) {
   return px;
 }
 
-// Draw a single cell block: full-brightness layer rock underneath ores/gems/specials
+// Draw a single cell block: full-brightness layer rock underneath ores/branches/gems/specials
 export function drawTile(ctx, mat, x, y, size, rockMat, now, seed = 0, reduce = false) {
   ctx.imageSmoothingEnabled = false;
-  const isBase = BASE_MATS.includes(mat);
+  // Branch ('log') renders embedded inside base Topsoil/Dirt just like every other mineable resource!
+  const isBase = BASE_MATS.includes(mat) && mat !== 'log';
   const bgKey = isBase ? mat : (rockMat || 'dirt');
   const bgImg = spriteImg(bgKey);
 
@@ -151,13 +155,17 @@ export function renderBoardFrame(canvas, now, dt, overlayState) {
   const pv = overlayState.piecePreview;
   const hl = pv ? previewLines(b.grid, pv.p, pv.r0, pv.c0) : new Set();
 
-  // 8x8 Grid cells
+  // 8x8 Grid cells (clean, flat RECESSED negative space for unoccupied squares — NEVER raised pseudo-blocks!)
   for (let r = 0; r < N; r++) {
     for (let c = 0; c < N; c++) {
       const x = c * cell;
       const y = r * cell;
       ctx.fillStyle = pal.cell;
       ctx.fillRect(x, y, bs, bs);
+      // Subtle top/left sunken cavity shadow so empty cells unmistakably read as recessed empty space
+      ctx.fillStyle = 'rgba(14, 18, 24, 0.30)';
+      ctx.fillRect(x, y, bs, 2);
+      ctx.fillRect(x, y, 1, bs);
 
       const m = b.grid[r][c];
       if (m) {
@@ -279,7 +287,7 @@ function miniPieceHtml(p, rock, px, opacity = 1) {
       if (!m) {
         cellsHtml += `<div style="width:${px}px;height:${px}px"></div>`;
       } else {
-        const isBase = BASE_MATS.includes(m);
+        const isBase = BASE_MATS.includes(m) && m !== 'log';
         const bgUrl = spriteUrl(isBase ? m : rock);
         const ovUrl = isBase ? '' : spriteUrl(m);
         cellsHtml += `<div style="position:relative;width:${px}px;height:${px}px;border-radius:1px;overflow:hidden">`
@@ -295,26 +303,29 @@ function miniPieceHtml(p, rock, px, opacity = 1) {
 export function renderNextBay() {
   const b = G.board;
   const bay = document.getElementById('nextBay');
-  const box = document.getElementById('nextPieces');
-  if (!bay || !box || !b) return;
+  const nextBox = document.getElementById('nextPieces');
+  const thenBox = document.getElementById('thenPieceWrap');
+  if (!bay || !nextBox || !b) return;
   const sightOn = G.potions.sight > 0 && !!b.nextPiece2;
   bay.classList.toggle('sight-on', sightOn);
   const rock = b.def.rock;
   if (!b.nextPiece) {
-    box.innerHTML = '';
+    nextBox.innerHTML = '';
+    if (thenBox) thenBox.innerHTML = '';
     return;
   }
-  const maxH = Math.max(b.nextPiece.h, sightOn ? b.nextPiece2.h : 1);
-  const maxW = sightOn ? (b.nextPiece.w + b.nextPiece2.w + 1) : b.nextPiece.w;
-  const availH = Math.max(30, (bay.clientHeight || 46) - 4);
-  const availW = Math.max(88, (bay.clientWidth || 168) - 52);
-  const px = Math.max(7, Math.min(18, Math.floor((availH - (maxH - 1) * 1.5) / maxH), Math.floor((availW - (maxW - 1) * 1.5) / Math.max(2, maxW))));
-  if (sightOn) {
-    box.innerHTML = miniPieceHtml(b.nextPiece, rock, px, 1)
-      + `<span class="next-sep" aria-hidden="true">›</span>`
-      + miniPieceHtml(b.nextPiece2, rock, px, 0.45);
-  } else {
-    box.innerHTML = miniPieceHtml(b.nextPiece, rock, px, 1);
+  const calcPx = (p, maxBox) => {
+    const dim = Math.max(p.w, p.h, 2);
+    return Math.max(8, Math.min(16, Math.floor((maxBox - (dim - 1) * 1.5) / dim)));
+  };
+  nextBox.innerHTML = miniPieceHtml(b.nextPiece, rock, calcPx(b.nextPiece, 42), 1);
+
+  if (thenBox) {
+    if (sightOn) {
+      thenBox.innerHTML = miniPieceHtml(b.nextPiece2, rock, calcPx(b.nextPiece2, 38), 0.78);
+    } else {
+      thenBox.innerHTML = '<button type="button" class="then-mystery" id="thenMysteryBtn" aria-label="Future piece hidden — tap for hint">?</button>';
+    }
   }
 }
 

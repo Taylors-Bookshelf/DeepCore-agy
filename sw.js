@@ -1,4 +1,4 @@
-const CACHE_NAME = 'deepcore-agy-v3-0-3';
+const CACHE_NAME = 'deepcore-agy-v3-0-4';
 const CORE_ASSETS = [
   './',
   './index.html',
@@ -41,6 +41,7 @@ const CORE_ASSETS = [
   './assets/sprites/blocks/block_basalt.png',
   './assets/sprites/blocks/block_magma.png',
   './assets/sprites/blocks/block_crust.png',
+  './assets/sprites/ores/ore_branch.png',
   './assets/sprites/ores/ore_bone.png',
   './assets/sprites/ores/ore_coal.png',
   './assets/sprites/ores/ore_copper.png',
@@ -57,6 +58,8 @@ const CORE_ASSETS = [
   './assets/sprites/specials/icon_extractor.png',
   './assets/sprites/specials/icon_fossil.png',
   './assets/sprites/specials/icon_treasure.png',
+  './assets/sprites/specials/icon_treasure_open.png',
+  './assets/sprites/specials/icon_treasure_open_front.png',
   './assets/sprites/specials/icon_reroll.png',
   './assets/sprites/specials/icon_prism_key.png',
   './assets/sprites/specials/icon_workbench.png',
@@ -80,8 +83,12 @@ const CORE_ASSETS = [
   './assets/sprites/hud/hud_home.png',
   './assets/sprites/hud/hud_star.png',
   './assets/sprites/hud/hud_satchel.png',
+  './assets/sprites/hud/hud_backpack.png',
   './assets/sprites/hud/hud_guide.png',
   './assets/sprites/hud/hud_cart.png',
+  './assets/sprites/hud/hud_cart_back.png',
+  './assets/sprites/hud/hud_cart_front.png',
+  './assets/sprites/hud/hud_rubble.png',
   './assets/sprites/hud/hud_exit.png',
 ];
 

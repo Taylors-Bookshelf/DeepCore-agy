@@ -24,9 +24,12 @@ export const ROCK_SPRITE = {
   crust: 'block_crust',
 };
 
-// Generate deterministic integer grid columns (1..8) per board (0..7) in each mining layer
+// Generate deterministic integer grid columns (1..8) per board (0..7) in each mining layer:
+// - Forest F-1 enters cleanly under Camp at col 4 (strictly 1-block wide on row 0!)
+// - Every subsequent layer starts at the exact exit column of the prior layer (continuous unbroken shaft!)
+// - Smooth winding sweep prevents backtracking or merged caverns
 export function genMap(seed, day = seed) {
-  const rnd = rng(hashStr('map-agy-v3:' + seed) + 7);
+  const rnd = rng(hashStr('map-agy-v4:' + seed) + 7);
   const sky = rng(hashStr('sky-agy:' + day) + 11);
 
   const layers = [];
@@ -35,11 +38,16 @@ export function genMap(seed, day = seed) {
   for (let zi = 0; zi < ZONES.length - 1; zi++) {
     const z = ZONES[zi];
     const cols = [];
-    let c = zi === 0 ? (rnd() < 0.5 ? 2 : 7) : (prevExitCol <= 4 ? Math.min(3, Math.max(1, prevExitCol)) : Math.max(6, Math.min(COLS - 2, prevExitCol)));
+    let c = zi === 0 ? 4 : prevExitCol;
+    let dir = c <= 4 ? -1 : 1;
+    if (zi === 0) dir = rnd() < 0.5 ? -1 : 1;
+
     for (let j = 0; j < z.boards; j++) {
       if (j > 0) {
-        const dir = c <= 2 ? 1 : c >= 7 ? -1 : (rnd() < 0.5 ? -1 : 1);
-        const step = 2 + Math.floor(rnd() * 3); // 2..4 whole blocks sideways
+        // Flip sweep direction smoothly only near outer rock margins (zero messy zig-zag backtracking!)
+        if (c <= 2) dir = 1;
+        else if (c >= COLS - 3) dir = -1;
+        const step = 1 + Math.floor(rnd() * 2); // 1..2 whole blocks sideways per depth step
         c = clamp(c + dir * step, 1, COLS - 2);
       }
       cols.push(c);
@@ -161,9 +169,9 @@ export function drawSurfaceCanvas(cv, widthCss, ts, mapData, fragments = 0, dpr 
   }
 }
 
-// Draw Collapsed 1-Block-High Rock Strata Strip (Reached Layer OR Mystery "???" Bedrock)
-export function drawCollapsedStrata(cv, widthCss, ts, zi, isMystery, dpr = 1) {
-  const heightCss = Math.round(ts); // Strictly 1 block high!
+// Draw Collapsed 1-Block-High Rock Strata Strip (Reached Layer OR Dark/Unlit True Base-Rock Unexplored Layer / Core)
+export function drawCollapsedStrata(cv, widthCss, ts, zi, isUnexplored, dpr = 1, isCore = false, customH = null) {
+  const heightCss = Math.round(customH || ts);
   cv.width = Math.round(widthCss * dpr);
   cv.height = Math.round(heightCss * dpr);
   cv.style.width = `${widthCss}px`;
@@ -172,24 +180,54 @@ export function drawCollapsedStrata(cv, widthCss, ts, zi, isMystery, dpr = 1) {
   x.setTransform(dpr, 0, 0, dpr, 0, 0);
   x.imageSmoothingEnabled = false;
 
-  const spriteKey = isMystery
-    ? 'block_basalt'
-    : (zi === 0 ? 'block_topsoil' : (ROCK_SPRITE[ZONES[zi].rock] || 'block_dirt'));
+  const spriteKey = isCore
+    ? 'block_crust'
+    : (zi === 0 ? 'block_topsoil' : (ROCK_SPRITE[ZONES[zi]?.rock] || 'block_dirt'));
   const img = spriteImg(spriteKey);
 
-  for (let col = 0; col < COLS; col++) {
-    if (img) x.drawImage(img, col * ts, 0, ts, ts);
-    else {
-      x.fillStyle = '#2B303A';
-      x.fillRect(col * ts, 0, ts, ts);
+  const rows = Math.ceil(heightCss / ts);
+  // Distinct dark unlit Core bedrock (deep obsidian-crystalline blocks with faint radial fractures, distinct from Layer 7 Crust!)
+  if (isCore && isUnexplored) {
+    for (let r = 0; r < rows; r++) {
+      for (let col = 0; col < COLS; col++) {
+        const px = col * ts, py = r * ts;
+        x.fillStyle = (r + col) % 2 === 0 ? '#181124' : '#140E1F';
+        x.fillRect(px, py, ts, ts);
+        // Subtle dark chiseled bedrock bevel & crystalline core fleck
+        x.fillStyle = 'rgba(148, 86, 210, 0.14)';
+        x.fillRect(px + 2, py + 2, ts - 4, 2);
+        x.fillRect(px + 2, py + 2, 2, ts - 4);
+        x.fillStyle = 'rgba(216, 130, 255, 0.16)';
+        x.fillRect(px + ((col * 11 + r * 7) % (ts - 8)) + 4, py + ((col * 5 + r * 9) % (ts - 8)) + 4, 3, 3);
+        x.fillStyle = 'rgba(0, 0, 0, 0.55)';
+        x.fillRect(px, py, ts, 1);
+        x.fillRect(px, py, 1, ts);
+      }
     }
-    x.fillStyle = 'rgba(0, 0, 0, 0.22)';
-    x.fillRect(col * ts, 0, ts, 1);
-    x.fillRect(col * ts, 0, 1, ts);
+    return;
   }
 
-  x.fillStyle = isMystery ? 'rgba(13, 15, 22, 0.86)' : 'rgba(13, 16, 23, 0.42)';
-  x.fillRect(0, 0, widthCss, heightCss);
+  for (let r = 0; r < rows; r++) {
+    for (let col = 0; col < COLS; col++) {
+      if (img) x.drawImage(img, col * ts, r * ts, ts, ts);
+      else {
+        x.fillStyle = '#2B303A';
+        x.fillRect(col * ts, r * ts, ts, ts);
+      }
+      x.fillStyle = 'rgba(0, 0, 0, 0.30)';
+      x.fillRect(col * ts, r * ts, ts, 1);
+      x.fillRect(col * ts, r * ts, 1, ts);
+    }
+  }
+
+  // Unexplored layers look like real unlit stone with the lights off (never flat black bars!)
+  if (isUnexplored) {
+    x.fillStyle = isCore ? 'rgba(20, 9, 36, 0.78)' : 'rgba(11, 13, 19, 0.74)';
+    x.fillRect(0, 0, widthCss, heightCss);
+  } else {
+    x.fillStyle = 'rgba(13, 16, 23, 0.36)';
+    x.fillRect(0, 0, widthCss, heightCss);
+  }
 }
 
 // Draw Expanded 8-Block-High Single-Rock Layer with Whole-Block Mined Tunnel + Anti-Spoiler Fog of War
@@ -215,7 +253,9 @@ export function drawExpandedLayer(cv, widthCss, ts, mapData, zi, dugFn, dpr = 1)
     if (dugFn(startIdx + j)) maxDug = j;
   }
 
-  // 1) Carve WHOLE-BLOCK orthogonal mined grid (8 rows x 10 cols) — NO partial rounded cuts!
+  // 1) Carve WHOLE-BLOCK orthogonal mined grid (8 rows x 10 cols):
+  //    ALWAYS step straight DOWN first (prevC on row j), THEN carve horizontally to c on row j!
+  //    Guarantees row 0 under Camp stays strictly 1-block wide and every layer continues seamlessly from above!
   const carved = Array.from({ length: LAYER_ROWS }, () => Array(COLS).fill(false));
   const pathPoints = [];
 
@@ -225,11 +265,11 @@ export function drawExpandedLayer(cv, widthCss, ts, mapData, zi, dugFn, dpr = 1)
     pathPoints.push([c, j]);
     if (j > 0) {
       const prevC = cols[j - 1];
+      carved[j][prevC] = true; // Drop straight down into row j FIRST!
       const cMin = Math.min(prevC, c);
       const cMax = Math.max(prevC, c);
-      // Orthogonal corridor along row (j - 1) between prevC and c, dropping cleanly into (c, j)
       for (let cc = cMin; cc <= cMax; cc++) {
-        carved[j - 1][cc] = true;
+        carved[j][cc] = true;
       }
     }
   }
@@ -299,9 +339,9 @@ export function drawExpandedLayer(cv, widthCss, ts, mapData, zi, dugFn, dpr = 1)
         x.moveTo(px, py);
       } else {
         const [pcx, pcy] = pathPoints[k - 1];
-        // Orthogonal path matching the mined corridor: horizontal on pcy -> turn down at cx
-        if (pcx !== cx) x.lineTo(px, (pcy + 0.5) * ts);
-        x.lineTo(px, py);
+        // Orthogonal path matching the down-then-sideways corridor: drop straight down at pcx -> turn along row cy
+        x.lineTo((pcx + 0.5) * ts, py);
+        if (pcx !== cx) x.lineTo(px, py);
       }
     }
     x.stroke();
