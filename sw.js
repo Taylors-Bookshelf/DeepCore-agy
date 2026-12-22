@@ -1,4 +1,4 @@
-const CACHE_NAME = 'deepcore-agy-v3-0-4';
+const CACHE_NAME = 'deepcore-agy-v3-2-0';
 const CORE_ASSETS = [
   './',
   './index.html',
@@ -12,6 +12,7 @@ const CORE_ASSETS = [
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/icon-512-maskable.png',
+  './src/styles/tokens.css',
   './src/styles.css',
   './src/main.js',
   './src/config.js',
@@ -28,6 +29,7 @@ const CORE_ASSETS = [
   './src/ui/render.js',
   './src/ui/drag.js',
   './src/ui/board.js',
+  './src/ui/cartScene.js',
   './src/ui/map.js',
   './src/ui/craft.js',
   './src/ui/screens.js',
@@ -111,6 +113,25 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET') return;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
+
+  const isAppShell = request.mode === 'navigate'
+    || /\.(html|js|css|webmanifest)$/i.test(url.pathname);
+
+  if (isAppShell) {
+    // Network-first for app shell so reloads immediately pick up new versions; fallback to cache offline
+    event.respondWith(
+      fetch(request).then((res) => {
+        if (res && res.ok) {
+          const clone = res.clone();
+          caches.open(CACHE_NAME).then((c) => c.put(request, clone)).catch(() => {});
+        }
+        return res;
+      }).catch(() => caches.match(request).then((cached) => cached || caches.match('./index.html')))
+    );
+    return;
+  }
+
+  // Cache-first for immutable static PNG sprites & WOFF2 fonts
   event.respondWith(
     caches.match(request).then((cached) => {
       const network = fetch(request).then((res) => {

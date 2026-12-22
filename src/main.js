@@ -4,6 +4,7 @@
 // 3. Enforces compact-phone portrait lock (while preserving tablet/iPad 2-column landscape!)
 // 4. Exposes localhost-only `?debug` test hooks for honest automated verification
 
+import { CONFIG } from './config.js';
 import { SPRITE_PATHS, SPRITES, preloadSprites } from './assets.js';
 import {
   MATS, RECIPES, TOOLS, WORKSHOP, ZONES, boardParams, boostMultipliers, modifierFor,
@@ -116,6 +117,10 @@ async function boot() {
   });
 
   updateOrientationLock();
+  const homeVer = document.getElementById('homeVer');
+  if (homeVer) homeVer.textContent = `Deepcore Blocks v${CONFIG.displayVersion}`;
+  const settingsVer = document.getElementById('settingsVer');
+  if (settingsVer) settingsVer.textContent = `Deepcore Blocks v${CONFIG.displayVersion} · Local offline-first save`;
   nav.openHome();
 
   const veil = document.getElementById('bootVeil');

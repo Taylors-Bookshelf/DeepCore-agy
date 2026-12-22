@@ -1,0 +1,87 @@
+/* Deepcore Blocks — Single Source of Truth Design Tokens
+   Generated/verified 1:1 against design/tokens.json via `npm run lint:ds`.
+   Do NOT hardcode raw palette colors, radii, or z-index tiers in styles.css. */
+
+:root {
+  /* Choice D — Bright Workshop Slate Palette */
+  --ground: #555D69;
+  --shell: #555D69;
+  --panel: #434A55;
+  --panel-alt: #39404A;
+  --panel-line: #6F798A;
+  --inset: #2F353E;
+  --slot: #373E49;
+  --seam: #22262E;
+
+  /* Per-layer board tokens (only board well & empty cells shift per layer) */
+  --well: #141E1A;
+  --cell: #2B4038;
+  --badge: #86EFAC;
+
+  /* Typography & Accent Colors */
+  --fg: #FFFFFF;
+  --fg-warm: #FFFDF8;
+  --fg-muted: #DCE2EE;
+  --gold: #FFD257;
+  --gold-deep: #B78519;
+  --on-gold: #221602;
+  --teal: #5EEAD4;
+  --emerald: #86EFAC;
+  --danger: #C9403B;
+  --danger-deep: #7D211E;
+
+  /* Font Stacks & Accessibility Scale */
+  --font-display: 'Jersey 10', 'Courier New', monospace;
+  --font-ui: 'Chakra Petch', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-num: 'Jersey 10', 'Courier New', monospace;
+  --ts: 1;
+
+  /* Crisp Pixel-Craft Corner Radii (A1 Option 1) */
+  --r-xs: 2px;
+  --r-sm: 4px;
+  --r-md: 5px;
+  --r-lg: 7px;
+  --r-pill: 999px;
+
+  /* Spacing Scale */
+  --space-1: 4px;
+  --space-2: 6px;
+  --space-3: 8px;
+  --space-4: 12px;
+  --space-5: 16px;
+  --space-6: 24px;
+
+  /* Minimum Interactive Touch Target */
+  --tap-min: 44px;
+
+  /* Semantic Layering Tiers */
+  --z-rubble: 1;
+  --z-layout: 2;
+  --z-interactive: 6;
+  --z-banner: 12;
+  --z-drawer: 16;
+  --z-overlay: 20;
+  --z-popover: 35;
+  --z-fx: 60;
+  --z-ghost: 70;
+  --z-toast: 72;
+  --z-reveal: 82;
+  --z-rotate: 85;
+  --z-boot: 90;
+}
+
+html[data-large-text="true"] {
+  --ts: 1.15;
+}
+
+/* Unified Keyboard-Only Focus Contract (zero harsh blue rings on touch modal opens) */
+:focus {
+  outline: none;
+}
+:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+.px-btn-gold:focus-visible {
+  outline-color: #FFFFFF;
+}

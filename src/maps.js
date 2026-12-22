@@ -68,105 +68,201 @@ export function genMap(seed, day = seed) {
   };
 }
 
-// Vibrant sunlit Surface World (Sky, Clouds, Rolling Hills, Left/Right Framing Trees with Visible Trunks, Lush Meadow)
+// Vibrant sunlit Surface World on a crisp 2x integer pixel-art grid:
+// Stepped sky bands, shaded pixel clouds, layered foothills, tiered pine & oak trees framing Camp,
+// textured meadow grass blades, wildflowers, and a warm dirt footpath leading into F-1.
 export function drawSurfaceCanvas(cv, widthCss, ts, mapData, fragments = 0, dpr = 1) {
   const heightCss = Math.round(SURFACE_ROWS * ts);
   cv.width = Math.round(widthCss * dpr);
   cv.height = Math.round(heightCss * dpr);
-  cv.style.width = `${widthCss}px`;
+  cv.style.width = '100%';
   cv.style.height = `${heightCss}px`;
-  const x = cv.getContext('2d');
-  x.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const ctx = cv.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.imageSmoothingEnabled = false;
+
+  const PX = 2;
+  const gw = Math.max(120, Math.round(widthCss / PX));
+  const gh = Math.max(60, Math.round(heightCss / PX));
+  const buf = document.createElement('canvas');
+  buf.width = gw;
+  buf.height = gh;
+  const x = buf.getContext('2d');
   x.imageSmoothingEnabled = false;
 
-  const W = widthCss;
-  const H = heightCss;
-  const grassH = Math.max(18, Math.round(ts * 0.56));
-  const groundY = H - grassH;
+  const grassH = Math.max(10, Math.round((ts * 0.56) / PX));
+  const groundY = gh - grassH;
 
-  // Bright cheerful daylight sky
-  const skyGrad = x.createLinearGradient(0, 0, 0, groundY);
-  skyGrad.addColorStop(0, '#49A3E6');
-  skyGrad.addColorStop(0.65, '#89D1FA');
-  skyGrad.addColorStop(1, '#CFEFFF');
-  x.fillStyle = skyGrad;
-  x.fillRect(0, 0, W, groundY);
-
-  // Sun & clouds
-  const sunSz = Math.round(ts * 0.58);
-  x.fillStyle = '#FFF5B8';
-  x.fillRect(Math.round(ts * 0.55), Math.round(ts * 0.35), sunSz, sunSz);
-  x.fillStyle = '#FFE066';
-  x.fillRect(Math.round(ts * 0.55) + 3, Math.round(ts * 0.35) + 3, sunSz - 6, sunSz - 6);
-
-  mapData.clouds.forEach((cl) => {
-    const cx = Math.round(cl.x * ts);
-    const cy = Math.round(cl.y * ts);
-    const cw = Math.round(cl.w * ts);
-    x.fillStyle = 'rgba(255, 255, 255, 0.92)';
-    x.fillRect(cx, cy + 4, cw, 8);
-    x.fillRect(cx + 6, cy, Math.max(10, cw - 12), 10);
+  // Stepped pixel sky bands (no sterile vector linear gradient!)
+  const skyBands = ['#3B94DC', '#4FA7EA', '#6BBBEF', '#8DD0F7', '#B2E2FB', '#CFEFFF'];
+  const bandH = Math.ceil(groundY / skyBands.length);
+  skyBands.forEach((col, i) => {
+    x.fillStyle = col;
+    x.fillRect(0, i * bandH, gw, bandH + 1);
   });
 
-  // Distant green foothills
-  x.fillStyle = '#5CA177';
-  for (let px = 0; px < W; px += 4) {
-    const hh = Math.round(ts * 0.45 + Math.sin(px * 0.022) * (ts * 0.16) + Math.cos(px * 0.011) * (ts * 0.12));
-    x.fillRect(px, groundY - hh, 4, hh);
+  // Crisp rounded octagonal pixel sun (zero boxy rectangular halo!)
+  const sx = Math.round((ts * 0.78) / PX);
+  const sy = Math.round((ts * 0.62) / PX);
+  x.fillStyle = 'rgba(255, 245, 184, 0.24)';
+  x.fillRect(sx - 5, sy - 8, 10, 16);
+  x.fillRect(sx - 8, sy - 5, 16, 10);
+  x.fillRect(sx - 7, sy - 6, 14, 12);
+  x.fillRect(sx - 6, sy - 7, 12, 14);
+  x.fillStyle = '#FFE066';
+  x.fillRect(sx - 3, sy - 6, 6, 12);
+  x.fillRect(sx - 6, sy - 3, 12, 6);
+  x.fillRect(sx - 5, sy - 5, 10, 10);
+  x.fillStyle = '#FFF5B8';
+  x.fillRect(sx - 2, sy - 4, 4, 8);
+  x.fillRect(sx - 4, sy - 2, 8, 4);
+  x.fillRect(sx - 3, sy - 3, 6, 6);
+  x.fillStyle = '#FFFFFF';
+  x.fillRect(sx - 2, sy - 2, 3, 2);
+
+  // Chunky shaded pixel clouds
+  mapData.clouds.forEach((cl) => {
+    const cx = Math.round((cl.x * ts) / PX);
+    const cy = Math.round((cl.y * ts) / PX);
+    const cw = Math.max(16, Math.round((cl.w * ts) / PX));
+    x.fillStyle = '#FFFFFF';
+    x.fillRect(cx + 2, cy + 2, cw - 4, 4);
+    x.fillRect(cx + 5, cy, Math.max(6, cw - 12), 3);
+    x.fillRect(cx, cy + 4, cw, 3);
+    x.fillStyle = '#CBE4F5';
+    x.fillRect(cx + 1, cy + 6, cw - 2, 1);
+  });
+
+  // Two-layer distant green pixel foothills
+  x.fillStyle = '#4B8E76';
+  for (let px = 0; px < gw; px += 2) {
+    const hh = Math.round((ts * 0.52 + Math.sin(px * 0.045) * (ts * 0.14) + Math.cos(px * 0.024) * (ts * 0.12)) / PX);
+    x.fillRect(px, groundY - hh, 2, hh);
+  }
+  x.fillStyle = '#5CA66C';
+  for (let px = 0; px < gw; px += 2) {
+    const hh = Math.round((ts * 0.34 + Math.cos(px * 0.055 + 1.2) * (ts * 0.11) + Math.sin(px * 0.03) * (ts * 0.08)) / PX);
+    x.fillRect(px, groundY - hh, 2, hh);
+  }
+  // Highlight ridge line on nearer hills
+  x.fillStyle = '#78C278';
+  for (let px = 0; px < gw; px += 2) {
+    const hh = Math.round((ts * 0.34 + Math.cos(px * 0.055 + 1.2) * (ts * 0.11) + Math.sin(px * 0.03) * (ts * 0.08)) / PX);
+    x.fillRect(px, groundY - hh, 2, 1);
   }
 
-  // Lush left & right forest trees with 100% VISIBLE WOODEN TRUNKS (framing Camp clearing!)
-  const woodImg = spriteImg('block_wood');
+  // Handcrafted tiered pixel pine & oak trees framing Camp clearing (visible shaded trunks!)
+  const drawPine = (tx, scale) => {
+    const tw = Math.max(3, Math.round(3 * scale));
+    const th = Math.round(10 * scale);
+    x.fillStyle = '#4A2C16';
+    x.fillRect(tx - Math.floor(tw / 2), groundY - th, tw, th);
+    x.fillStyle = '#7C4D27';
+    x.fillRect(tx - Math.floor(tw / 2), groundY - th, Math.max(1, tw - 1), th);
+
+    const tiers = [
+      { w: Math.round(16 * scale), h: Math.round(6 * scale), dy: Math.round(9 * scale), d: '#1F5A2B', m: '#2D7B3B', hi: '#4AA14F' },
+      { w: Math.round(12 * scale), h: Math.round(6 * scale), dy: Math.round(14 * scale), d: '#226330', m: '#348E43', hi: '#5AB658' },
+      { w: Math.round(8 * scale),  h: Math.round(6 * scale), dy: Math.round(19 * scale), d: '#287237', m: '#3EA34E', hi: '#71CA65' },
+    ];
+    tiers.forEach((tr) => {
+      const yTop = groundY - tr.dy;
+      const x0 = tx - Math.floor(tr.w / 2);
+      x.fillStyle = tr.d;
+      x.fillRect(x0, yTop + 1, tr.w, tr.h - 1);
+      x.fillStyle = tr.m;
+      x.fillRect(x0 + 1, yTop, tr.w - 2, tr.h - 2);
+      x.fillStyle = tr.hi;
+      x.fillRect(x0 + 2, yTop, Math.max(2, Math.floor(tr.w * 0.45)), 2);
+    });
+    x.fillStyle = '#71CA65';
+    x.fillRect(tx - 1, groundY - Math.round(21 * scale), 2, 2);
+  };
+
+  const drawOak = (tx, scale) => {
+    const th = Math.round(11 * scale);
+    x.fillStyle = '#4A2C16';
+    x.fillRect(tx - 2, groundY - th, 4, th);
+    x.fillStyle = '#7D4F2A';
+    x.fillRect(tx - 1, groundY - th, 2, th);
+    const cy = groundY - th - Math.round(8 * scale);
+    const rx = Math.round(9 * scale);
+    const ry = Math.round(6 * scale);
+    x.fillStyle = '#1E5B2A';
+    x.fillRect(tx - rx, cy + 1, rx * 2, ry * 2 - 2);
+    x.fillRect(tx - rx + 2, cy - 1, rx * 2 - 4, ry * 2 + 2);
+    x.fillStyle = '#368E42';
+    x.fillRect(tx - rx + 1, cy, rx * 2 - 3, ry * 2 - 4);
+    x.fillRect(tx - rx + 3, cy - 2, rx * 2 - 6, 3);
+    x.fillStyle = '#6AC85F';
+    x.fillRect(tx - rx + 2, cy - 1, Math.max(4, rx), 3);
+    x.fillRect(tx - rx + 1, cy + 2, 4, 2);
+  };
+
   const trees = [
-    [0.52, 1.55, '#2B7A37'],
-    [1.38, 1.85, '#378E43'],
-    [2.12, 1.32, '#2F823A'],
-    [7.88, 1.40, '#2F823A'],
-    [8.62, 1.82, '#378E43'],
-    [9.42, 1.48, '#2B7A37'],
+    ['pine', 0.48, 1.05],
+    ['oak',  1.28, 1.08],
+    ['pine', 2.08, 0.92],
+    ['pine', 7.90, 0.95],
+    ['oak',  8.68, 1.06],
+    ['pine', 9.48, 1.02],
   ];
-  trees.forEach(([txCell, thScale, crownCol]) => {
-    const tx = Math.round(txCell * ts);
-    const th = Math.round(thScale * ts);
-    const trunkW = Math.max(6, Math.round(ts * 0.24));
-    const trunkH = Math.round(th * 0.46);
-    if (woodImg) {
-      x.drawImage(woodImg, tx - trunkW / 2, groundY - trunkH, trunkW, trunkH);
-    } else {
-      x.fillStyle = '#744827';
-      x.fillRect(tx - trunkW / 2, groundY - trunkH, trunkW, trunkH);
-    }
-    const cw = Math.round(ts * 0.86);
-    const ch = Math.round(th * 0.62);
-    x.fillStyle = crownCol;
-    x.fillRect(tx - cw / 2, groundY - th, cw, ch);
-    x.fillStyle = '#62BD65';
-    x.fillRect(tx - Math.round(cw * 0.36), groundY - th - Math.round(ts * 0.12), Math.round(cw * 0.72), Math.round(ch * 0.38));
+  trees.forEach(([kind, txCell, sc]) => {
+    const tx = Math.round((txCell * ts) / PX);
+    if (kind === 'pine') drawPine(tx, sc);
+    else drawOak(tx, sc);
   });
 
-  // Bright sunny grass foreground & soft dirt footpath lip
-  x.fillStyle = '#4CB848';
-  x.fillRect(0, groundY, W, grassH);
-  x.fillStyle = '#7CE268';
-  x.fillRect(0, groundY, W, 3);
-  x.fillStyle = '#6C492B';
-  x.fillRect(0, H - 5, W, 5);
+  // Textured pixel meadow grass foreground
+  x.fillStyle = '#3EA341';
+  x.fillRect(0, groundY, gw, grassH);
+  x.fillStyle = '#6AD95E';
+  x.fillRect(0, groundY, gw, 2);
+  x.fillStyle = '#8CEE75';
+  for (let px = 0; px < gw; px += 4) {
+    if ((px * 7) % 11 < 6) x.fillRect(px, groundY, 2, 1);
+  }
+  // Dark earthy topsoil rim leading cleanly into The Forest layer below
+  x.fillStyle = '#4B321C';
+  x.fillRect(0, gh - 3, gw, 3);
+  x.fillStyle = '#6E4A2C';
+  x.fillRect(0, gh - 3, gw, 1);
+  // Subtle grass tufts & darker grass flecks
+  for (let px = 3; px < gw - 3; px += 7) {
+    x.fillStyle = px % 2 === 0 ? '#2D7B33' : '#58BD4F';
+    x.fillRect(px, groundY + 4 + (px % 3), 2, 2);
+  }
 
-  // Tiny wildflowers
-  [[1.85, '#FDE047'], [2.55, '#FFFFFF'], [7.45, '#F472B6'], [8.25, '#FDE047']].forEach(([fx, col]) => {
+  // Warm dirt footpath under Camp center leading down toward F-1 entrance
+  const pathCX = Math.round((mapData.entranceCol + 0.5) * ts / PX);
+  x.fillStyle = '#7A5432';
+  x.fillRect(pathCX - 12, groundY + 2, 24, grassH - 2);
+  x.fillStyle = '#9C7044';
+  x.fillRect(pathCX - 10, groundY + 3, 20, grassH - 5);
+  x.fillStyle = '#634224';
+  x.fillRect(pathCX - 12, groundY + 2, 2, grassH - 2);
+  x.fillRect(pathCX + 10, groundY + 2, 2, grassH - 2);
+
+  // Tiny pixel wildflowers flanking the clearing
+  [[1.78, '#FDE047'], [2.48, '#FFFFFF'], [2.85, '#FB923C'], [7.22, '#F472B6'], [7.62, '#FDE047'], [8.32, '#FFFFFF']].forEach(([fx, col]) => {
+    const px = Math.round((fx * ts) / PX);
     x.fillStyle = col;
-    x.fillRect(Math.round(fx * ts), groundY - 2, 3, 3);
+    x.fillRect(px, groundY - 1, 2, 2);
+    x.fillStyle = '#2A6F2E';
+    x.fillRect(px, groundY + 1, 1, 2);
   });
 
   // Core fragment crystal sparkles along grass edge when earned
   for (let k = 0; k < fragments; k++) {
-    const gx = Math.round((0.8 + k * 0.45) * ts);
-    const gy = groundY + 6;
+    const gx = Math.round(((0.8 + k * 0.45) * ts) / PX);
+    const gy = groundY + 3;
     x.fillStyle = '#E879F9';
-    x.fillRect(gx - 3, gy - 3, 6, 6);
+    x.fillRect(gx - 2, gy - 2, 4, 4);
     x.fillStyle = '#FFFFFF';
     x.fillRect(gx - 1, gy - 1, 2, 2);
   }
+
+  ctx.drawImage(buf, 0, 0, gw, gh, 0, 0, gw * PX, gh * PX);
 }
 
 // Draw Collapsed 1-Block-High Rock Strata Strip (Reached Layer OR Dark/Unlit True Base-Rock Unexplored Layer / Core)
@@ -174,7 +270,7 @@ export function drawCollapsedStrata(cv, widthCss, ts, zi, isUnexplored, dpr = 1,
   const heightCss = Math.round(customH || ts);
   cv.width = Math.round(widthCss * dpr);
   cv.height = Math.round(heightCss * dpr);
-  cv.style.width = `${widthCss}px`;
+  cv.style.width = '100%';
   cv.style.height = `${heightCss}px`;
   const x = cv.getContext('2d');
   x.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -235,7 +331,7 @@ export function drawExpandedLayer(cv, widthCss, ts, mapData, zi, dugFn, dpr = 1)
   const heightCss = LAYER_ROWS * ts; // Strictly 8 blocks high (rows 0..7)!
   cv.width = Math.round(widthCss * dpr);
   cv.height = Math.round(heightCss * dpr);
-  cv.style.width = `${widthCss}px`;
+  cv.style.width = '100%';
   cv.style.height = `${heightCss}px`;
   const x = cv.getContext('2d');
   x.setTransform(dpr, 0, 0, dpr, 0, 0);

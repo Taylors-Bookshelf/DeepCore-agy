@@ -200,10 +200,10 @@ export function ironRichBoards(seed) {
 export const TOOLS = [
   { id: 'branch',  name: 'Branch Tools',  short: 'Branch',  sprite: 'tool_branch',  cost: {} },
   { id: 'bone',    name: 'Bone Tools',    short: 'Bone',    sprite: 'tool_bone',    cost: { wood: 10, bone: 24 } },
-  { id: 'copper',  name: 'Copper Tools',  short: 'Copper',  sprite: 'tool_copper',  cost: { wood: 10, copper: 50 } },
+  { id: 'copper',  name: 'Copper Tools',  short: 'Copper',  sprite: 'tool_copper',  cost: { wood: 10, copper: 44 } },
   { id: 'iron',    name: 'Iron Tools',    short: 'Iron',    sprite: 'tool_iron',    cost: { wood: 10, iron: 40 } },
   { id: 'steel',   name: 'Steel Tools',   short: 'Steel',   sprite: 'tool_steel',   cost: { wood: 10, coal: 90, iron: 45 } },
-  { id: 'diamond', name: 'Diamond Tools', short: 'Diamond', sprite: 'tool_diamond', cost: { wood: 10, iron: 35, meteorite: 14, diamond: 6 } },
+  { id: 'diamond', name: 'Diamond Tools', short: 'Diamond', sprite: 'tool_diamond', cost: { wood: 10, iron: 35, meteorite: 17, diamond: 11 } },
 ];
 
 export const PRISM_KEY = {
@@ -269,18 +269,18 @@ export const RECIPES = [
   },
   {
     m: 'sledgehammer', kind: 'equip',
-    cost: { wood: 6, coal: 16, copper: 10, iron: 4, gold: 1, ruby: 3 },
+    cost: { wood: 6, coal: 14, copper: 10, iron: 4, ruby: 3 },
     desc: 'Drops 3 columns to the bottom, then clears any full rows.',
   },
   {
     m: 'extractor', kind: 'equip',
-    cost: { coal: 20, iron: 4, gold: 3, meteorite: 2, prismore: 2, emerald: 1 },
+    cost: { coal: 18, copper: 8, iron: 4, ruby: 4, emerald: 1 },
     desc: 'Pulls a connected cluster of ore, gems, and finds into your haul.',
   },
   {
     m: 'rescue', kind: 'potion',
     cost: { bone: 6, ruby: 8, emerald: 1 },
-    desc: `Guards against 1 cave-in within ${POTION_MOVES} placements, undoing your last move with fresh pieces.`,
+    desc: 'Guards against 1 cave-in for the entire board, undoing your last move, shattering the fullest line, and dealing fresh pieces.',
   },
   {
     m: 'luck', kind: 'potion',
@@ -289,12 +289,12 @@ export const RECIPES = [
   },
   {
     m: 'sight', kind: 'potion',
-    cost: { bone: 6, copper: 6, iron: 4, gold: 3, ruby: 4, emerald: 1 },
+    cost: { bone: 5, coal: 8, copper: 6, ruby: 3 },
     desc: `Shows the next 2 pieces in the NEXT bay for ${POTION_MOVES} placements.`,
   },
   {
     m: 'gravity', kind: 'potion',
-    cost: { bone: 6, gold: 3, meteorite: 3, prismore: 3, emerald: 2, diamond: 1 },
+    cost: { bone: 6, coal: 16, gold: 2, ruby: 5, emerald: 2 },
     desc: `Each placement has a 25% chance to mine itself and touching blocks for ${POTION_MOVES} placements.`,
   },
 ];
@@ -442,18 +442,18 @@ export const DIFFS = {
 
 export const diffOf = (id) => DIFFS[id] || DIFFS.casual;
 
-// Unified star lines tuned for ~1.5x 3-star haul gap
+// Unified star lines tuned for ~52% / 76% / 100% push-your-luck tension (~1.5x 3-star haul gap)
 export const STAR_LINES = [
-  [2450, 3100, 3700],
-  [2700, 3400, 4100],
-  [3200, 4050, 4850],
-  [3400, 4300, 5150],
-  [3450, 4350, 5200],
-  [3500, 4400, 5250],
-  [3550, 4450, 5350],
+  [1950, 2800, 3700],
+  [2150, 3100, 4100],
+  [2550, 3700, 4850],
+  [2700, 3900, 5150],
+  [2750, 3950, 5200],
+  [2750, 4000, 5250],
+  [2800, 4050, 5350],
   [],
 ];
-export const FIRST_BOARD_STARS = [1350, 3100, 3700];
+export const FIRST_BOARD_STARS = [1350, 2450, 3550];
 
 export const AC_PLAN = [
   [2, 2, 2],

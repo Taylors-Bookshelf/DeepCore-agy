@@ -18,16 +18,29 @@ export const metrics = {
 };
 
 export function sizeBoardCanvas(canvas) {
+  const col = canvas.closest('.board-col-main');
   const stage = canvas.closest('.board-stage');
   const isWide = window.matchMedia('(orientation: landscape) and (min-width: 820px) and (min-height: 560px)').matches;
-  const maxW = isWide ? Math.min(stage ? stage.clientWidth - 20 : 560, 580) : Math.min(window.innerWidth - 24, 420);
-  // Reserve exact vertical budget for safe areas + top bar + resource strip + Next/Pack + Cart Scene + Tray + bottom grounding
+  const isPortTablet = !isWide && window.innerWidth >= 640;
   const vh = window.innerHeight || 852;
-  const chromeBudget = vh >= 780 ? 454 : (vh >= 700 ? 414 : 362);
-  let availH = isWide ? Math.min(vh - 64, 580) : Math.min(maxW, Math.max(232, vh - chromeBudget));
-  if (stage && stage.clientHeight > 220 && isWide) availH = Math.min(availH, stage.clientHeight - 12);
+  const chromeBudget = isPortTablet ? 448 : (vh >= 780 ? 454 : (vh >= 700 ? 414 : 338));
+  let maxW;
+  let availH;
+  if (isWide) {
+    const colW = (col && col.clientWidth > 200) ? col.clientWidth : (stage ? stage.clientWidth : window.innerWidth * 0.56);
+    const colH = (col && col.clientHeight > 200) ? col.clientHeight : (vh - 80);
+    maxW = Math.min(colW - 24, 580);
+    availH = Math.min(colH - 20, vh - 64, 580);
+  } else {
+    maxW = isPortTablet ? Math.min(window.innerWidth - 48, 560) : Math.min(window.innerWidth - 24, 420);
+    availH = Math.min(maxW, Math.max(232, vh - chromeBudget));
+  }
   const size = Math.max(224, Math.min(maxW, availH));
-  metrics.cell = Math.max(28, Math.min(68, Math.floor((size + SEAM) / N)));
+  let cell = Math.max(28, Math.min(72, Math.floor((size + SEAM) / N)));
+  // Snap wide tablet cells to exact 2x integer pixel scale (64px sprite tile -> 66px pitch -> 526px board)
+  if ((isWide || isPortTablet) && cell >= 66 && cell <= 71) cell = 66;
+  else cell = Math.min(cell, 66);
+  metrics.cell = cell;
   metrics.bs = metrics.cell - SEAM;
   const px = metrics.cell * N - SEAM;
   metrics.dpr = Math.max(1, Math.min(3, window.devicePixelRatio || 1));
@@ -197,7 +210,7 @@ export function renderBoardFrame(canvas, now, dt, overlayState) {
   if (pv) {
     const pu = reduce ? 0.9 : 0.72 + 0.25 * Math.sin(now / 130);
     if (hl.size) {
-      ctx.fillStyle = 'rgba(254, 240, 138, 0.32)';
+      ctx.fillStyle = 'rgba(255, 238, 170, 0.34)';
       ctx.strokeStyle = `rgba(255, 250, 210, ${pu.toFixed(2)})`;
       ctx.lineWidth = 2.5;
       hl.forEach((k) => {
@@ -206,9 +219,13 @@ export function renderBoardFrame(canvas, now, dt, overlayState) {
         ctx.strokeRect(cc * cell + 1.5, rr * cell + 1.5, bs - 3, bs - 3);
       });
     }
-    drawPieceOnCtx(ctx, pv.p, cell, pv.c0 * cell, pv.r0 * cell, 0.58, bs, rock, reduce);
-    outlinePiece(ctx, pv.p, pv.c0 * cell, pv.r0 * cell, cell, bs, '#0E0B0D', 4);
-    outlinePiece(ctx, pv.p, pv.c0 * cell, pv.r0 * cell, cell, bs, pal.badgeBg, 2);
+    ctx.fillStyle = 'rgba(255, 238, 170, 0.34)';
+    pv.p.cells.forEach(([dr, dc]) => {
+      ctx.fillRect((pv.c0 + dc) * cell, (pv.r0 + dr) * cell, bs, bs);
+    });
+    drawPieceOnCtx(ctx, pv.p, cell, pv.c0 * cell, pv.r0 * cell, 0.92, bs, rock, reduce);
+    outlinePiece(ctx, pv.p, pv.c0 * cell, pv.r0 * cell, cell, bs, '#0E0B0D', 5);
+    outlinePiece(ctx, pv.p, pv.c0 * cell, pv.r0 * cell, cell, bs, `rgba(255, 248, 220, ${pu.toFixed(2)})`, 2.5);
   }
 
   // Equipment aim overlay
@@ -336,7 +353,16 @@ export function renderTray(hiddenSlot = -1, hintSlot = -1) {
   if (!slots.length) return;
   const sw = slots[0].clientWidth || 110;
   const sh = slots[0].clientHeight || 96;
-  metrics.trayCell = Math.max(13, Math.min(24, Math.floor((sw - 14) / 5), Math.floor((sh - 10) / 5)));
+  // Uniform scale across all 3 pieces based on the largest piece in the tray (boldly fills slots without touching top-right Re-Roll icon!)
+  const maxDim = Math.max(2, ...b.pieces.filter(Boolean).map((p) => Math.max(p.w, p.h)));
+  const maxCap = window.innerWidth >= 640 ? 32 : 26;
+  const isCompact = sh <= 86;
+  const padW = isCompact ? 38 : 30;
+  const padH = isCompact ? 22 : 18;
+  metrics.trayCell = Math.max(
+    11,
+    Math.min(maxCap, Math.floor((sw - padW) / maxDim) - 2, Math.floor((sh - padH) / maxDim) - 2)
+  );
   const pitch = metrics.trayCell + 2;
   const dpr = metrics.dpr;
   const rock = b.def.rock;

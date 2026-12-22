@@ -4,15 +4,89 @@ import { N } from '../core.js';
 import { spriteImg } from '../assets.js';
 import { G, fitsAt } from '../state.js';
 import { SEAM, drawPieceOnCtx, metrics } from './render.js';
-import { unlockAudio } from '../audio.js';
+import { blip, buzz, unlockAudio } from '../audio.js';
 
-export function createDragManager({ boardCanvas, ghostCanvas, isBlocked, onStateChange, onPieceDrop, onEquipDrop }) {
+export function createDragManager({ boardCanvas, ghostCanvas, isBlocked, onStateChange, onPieceDrop, onEquipDrop, onEquipTap }) {
   let active = null; // { kind: 'piece'|'equip', pointerId, slotIdx, ... }
+  let returnTimer = 0;
 
   function clearGhost() {
+    clearTimeout(returnTimer);
+    returnTimer = 0;
     ghostCanvas.hidden = true;
+    ghostCanvas.style.transition = '';
     ghostCanvas.style.transform = '';
     ghostCanvas.style.opacity = '1';
+  }
+
+  function restoreTrayOpacities() {
+    document.querySelectorAll('.tray-slot canvas').forEach((cv) => { cv.style.opacity = ''; });
+  }
+
+  function placeGhost(now) {
+    if (!active || active.kind !== 'piece' || active.tx === undefined) return;
+    const dur = G.settings.reduce ? 1 : 140;
+    const t = Math.min(1, Math.max(0, (now - active.t0) / dur));
+    const k = 1 - Math.pow(1 - t, 3);
+    const sx = active.cx - active.gw / 2;
+    const sy = active.cy - active.gh / 2;
+    const sc = active.k0 + (1 - active.k0) * k;
+    ghostCanvas.style.transform = `translate3d(${sx + (active.tx - sx) * k}px, ${sy + (active.ty - sy) * k}px, 0) scale(${sc})`;
+  }
+
+  function flyBack(cur) {
+    if (cur.kind !== 'piece') {
+      clearGhost();
+      return;
+    }
+    const ms = G.settings.reduce ? 1 : 190;
+    const sx = cur.cx - cur.gw / 2;
+    const sy = cur.cy - cur.gh / 2;
+    ghostCanvas.style.opacity = '1';
+    ghostCanvas.style.transition = `transform ${ms}ms cubic-bezier(0.3, 0.7, 0.3, 1)`;
+    ghostCanvas.style.transform = `translate3d(${sx}px, ${sy}px, 0) scale(${cur.k0})`;
+    clearTimeout(returnTimer);
+    returnTimer = setTimeout(() => {
+      returnTimer = 0;
+      ghostCanvas.hidden = true;
+      ghostCanvas.style.transition = '';
+      ghostCanvas.style.opacity = '1';
+      restoreTrayOpacities();
+    }, ms + 20);
+  }
+
+  function wouldClearLine(grid, p, r0, c0) {
+    const occ = grid.map((row) => row.map(Boolean));
+    for (const [dr, dc] of p.cells) occ[r0 + dr][c0 + dc] = true;
+    for (let i = 0; i < N; i++) {
+      if (occ[i].every(Boolean) || occ.every((row) => row[i])) return true;
+    }
+    return false;
+  }
+
+  function snapTarget(grid, p, rawR, rawC) {
+    // Check 4 nearest integer cells around (rawR, rawC) within magnetic radius 0.68 (±0.45 per axis)
+    const rFl = Math.floor(rawR);
+    const cFl = Math.floor(rawC);
+    const cands = [
+      [rFl, cFl],
+      [rFl, cFl + 1],
+      [rFl + 1, cFl],
+      [rFl + 1, cFl + 1],
+    ];
+    let best = null;
+    for (const [r0, c0] of cands) {
+      const dr = r0 - rawR;
+      const dc = c0 - rawC;
+      const dist = Math.hypot(dr, dc);
+      if (dist > 0.68) continue;
+      if (!fitsAt(grid, p, r0, c0)) continue;
+      const clears = wouldClearLine(grid, p, r0, c0);
+      if (!best || (clears && !best.clears && dist - best.dist <= 0.12) || (clears === best.clears && dist < best.dist)) {
+        best = { r0, c0, dist, clears };
+      }
+    }
+    return best ? { r0: best.r0, c0: best.c0 } : null;
   }
 
   function boardCellAt(x, y) {
@@ -25,7 +99,6 @@ export function createDragManager({ boardCanvas, ghostCanvas, isBlocked, onState
   function drillLineAt(x, y) {
     const rect = boardCanvas.getBoundingClientRect();
     const margin = metrics.cell * 1.6;
-    const band = metrics.cell * 2.1;
     if (x < rect.left - margin || x > rect.right + margin || y < rect.top - margin || y > rect.bottom + margin) {
       return null;
     }
@@ -36,7 +109,6 @@ export function createDragManager({ boardCanvas, ghostCanvas, isBlocked, onState
       right: Math.abs(rect.right - x),
     };
     const side = Object.keys(d).reduce((a, b) => (d[a] <= d[b] ? a : b));
-    if (d[side] > band) return null;
     const col = Math.max(0, Math.min(N - 1, Math.floor((x - rect.left) / metrics.cell)));
     const row = Math.max(0, Math.min(N - 1, Math.floor((y - rect.top) / metrics.cell)));
     return (side === 'top' || side === 'bottom') ? { line: 'col', k: col, side } : { line: 'row', k: row, side };
@@ -50,6 +122,10 @@ export function createDragManager({ boardCanvas, ghostCanvas, isBlocked, onState
     if (!b || b.over || b.reached || !b.pieces[slotIdx]) return;
     e.preventDefault();
     unlockAudio();
+    clearTimeout(returnTimer);
+    returnTimer = 0;
+    ghostCanvas.style.transition = '';
+    restoreTrayOpacities();
 
     const p = b.pieces[slotIdx];
     const gw = p.w * metrics.cell - SEAM;
@@ -65,6 +141,10 @@ export function createDragManager({ boardCanvas, ghostCanvas, isBlocked, onState
     drawPieceOnCtx(gx, p, metrics.cell, 0, 0, 1, metrics.bs, b.def.rock, !!G.settings.reduce);
     ghostCanvas.hidden = false;
 
+    const srcCanvas = e.currentTarget.querySelector('canvas');
+    const cr = srcCanvas ? srcCanvas.getBoundingClientRect() : e.currentTarget.getBoundingClientRect();
+    const isTouch = e.pointerType === 'touch';
+
     active = {
       kind: 'piece',
       pointerId: e.pointerId,
@@ -72,9 +152,17 @@ export function createDragManager({ boardCanvas, ghostCanvas, isBlocked, onState
       p,
       gw,
       gh,
-      touch: e.pointerType !== 'mouse',
+      cx: cr.left + cr.width / 2,
+      cy: cr.top + cr.height / 2,
+      k0: Math.max(0.25, ((metrics.trayCell || metrics.cell * 0.5) + 2) / Math.max(1, metrics.cell)),
+      t0: performance.now(),
+      tx: undefined,
+      ty: undefined,
+      touch: isTouch,
       target: null,
+      lastTargetKey: '',
     };
+    if (isTouch) buzz(8);
     try { e.currentTarget.setPointerCapture(e.pointerId); } catch {}
     movePointer(e);
   }
@@ -86,6 +174,9 @@ export function createDragManager({ boardCanvas, ghostCanvas, isBlocked, onState
     if (!b || b.over || b.reached || G.belt[slotIdx] !== m) return;
     e.preventDefault();
     unlockAudio();
+    clearTimeout(returnTimer);
+    returnTimer = 0;
+    ghostCanvas.style.transition = '';
 
     const sz = Math.round(metrics.cell * 0.95);
     const dpr = metrics.dpr;
@@ -101,15 +192,19 @@ export function createDragManager({ boardCanvas, ghostCanvas, isBlocked, onState
     if (img) gx.drawImage(img, 0, 0, sz, sz);
     ghostCanvas.hidden = false;
 
+    const isTouch = e.pointerType === 'touch';
     active = {
       kind: 'equip',
       pointerId: e.pointerId,
       slotIdx,
       m,
       sz,
-      touch: e.pointerType !== 'mouse',
+      touch: isTouch,
+      startX: e.clientX,
+      startY: e.clientY,
       target: null,
     };
+    if (isTouch) buzz(8);
     try { e.currentTarget.setPointerCapture(e.pointerId); } catch {}
     movePointer(e);
   }
@@ -122,20 +217,33 @@ export function createDragManager({ boardCanvas, ghostCanvas, isBlocked, onState
     if (active.kind === 'piece') {
       const { p, gw, gh, touch } = active;
       const gxp = e.clientX - gw / 2;
-      const gyp = touch ? e.clientY - metrics.cell * 1.15 - gh : e.clientY - gh / 2;
-      ghostCanvas.style.transform = `translate3d(${gxp}px, ${gyp}px, 0)`;
+      const isLand = window.innerWidth >= 820 && window.innerWidth > window.innerHeight;
+      const gyp = touch
+        ? (isLand
+          ? e.clientY - gh / 2 - Math.min(52, metrics.cell * 0.65)
+          : e.clientY - Math.min(metrics.cell * 1.15, 56) - Math.min(gh, metrics.cell * 3.2))
+        : e.clientY - gh / 2;
+      active.tx = gxp;
+      active.ty = gyp;
+      placeGhost(performance.now());
       const rect = boardCanvas.getBoundingClientRect();
-      const c0 = Math.round((gxp - rect.left) / metrics.cell);
-      const r0 = Math.round((gyp - rect.top) / metrics.cell);
-      active.target = fitsAt(b.grid, p, r0, c0) ? { r0, c0 } : null;
-      ghostCanvas.style.opacity = active.target ? '0.32' : '1';
+      const rawC = (gxp - rect.left) / metrics.cell;
+      const rawR = (gyp - rect.top) / metrics.cell;
+      const nextTarget = snapTarget(b.grid, p, rawR, rawC);
+      const nextKey = nextTarget ? `${nextTarget.r0},${nextTarget.c0}` : '';
+      if (nextKey && nextKey !== active.lastTargetKey) {
+        blip(2400, 0.015, 'sine', 0.014);
+      }
+      active.lastTargetKey = nextKey;
+      active.target = nextTarget;
+      ghostCanvas.style.opacity = active.target ? '0.3' : '1';
       onStateChange({
         hiddenSlot: active.slotIdx,
         piecePreview: active.target ? { p, r0: active.target.r0, c0: active.target.c0 } : null,
         equipAim: null,
       });
     } else if (active.kind === 'equip') {
-      const lift = active.touch ? metrics.cell * 1.15 : 0;
+      const lift = active.touch ? Math.min(56, metrics.cell * 1.15) : 0;
       const x = e.clientX;
       const y = e.clientY - lift;
       ghostCanvas.style.transform = `translate3d(${x - active.sz / 2}px, ${y - active.sz / 2}px, 0)`;
@@ -153,14 +261,30 @@ export function createDragManager({ boardCanvas, ghostCanvas, isBlocked, onState
     if (!active || e.pointerId !== active.pointerId) return;
     const cur = active;
     active = null;
-    clearGhost();
     onStateChange({ hiddenSlot: -1, piecePreview: null, equipAim: null });
 
-    if (cancelled) return;
-    if (cur.kind === 'piece' && cur.target) {
+    if (!cancelled && cur.kind === 'piece' && cur.target) {
+      clearGhost();
+      restoreTrayOpacities();
       onPieceDrop(cur.slotIdx, cur.target.r0, cur.target.c0);
-    } else if (cur.kind === 'equip') {
+      return;
+    }
+    if (!cancelled && cur.kind === 'equip') {
+      clearGhost();
+      const moved = Math.hypot(e.clientX - (cur.startX ?? e.clientX), e.clientY - (cur.startY ?? e.clientY));
+      if (!cur.target && moved < 10 && typeof onEquipTap === 'function') {
+        onEquipTap(cur.slotIdx, cur.m);
+        return;
+      }
       onEquipDrop(cur.slotIdx, cur.m, cur.target);
+      return;
+    }
+    if (cur.kind === 'piece') {
+      const slotEl = document.querySelector(`.tray-slot[data-slot="${cur.slotIdx}"] canvas`);
+      if (slotEl) slotEl.style.opacity = '0';
+      flyBack(cur);
+    } else {
+      clearGhost();
     }
   }
 
@@ -168,6 +292,7 @@ export function createDragManager({ boardCanvas, ghostCanvas, isBlocked, onState
     if (!active) return;
     active = null;
     clearGhost();
+    restoreTrayOpacities();
     onStateChange({ hiddenSlot: -1, piecePreview: null, equipAim: null });
   }
 
@@ -179,6 +304,9 @@ export function createDragManager({ boardCanvas, ghostCanvas, isBlocked, onState
   return {
     startPieceDrag,
     startEquipDrag,
+    tickGhost: placeGhost,
+    drillLineAt,
+    boardCellAt,
     cancel,
     isDragging: () => !!active,
     activePointerId: () => (active ? active.pointerId : null),

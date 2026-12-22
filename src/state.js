@@ -90,6 +90,7 @@ export function defaultSettings() {
   const mediaReduce = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
   return {
     diff: 'casual',
+    boardSide: 'left',
     reduce: mediaReduce,
     large: false,
     sfxOn: true,
@@ -216,6 +217,7 @@ export function applySettingsToRuntime() {
   if (typeof document !== 'undefined') {
     document.documentElement.dataset.reduceMotion = G.settings.reduce ? 'true' : 'false';
     document.documentElement.dataset.largeText = G.settings.large ? 'true' : 'false';
+    document.documentElement.dataset.boardSide = G.settings.boardSide === 'right' ? 'right' : 'left';
   }
   configureAudio({
     sfxOn: G.settings.sfxOn,
@@ -493,6 +495,8 @@ export function startBoard(idx) {
   const diff = G.settings.diff || 'casual';
   const day = G.run.day || todayKey();
   const def = boardDefFor(idx, diff, day);
+  // Protection is strictly per-board
+  G.potions.rescue = 0;
   const att = G.run.attempts || (G.run.attempts = {});
   att[idx] = (att[idx] || 0) + 1;
   G.life.zones[def.zone] = true;
@@ -717,7 +721,8 @@ function detonateBlastSync(b, r, c, events) {
 }
 
 function tickPotionsSync(b, events) {
-  for (const key of ['luck', 'rescue', 'sight', 'gravity']) {
+  // Protection lasts for the entire board (only luck/sight/gravity tick down per placement)
+  for (const key of ['luck', 'sight', 'gravity']) {
     if (G.potions[key] > 0) {
       G.potions[key]--;
       if (G.potions[key] === 0) {
@@ -756,6 +761,32 @@ function checkCaveInAndProtectionSync(b, events) {
     b.touched = true;
     b.over = false;
     b.caveSettled = true;
+    // Shatter the fullest row or column (0 points added — preserves zero-potion-points invariant!)
+    let best = { isRow: true, idx: 0, count: 0 };
+    for (let r = 0; r < N; r++) {
+      let cnt = 0;
+      for (let c = 0; c < N; c++) if (b.grid[r][c]) cnt++;
+      if (cnt > best.count) best = { isRow: true, idx: r, count: cnt };
+    }
+    for (let c = 0; c < N; c++) {
+      let cnt = 0;
+      for (let r = 0; r < N; r++) if (b.grid[r][c]) cnt++;
+      if (cnt > best.count) best = { isRow: false, idx: c, count: cnt };
+    }
+    if (best.count > 0) {
+      events.protLine = { isRow: best.isRow, idx: best.idx };
+      const blasts = [];
+      for (let j = 0; j < N; j++) {
+        const rr = best.isRow ? best.idx : j;
+        const cc = best.isRow ? j : best.idx;
+        const m = b.grid[rr][cc];
+        if (!m) continue;
+        if (m === 'blast') { blasts.push([rr, cc]); continue; }
+        if (MATS[m]?.kind === 'special') specialHitSync(b, m, rr, cc, events);
+        else mineCellSync(b, rr, cc, events);
+      }
+      for (const [br, bc] of blasts) if (b.grid[br][bc] === 'blast') detonateBlastSync(b, br, bc, events);
+    }
     dealFreshTray(b);
     events.protectionSaved = true;
     analytics.track('protection_saved', { idx: b.idx, score: b.score, moves: b.moves });
@@ -783,6 +814,46 @@ function countPlacementStat(b) {
   saveRun();
 }
 
+// How special was that placement? Counts the spots that keep the rest of the tray playable (praise only, 0 points).
+function rateMove(b, slotIdx, r0, c0) {
+  const p = b.pieces[slotIdx];
+  if (!p) return null;
+  const s = SHAPES[p.sid];
+  if (!s) return null;
+  const [lo, hi] = occBits(b.grid);
+  const base = countHoles(lo, hi);
+  const rest = b.pieces
+    .filter((q, j) => q && j !== slotIdx)
+    .concat(b.nextPiece ? [b.nextPiece] : [])
+    .map((q) => SHAPES[q.sid])
+    .filter(Boolean);
+  const fits = s.pl.filter((q) => !(lo & q.lo) && !(hi & q.hi));
+  if (fits.length < 4) return null;
+  let good = [];
+  if (rest.length) {
+    for (const q of fits) {
+      const nb = applyMove(lo, hi, q.lo, q.hi);
+      if (countHoles(nb[0], nb[1]) > base) continue;
+      if (solveCount(nb[0], nb[1], rest, 1, 3000, true, false).count) good.push(q);
+    }
+  } else {
+    let maxL = 0;
+    const ls = fits.map((q) => {
+      const nb = applyMove(lo, hi, q.lo, q.hi);
+      const l = countHoles(nb[0], nb[1]) > base ? -1 : nb[2];
+      if (l > maxL) maxL = l;
+      return l;
+    });
+    if (maxL < 1) return null;
+    good = fits.filter((_, k) => ls[k] === maxL);
+  }
+  const chosen = fits.find((q) => q.r0 === r0 && q.c0 === c0);
+  if (!chosen || !good.includes(chosen) || good.length > 3) return null;
+  return good.length === 1
+    ? { word: 'Perfect!', col: '#FFD257' }
+    : { word: 'Great fit!', col: '#5EEAD4' };
+}
+
 // Synchronous, atomic piece placement! Commits full post-move state & saves BEFORE returning animation events.
 export function placePiece(slotIdx, r0, c0) {
   const b = G.board;
@@ -792,6 +863,7 @@ export function placePiece(slotIdx, r0, c0) {
 
   const events = {
     placed: { slotIdx, r0, c0, p },
+    rating: b.warmup?.active ? null : rateMove(b, slotIdx, r0, c0),
     lines: 0,
     rows: [],
     cols: [],
@@ -811,6 +883,7 @@ export function placePiece(slotIdx, r0, c0) {
     potionsExpired: [],
     reachedThreeStars: false,
     protectionSaved: false,
+    protLine: null,
     caveIn: false,
     warmupCleared: false,
   };
@@ -842,9 +915,10 @@ export function placePiece(slotIdx, r0, c0) {
     b.sinceClear = 0;
     events.streakGrew = b.combo > prevCombo;
 
-    // Charge Per-Piece Streak Re-Roll cumulatively across 6 streak placements (contiguous OR across shorter streaks!)
+    // Charge Per-Piece Streak Re-Roll cumulatively across clears (contiguous OR across shorter streaks!)
     if (!b.rerollReady) {
-      b.rerollCharge = Math.min(REROLL_STREAK, (b.rerollCharge || 0) + 1);
+      const chargeAdd = (b.combo >= 2 || n >= 2) ? 2 : 1;
+      b.rerollCharge = Math.min(REROLL_STREAK, (b.rerollCharge || 0) + chargeAdd);
       if (b.rerollCharge >= REROLL_STREAK) {
         b.rerollReady = true;
         events.rerollChargedNow = true;
@@ -878,7 +952,6 @@ export function placePiece(slotIdx, r0, c0) {
     ({ st: b.combo, dim: b.streakDim } = stepStreak(b.combo, b.streakDim, 0));
     if (had >= 2 && !b.combo) events.streakLost = true;
     else if (b.streakDim) events.streakDimmed = true;
-    if (!b.rerollReady && !b.rerollUsed && b.combo === 0) b.rerollCharge = 0;
   }
 
   // Potion of Gravity (zero points added; mines piece + orthogonal neighbors)
@@ -965,11 +1038,22 @@ export function useBankedReroll(slotIdx = null) {
   b.undo = null;
   if (Number.isInteger(slotIdx) && slotIdx >= 0 && slotIdx < 3) {
     const oldSid = b.pieces[slotIdx]?.sid;
-    let fresh = dealOne(b);
-    for (let tries = 0; tries < 5 && fresh && fresh.sid === oldSid; tries++) {
-      fresh = dealOne(b);
+    let fresh = null;
+    let fallbackDiff = null;
+    let fallbackAny = null;
+    for (let tries = 0; tries < 12; tries++) {
+      const cand = dealOne(b);
+      if (!cand) continue;
+      if (!fallbackAny) fallbackAny = cand;
+      if (cand.sid !== oldSid) {
+        if (!fallbackDiff) fallbackDiff = cand;
+        if (canPlaceAnywhere(b.grid, cand)) {
+          fresh = cand;
+          break;
+        }
+      }
     }
-    b.pieces[slotIdx] = fresh;
+    b.pieces[slotIdx] = fresh || fallbackDiff || fallbackAny || dealOne(b);
   } else {
     dealFreshTray(b);
   }
@@ -989,7 +1073,7 @@ export function drinkPotion(slotIdx) {
   if (G.potions[m] > 0) return { ok: false, reason: 'already_active', m };
 
   G.belt[slotIdx] = null;
-  G.potions[m] = POTION_MOVES;
+  G.potions[m] = (m === 'rescue') ? 1 : POTION_MOVES;
   G.life.seen[m] = true;
   b.touched = true;
   if (m === 'sight') dealAhead(b);
@@ -1048,6 +1132,7 @@ export function useEquipment(slotIdx, target) {
     allClear: 0,
     reachedThreeStars: false,
     protectionSaved: false,
+    protLine: null,
     caveIn: false,
   };
 
@@ -1248,6 +1333,7 @@ export function bankCurrentBoard() {
   G.life.records.deepest = Math.max(G.life.records.deepest || 0, zoneOfIdx(idx));
   G.life.records.bestBoard = Math.max(G.life.records.bestBoard || 0, totalPts);
 
+  G.potions.rescue = 0;
   saveRun();
   saveProfile();
   clearBoardSave();
@@ -1272,12 +1358,23 @@ export function useLuckyDodge() {
   b.touched = true;
   b.over = false;
   b.caveSettled = true;
-  // Half the board haul (rounded in player's favor)
+  // Half the board haul (rounded in player's favor), minimum 1 item fee
+  let totalGiven = 0;
   Object.keys(before).forEach((k) => {
     const v = b.hand[k] || 0;
     const give = Math.floor(v / 2);
-    if (give) b.hand[k] = v - give;
+    if (give) {
+      b.hand[k] = v - give;
+      totalGiven += give;
+    }
   });
+  if (totalGiven === 0) {
+    const firstKey = Object.keys(before).find((k) => (b.hand[k] || 0) > 0);
+    if (firstKey) {
+      b.hand[firstKey] = Math.max(0, (b.hand[firstKey] || 0) - 1);
+      if (b.hand[firstKey] === 0) delete b.hand[firstKey];
+    }
+  }
   dealFreshTray(b);
   G.life.seen.dodge = true;
   saveBoard();
@@ -1287,8 +1384,10 @@ export function useLuckyDodge() {
 }
 
 export function abandonBoard() {
+  G.potions.rescue = 0;
   clearBoardSave();
   G.board = null;
+  saveProfile();
   emit('board_abandoned');
 }
 

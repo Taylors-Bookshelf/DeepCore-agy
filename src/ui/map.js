@@ -7,19 +7,20 @@
 // - Non-Modal Anchored Board Popover Card (Card B) with Ores & Gems only, 3-segment "- - -" prevalence pips, and "Enter Mine" CTA
 
 import {
-  BOARD_COUNT, CORE_IDX, DROPS, GEM_KEYS, ORES, PRISM_KEY, TOOLS, ZONES, Z_START,
-  boardTag, ironRichBoards, modifierFor, toolCost, toolNeeded, zoneOfIdx,
+  BOARD_COUNT, CORE_IDX, DROPS, FRAG_BONUS, GEM_KEYS, ORES, PRISM_KEY, TOOLS,
+  WORKSHOP, ZONES, Z_START, boardTag, ironRichBoards, modifierFor, toolCost,
+  toolNeeded, zoneOfIdx,
 } from '../data.js';
 import {
   COLS, ROCK_SPRITE, drawCollapsedStrata, drawExpandedLayer, drawSurfaceCanvas, genMap,
 } from '../maps.js';
 import { spriteUrl } from '../assets.js';
 import {
-  G, boardDefFor, canAfford, currentZone, frontier, getSavedBoard,
+  G, beltCap, boardDefFor, canAfford, currentZone, frontier, getSavedBoard,
   isDone, isGateWaiting, isUnlocked, restoreSavedBoard, runStarsEarned,
   runStarsMax, zoneStars,
 } from '../state.js';
-import { tipOnce } from './onboarding.js';
+import { tipOnce, clearToast } from './onboarding.js';
 
 function resourceRarity(key, def) {
   if (key === 'wood') {
@@ -45,6 +46,174 @@ export function createMapController(nav) {
   let expandedZone = 0;
   let lastFrontierZone = -1;
   let openPopIdx = -1;
+  let selectedDeskIdx = -1;
+  let resizeTimer = 0;
+
+  const isLandscapeTabletMap = () => window.innerWidth >= 820 && window.innerWidth > window.innerHeight;
+
+  function campActionFlags() {
+    const nextTier = (G.run.tool || 0) + 1;
+    const toolReady = (nextTier < TOOLS.length && isDone(Z_START[nextTier] - 1) && canAfford(toolCost(nextTier)))
+      || (!G.run.prismKey && isDone(CORE_IDX - 1) && canAfford(PRISM_KEY.cost));
+    const wk = G.run.wk || {};
+    const stars = runStarsEarned();
+    const readyUnlockNames = [];
+    if (!wk.bench && canAfford(WORKSHOP.bench.cost)) readyUnlockNames.push('Workbench');
+    if (!wk.table && canAfford(WORKSHOP.table.cost)) readyUnlockNames.push('Brewing Table');
+    if (!wk.belt2 && stars >= WORKSHOP.belt2.stars) readyUnlockNames.push('Belt Slot 2');
+    if (wk.belt2 && !wk.belt3 && stars >= WORKSHOP.belt3.stars) readyUnlockNames.push('Belt Slot 3');
+    const otherReady = readyUnlockNames.length > 0;
+    return { toolReady, otherReady, readyUnlockNames, anyReady: toolReady || otherReady };
+  }
+
+  function buildBoardDetailMarkup(idx) {
+    const def = boardDefFor(idx);
+    const gate = isGateWaiting(idx);
+    const sb = getSavedBoard();
+    let starsHtml = '';
+    let rowsHtml = '';
+    let ctaLabel = '';
+    if (gate) {
+      const isCore = idx === CORE_IDX;
+      const reqName = isCore ? PRISM_KEY.name : TOOLS[toolNeeded(def.zone)].name;
+      const reqCost = isCore ? PRISM_KEY.cost : toolCost(toolNeeded(def.zone));
+      starsHtml = `<span>Requires ${reqName}</span>`;
+      rowsHtml = Object.entries(reqCost).map(([k, v]) => {
+        const have = G.bank[k] || 0;
+        const ok = have >= v;
+        return `<div class="mp-row">`
+          + `<span class="mp-row-l"><img src="${spriteUrl(k)}" alt="" class="pix">${DROPS[k]?.[0] || k}</span>`
+          + `<span class="mp-row-r"><span class="mp-rar ${ok ? 'common' : 'rare'}">${have}/${v}</span></span>`
+          + `</div>`;
+      }).join('');
+      ctaLabel = 'Visit Camp Forge';
+    } else {
+      starsHtml = `<span>★ ${def.starAt[0]?.toLocaleString()}</span><span>★★ ${def.starAt[1]?.toLocaleString()}</span><span>★★★ ${def.starAt[2]?.toLocaleString()}</span>`
+        + (def.ironRich ? `<span class="mp-rich-pill">2× Iron</span>` : '');
+      const resKeys = [
+        ...(def.base?.log ? ['wood'] : []),
+        ...(def.ores || []),
+        ...Object.keys(def.gems || {}),
+      ];
+      rowsHtml = resKeys.map((k) => {
+        const [rarity, pips] = resourceRarity(k, def);
+        const cls = rarity === 'Common' ? 'common' : rarity === 'Ordinary' ? 'ordinary' : 'rare';
+        const label = DROPS[k]?.[0] || k;
+        const pipHtml = [1, 2, 3].map((p) => `<i class="mp-pip${p <= pips ? ` on ${cls}` : ''}"></i>`).join('');
+        return `<div class="mp-row">`
+          + `<span class="mp-row-l"><img src="${spriteUrl(k)}" alt="" class="pix">${label}</span>`
+          + `<span class="mp-row-r"><span class="mp-pips" aria-hidden="true">${pipHtml}</span><span class="mp-rar ${cls}">${rarity}</span></span>`
+          + `</div>`;
+      }).join('');
+      ctaLabel = (sb && sb.idx === idx) ? 'Continue Mine' : 'Enter Mine';
+    }
+    return { def, gate, sb, starsHtml, rowsHtml, ctaLabel };
+  }
+
+  async function launchBoardFromMap(idx, def, gate, sb) {
+    closeBoardPop();
+    if (gate) {
+      nav.openCraft(Math.max(0, def.zone - 1));
+      return;
+    }
+    if (idx === CORE_IDX && isUnlocked(idx)) {
+      nav.openCore();
+      return;
+    }
+    if (sb && sb.idx === idx) {
+      restoreSavedBoard(sb);
+      nav.resumeBoard();
+      return;
+    }
+    if (sb && sb.idx !== idx) {
+      const ok = await nav.ask(
+        `Leave ${boardTag(sb.idx)}?`,
+        `Starting ${def.tag} ends your in-progress attempt on ${boardTag(sb.idx)}.`,
+        'Enter Mine',
+        'Cancel'
+      );
+      if (!ok) return;
+    }
+    nav.playBoard(idx, true);
+  }
+
+  function renderScoutDesk(idx) {
+    const desk = document.getElementById('mapScoutDesk');
+    if (!desk) return;
+    if (!isLandscapeTabletMap()) {
+      desk.innerHTML = '';
+      return;
+    }
+    const sb = getSavedBoard();
+    const safeIdx = (idx >= 0 && idx < BOARD_COUNT && (isUnlocked(idx) || isGateWaiting(idx)))
+      ? idx
+      : (sb ? sb.idx : Math.min(frontier(), BOARD_COUNT - 1));
+    selectedDeskIdx = safeIdx;
+
+    const { def, gate, starsHtml, rowsHtml, ctaLabel } = buildBoardDetailMarkup(safeIdx);
+    const curTier = G.run.tool || 0;
+    const nextTier = curTier + 1 < TOOLS.length ? curTier + 1 : -1;
+    const nextTool = nextTier >= 0 ? TOOLS[nextTier] : null;
+    const nextCost = nextTier >= 0 ? toolCost(nextTier) : (!G.run.prismKey ? PRISM_KEY.cost : null);
+    const { toolReady, otherReady, readyUnlockNames } = campActionFlags();
+    const campKicker = toolReady ? 'Camp Forge · Upgrade Ready!'
+      : otherReady ? 'Camp Forge · Unlock Ready!'
+      : 'Camp Forge · Workshop';
+    const extraReadyNote = (!toolReady && otherReady)
+      ? `<div class="scout-belt-line scout-ready-note">Ready now: ${readyUnlockNames.join(', ')}</div>`
+      : '';
+    const zs = zoneStars(expandedZone);
+    const cap = beltCap();
+    const usedBelt = (G.belt || []).slice(0, cap).filter(Boolean).length;
+    const fragLine = G.fragments > 0
+      ? `<div class="scout-meta-pill">✦ ${G.fragments} Core Fragment${G.fragments === 1 ? '' : 's'} (+${G.fragments * Math.round(FRAG_BONUS * 100)}% ore)</div>`
+      : '';
+
+    const gateChipsHtml = nextCost
+      ? `<div class="scout-cost-row">${Object.entries(nextCost).map(([k, v]) => {
+        const have = G.bank[k] || 0;
+        const ok = have >= v;
+        return `<span class="scout-cost-chip${ok ? ' ok' : ' short'}"><img src="${spriteUrl(k)}" alt="" class="pix">${have}/${v}</span>`;
+      }).join('')}</div>`
+      : '';
+
+    desk.innerHTML = `
+      <div class="scout-card">
+        <div class="scout-card-kicker">Selected Board</div>
+        <div class="mp-head">
+          <div class="mp-title-wrap">
+            <span class="mp-code">${def.tag}</span>
+            <span class="mp-title">${def.core ? 'The Ancient Core' : ZONES[def.zone].name}</span>
+          </div>
+        </div>
+        <div class="mp-stars">${starsHtml}</div>
+        <div class="mp-rows">${rowsHtml}</div>
+        <button id="scoutEnterBtn" type="button" class="mp-enter">${ctaLabel}</button>
+      </div>
+
+      <div class="scout-card${toolReady ? ' scout-ready' : ''}">
+        <div class="scout-card-kicker">${campKicker}</div>
+        <div class="scout-tool-row">
+          <img src="${spriteUrl(TOOLS[curTier].sprite)}" alt="" class="pix">
+          <div>
+            <strong>${TOOLS[curTier].name}</strong>
+            <span>${nextTool ? `Next: ${nextTool.name}` : (!G.run.prismKey ? 'Next: Prism Key' : 'All tools forged')}</span>
+          </div>
+        </div>
+        ${gateChipsHtml}
+        <div class="scout-belt-line">Belt: ${usedBelt}/${cap} carried · ${ZONES[expandedZone].name}: ${zs.got}/${zs.max} ★</div>
+        ${extraReadyNote}
+        ${fragLine}
+        <button id="scoutForgeBtn" type="button" class="px-btn btn-md scout-forge-btn">Open Camp Forge</button>
+      </div>
+    `;
+
+    document.getElementById('scoutEnterBtn')?.addEventListener('click', () => launchBoardFromMap(safeIdx, def, gate, sb));
+    document.getElementById('scoutForgeBtn')?.addEventListener('click', () => {
+      closeBoardPop();
+      nav.openCraft(Math.min(highestReachedZone(), currentZone()));
+    });
+  }
 
   function highestReachedZone() {
     let maxZ = 0;
@@ -77,10 +246,18 @@ export function createMapController(nav) {
     }
 
     const inner = document.getElementById('mapInner');
-    const W = Math.min(window.innerWidth, 460);
+    const W = isLandscapeTabletMap()
+      ? 520
+      : (window.innerWidth >= 640
+        ? Math.min(window.innerWidth - 32, 600)
+        : Math.min(window.innerWidth, 460));
     const ts = Math.max(30, Math.floor(W / COLS));
     const widthCss = ts * COLS;
-    inner.style.width = `${widthCss}px`;
+    inner.style.width = `${W}px`;
+
+    const { anyReady: campReady } = campActionFlags();
+    document.getElementById('mapCampBtn')?.classList.toggle('has-ready', campReady);
+    document.getElementById('mapForgeBtn')?.classList.toggle('has-ready', campReady);
 
     const dpr = Math.max(1, Math.min(3, window.devicePixelRatio || 1));
 
@@ -141,9 +318,10 @@ export function createMapController(nav) {
           hdr.style.left = 'auto';
           hdr.style.right = '10px';
         }
-        hdr.style.maxWidth = `${Math.max(150, (cols[0] <= 4 ? (9 - cols[0]) : cols[0]) * ts - 22)}px`;
+        const avail = (cols[0] <= 4 ? (9 - cols[0]) : cols[0]) * ts - 16;
+        hdr.style.maxWidth = `${Math.max(96, avail)}px`;
         const thumbKey = zi === 0 ? 'block_topsoil' : (ROCK_SPRITE[z.rock] || 'block_dirt');
-        hdr.innerHTML = `<img src="${spriteUrl(thumbKey)}" alt="" class="pix"><strong>${z.name}</strong><span>★ ${zs.got}/${zs.max}</span>`;
+        hdr.innerHTML = `<img src="${spriteUrl(thumbKey)}" alt="" class="pix"><strong>${z.name}</strong><span>${zs.got}/${zs.max} ★</span>`;
         wrap.append(hdr);
 
         const nodesWrap = document.createElement('div');
@@ -159,8 +337,8 @@ export function createMapController(nav) {
           btn.type = 'button';
           btn.className = 'map-node';
           btn.dataset.idx = String(idx);
-          btn.style.left = `${((cols[j] + 0.5) * ts).toFixed(1)}px`;
-          btn.style.top = `${((j + 0.5) * ts).toFixed(1)}px`;
+          btn.style.left = `${((cols[j] + 0.5) * 10).toFixed(2)}%`;
+          btn.style.top = `${((j + 0.5) * ts + (j === 0 ? 7 : 0)).toFixed(1)}px`;
 
           if (isGateWaiting(idx)) {
             btn.classList.add('gate');
@@ -180,6 +358,7 @@ export function createMapController(nav) {
           }
 
           if (sb && sb.idx === idx) btn.classList.add('progress');
+          if (isLandscapeTabletMap() && selectedDeskIdx === idx) btn.classList.add('selected-desk');
           btn.onclick = (e) => {
             e.stopPropagation();
             onNodeTap(idx, btn);
@@ -210,17 +389,15 @@ export function createMapController(nav) {
         };
         strataEl.append(bar);
       } else {
-        // ---- Unexplored Layer: Dark/Unlit True Base Rock + Larger Centered "UNEXPLORED" (NO black bars, NO Layer x, NO ???) ----
+        // ---- Unexplored Layer: Calm Dark/Unlit True Base Rock (zero spoilers, zero noisy text labels) ----
         const bar = document.createElement('div');
         bar.className = 'strata-unlit';
         bar.dataset.zone = String(zi);
+        bar.setAttribute('aria-label', 'Unexplored deeper layer');
         bar.style.height = `${ts}px`;
         const cv = document.createElement('canvas');
         drawCollapsedStrata(cv, widthCss, ts, zi, true, dpr, false, ts);
-        const lbl = document.createElement('span');
-        lbl.className = 'strata-unlit-lbl';
-        lbl.textContent = 'Unexplored';
-        bar.append(cv, lbl);
+        bar.append(cv);
         strataEl.append(bar);
       }
     }
@@ -246,18 +423,27 @@ export function createMapController(nav) {
       coreWrap.append(cbtn, lbl);
       strataEl.append(coreWrap);
     } else {
-      const coreH = ts + 36; // Extra distinct dark Core bedrock below label to clear iOS Home Indicator generously!
+      const coreH = ts + 36; // Extra distinct dark Core bedrock below to clear iOS Home Indicator generously!
       const coreBar = document.createElement('div');
       coreBar.className = 'strata-unlit core-row';
       coreBar.dataset.zone = 'core';
+      coreBar.setAttribute('aria-label', 'Unexplored ancient depth');
       coreBar.style.height = `${coreH}px`;
       const cv = document.createElement('canvas');
       drawCollapsedStrata(cv, widthCss, ts, 6, true, dpr, true, coreH);
-      const lbl = document.createElement('span');
-      lbl.className = 'strata-unlit-lbl';
-      lbl.textContent = 'Unexplored';
-      coreBar.append(cv, lbl);
+      coreBar.append(cv);
       strataEl.append(coreBar);
+    }
+
+    // Refresh Tablet Landscape Expedition Scout Desk
+    if (isLandscapeTabletMap()) {
+      const targetDesk = (opts.justDone !== undefined)
+        ? Math.min(BOARD_COUNT - 1, opts.justDone + 1)
+        : (selectedDeskIdx >= 0 ? selectedDeskIdx : (sb ? sb.idx : Math.min(frontier(), BOARD_COUNT - 1)));
+      renderScoutDesk(targetDesk);
+    } else {
+      const desk = document.getElementById('mapScoutDesk');
+      if (desk) desk.innerHTML = '';
     }
 
     // Contextual one-time tips
@@ -280,6 +466,13 @@ export function createMapController(nav) {
       nav.openCore();
       return;
     }
+    if (isLandscapeTabletMap()) {
+      closeBoardPop();
+      document.querySelectorAll('#mapStrata .map-node.selected-desk').forEach((el) => el.classList.remove('selected-desk'));
+      anchorEl?.classList.add('selected-desk');
+      renderScoutDesk(idx);
+      return;
+    }
     if (openPopIdx === idx) {
       closeBoardPop();
       return;
@@ -292,77 +485,17 @@ export function createMapController(nav) {
     const pop = document.getElementById('mapBoardPop');
     const inner = document.getElementById('mapInner');
     if (!pop || !inner) return;
+    clearToast();
     openPopIdx = idx;
 
-    const def = boardDefFor(idx);
-    const gate = isGateWaiting(idx);
-    const done = isDone(idx);
-    const sb = getSavedBoard();
-
+    const { def, gate, sb, starsHtml, rowsHtml, ctaLabel } = buildBoardDetailMarkup(idx);
     document.getElementById('mpCode').textContent = def.tag;
     document.getElementById('mpTitle').textContent = def.core ? 'The Ancient Core' : ZONES[def.zone].name;
-    const starsEl = document.getElementById('mpStars');
-    const rowsEl = document.getElementById('mpRows');
+    document.getElementById('mpStars').innerHTML = starsHtml;
+    document.getElementById('mpRows').innerHTML = rowsHtml;
     const enterBtn = document.getElementById('mpEnter');
-
-    if (gate) {
-      const isCore = idx === CORE_IDX;
-      const reqName = isCore ? PRISM_KEY.name : TOOLS[toolNeeded(def.zone)].name;
-      const reqCost = isCore ? PRISM_KEY.cost : toolCost(toolNeeded(def.zone));
-      starsEl.innerHTML = `<span>Requires ${reqName}</span>`;
-      rowsEl.innerHTML = Object.entries(reqCost).map(([k, v]) => {
-        const have = G.bank[k] || 0;
-        const ok = have >= v;
-        return `<div class="mp-row">`
-          + `<span class="mp-row-l"><img src="${spriteUrl(k)}" alt="" class="pix">${DROPS[k]?.[0] || k}</span>`
-          + `<span class="mp-row-r"><span class="mp-rar ${ok ? 'common' : 'rare'}">${have}/${v}</span></span>`
-          + `</div>`;
-      }).join('');
-      enterBtn.textContent = 'Visit Camp Forge';
-      enterBtn.onclick = () => {
-        closeBoardPop();
-        nav.openCraft(Math.max(0, def.zone - 1));
-      };
-    } else {
-      starsEl.innerHTML = `<span>★ ${def.starAt[0]?.toLocaleString()}</span><span>★★ ${def.starAt[1]?.toLocaleString()}</span><span>★★★ ${def.starAt[2]?.toLocaleString()}</span>`;
-
-      // STRICTLY Ores & Gems only (NO Fossil, NO Buried Treasure!)
-      const resKeys = [
-        ...(def.base?.log ? ['wood'] : []),
-        ...(def.ores || []),
-        ...Object.keys(def.gems || {}),
-      ];
-      rowsEl.innerHTML = resKeys.map((k) => {
-        const [rarity, pips] = resourceRarity(k, def);
-        const cls = rarity === 'Common' ? 'common' : rarity === 'Ordinary' ? 'ordinary' : 'rare';
-        const label = DROPS[k]?.[0] || k;
-        const pipHtml = [1, 2, 3].map((p) => `<i class="mp-pip${p <= pips ? ` on ${cls}` : ''}"></i>`).join('');
-        return `<div class="mp-row">`
-          + `<span class="mp-row-l"><img src="${spriteUrl(k)}" alt="" class="pix">${label}</span>`
-          + `<span class="mp-row-r"><span class="mp-pips" aria-hidden="true">${pipHtml}</span><span class="mp-rar ${cls}">${rarity}</span></span>`
-          + `</div>`;
-      }).join('');
-
-      enterBtn.textContent = (sb && sb.idx === idx) ? 'Continue Mine' : 'Enter Mine';
-      enterBtn.onclick = async () => {
-        closeBoardPop();
-        if (sb && sb.idx === idx) {
-          restoreSavedBoard(sb);
-          nav.resumeBoard();
-          return;
-        }
-        if (sb && sb.idx !== idx) {
-          const ok = await nav.ask(
-            `Leave ${boardTag(sb.idx)}?`,
-            `Starting ${def.tag} ends your in-progress attempt on ${boardTag(sb.idx)}.`,
-            'Enter Mine',
-            'Cancel'
-          );
-          if (!ok) return;
-        }
-        nav.playBoard(idx, true);
-      };
-    }
+    enterBtn.textContent = ctaLabel;
+    enterBtn.onclick = () => launchBoardFromMap(idx, def, gate, sb);
 
     // Measure & position anchored Card B cleanly right above (or below if near top!) the tapped node!
     pop.hidden = false;
@@ -372,23 +505,39 @@ export function createMapController(nav) {
     const cardH = pop.offsetHeight || 205;
 
     const innerRect = inner.getBoundingClientRect();
+    const scrollEl = document.getElementById('mapScroll');
+    const scrollRect = scrollEl ? scrollEl.getBoundingClientRect() : innerRect;
     const target = anchorEl || inner.querySelector(`.map-node[data-idx="${idx}"]`);
     let nodeCenterX = inner.clientWidth / 2;
     let nodeTop = 180;
     let nodeBottom = 224;
+    let tr = null;
     if (target) {
-      const tr = target.getBoundingClientRect();
+      tr = target.getBoundingClientRect();
       nodeCenterX = tr.left - innerRect.left + tr.width / 2;
       nodeTop = tr.top - innerRect.top;
       nodeBottom = tr.bottom - innerRect.top;
     }
 
     const left = Math.max(8, Math.min(inner.clientWidth - cardW - 8, nodeCenterX - cardW / 2));
-    const placeBelow = nodeTop < cardH + 22;
-    const top = placeBelow ? (nodeBottom + 12) : (nodeTop - cardH - 12);
+    const spaceAbove = tr ? (tr.top - scrollRect.top - 12) : nodeTop;
+    const spaceBelow = tr ? (scrollRect.bottom - tr.bottom - 42) : (inner.clientHeight - nodeBottom);
+    const placeBelow = (spaceBelow >= cardH + 12) ? (nodeTop < cardH + 22 || spaceBelow >= spaceAbove) : (spaceAbove < cardH + 12 && spaceBelow > spaceAbove);
+    const ironFlipClear = (!placeBelow && tr && inner.querySelector(`.map-node[data-idx="${idx}"] .iron-dot`)) ? 22 : 12;
+    let top = placeBelow ? (nodeBottom + 12) : (nodeTop - cardH - ironFlipClear);
+
+    // Clamp strictly within visible scroll viewport (clearing top header AND bottom iOS Home Indicator!)
+    if (scrollEl) {
+      const minVisTop = scrollEl.scrollTop + 8;
+      const maxVisTop = scrollEl.scrollTop + Math.max(8, scrollEl.clientHeight - cardH - 42);
+      top = Math.max(minVisTop, Math.min(maxVisTop, top));
+    } else {
+      top = Math.max(8, top);
+    }
+
     pop.classList.toggle('below', placeBelow);
     pop.style.left = `${left.toFixed(1)}px`;
-    pop.style.top = `${Math.max(8, top).toFixed(1)}px`;
+    pop.style.top = `${top.toFixed(1)}px`;
 
     const caret = document.getElementById('mpCaret');
     if (caret) {
@@ -401,14 +550,23 @@ export function createMapController(nav) {
     e.stopPropagation();
     closeBoardPop();
   });
-  document.getElementById('ndClose')?.addEventListener('click', () => document.getElementById('nodeDialog')?.close());
   document.getElementById('mapHomeBtn').addEventListener('click', () => { closeBoardPop(); nav.openHome(); });
+  document.getElementById('mapForgeBtn')?.addEventListener('click', () => { closeBoardPop(); nav.openCraft(Math.min(highestReachedZone(), currentZone())); });
   document.getElementById('mapGuideBtn').addEventListener('click', () => { closeBoardPop(); nav.openGuide('Play'); });
   document.getElementById('mapCampBtn').addEventListener('click', () => { closeBoardPop(); nav.openCraft(Math.min(highestReachedZone(), currentZone())); });
+
+  window.addEventListener('resize', () => {
+    if (G.screen !== 'map') return;
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => {
+      if (G.screen === 'map') renderMap();
+    }, 120);
+  });
 
   return {
     openMap(opts = {}) {
       nav.showScreen('map');
+      selectedDeskIdx = -1;
       renderMap(opts);
     },
     renderMap,

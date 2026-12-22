@@ -248,7 +248,7 @@ try {
         };
       });
 
-      assert.equal(afterSave.protBefore, 15);
+      assert.equal(afterSave.protBefore, 1, 'Whole-board Protection uses boolean active flag (1)');
       assert.equal(afterSave.protAfter, 0, 'Protection must be consumed cleanly on rescue (no infinite re-roll exploit)');
       assert.equal(afterSave.over, false, 'Board must NOT be stuck in cave-in');
       assert.equal(afterSave.piecesFilled, true, 'All 3 tray slots must hold fresh solvable pieces');
@@ -572,12 +572,15 @@ try {
       await page.screenshot({ path: path.join(SHOT_DIR, 'iphone-390x844-board-basalt.png') });
       await page.click('#boardSoundBtn'); // Toggle closed cleanly
 
-      // Verify Board Victory Result dialog has ONLY a single OK button!
-      const resBtns = await page.evaluate(() => {
-        const btns = [...document.querySelectorAll('#resultDialog button')];
-        return btns.map((b) => b.textContent.trim());
-      });
-      assert.deepEqual(resBtns, ['OK'], 'Board Victory dialog must have a single OK button returning to Map');
+      // Verify Board Victory Result dialog has contextual primary CTA + Map button!
+      const resBtns = await page.evaluate(() => ({
+        hasPrimary: !!document.getElementById('resPrimaryBtn'),
+        hasMap: !!document.getElementById('resMapBtn'),
+        hasBonus: !!document.getElementById('resBonus'),
+      }));
+      assert.equal(resBtns.hasPrimary, true, 'Board Victory dialog must render contextual #resPrimaryBtn');
+      assert.equal(resBtns.hasMap, true, 'Board Victory dialog must render secondary #resMapBtn');
+      assert.equal(resBtns.hasBonus, true, 'Board Victory dialog must render #resBonus breakdown');
 
       // Capture Pause Screen (and confirm toast cleared + On This Board chips render!)
       await page.click('#pauseBtn');

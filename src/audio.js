@@ -612,11 +612,28 @@ export const SND = {
     else { mar(-12, 0, 0.11); [12, 14, 16, 19, 21, 24].forEach((s, j) => kal(s, j * 0.065, 0.095)); bel(28, 0.36, 0.075); glints(0.38, 8, 0.028); }
   },
   callout: (st) => {
-    const l = ({ 3: 0, 5: 2, 8: 4, 12: 7 })[st] || 0;
+    const l = Math.min(10, Math.max(0, Math.floor((st - 2) * 1.2)));
     [9, 12, 16, 21].forEach((s, j) => kalS(s + l, j * 0.055, 0.068));
     bel(19 + l, 0.22, 0.048);
   },
-  dim: () => cry(0, 0, 0.011),
+  dim: () => cry(0, 0, 0.042),
+  cartLand: (idx = 0) => {
+    const step = pn(Math.min(14, 5 + (idx % 8)));
+    cry(step + 12, 0, 0.038);
+    tnk(step + 24, 0.025, 0.022);
+  },
+  cartRoll: () => {
+    [0, 0.11, 0.21, 0.30].forEach((t, j) => {
+      wood(pn(3 + j), t, 0.034 + j * 0.004);
+      tnk(pn(10 + j), t + 0.02, 0.018);
+    });
+    bel(16, 0.34, 0.05);
+  },
+  starGain: (starNum = 1) => {
+    const notes = starNum >= 3 ? [12, 16, 19, 24] : starNum === 2 ? [12, 16, 19] : [12, 16];
+    notes.forEach((s, j) => bel(s, j * 0.08, 0.058));
+    glints(0.18, 2 + starNum, 0.024);
+  },
   lost: () => mar(-5, 0, 0.022),
   allClear: () => {
     swell([0, 7, 12], 0, 1.5, 0.032, 0.25);

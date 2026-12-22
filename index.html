@@ -7,7 +7,7 @@
   <meta name="description" content="Deepcore Blocks: a cozy pixel-craft mining block puzzle. Place pieces, clear veins, and dig from the Forest to the Ancient Core.">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Deepcore Blocks">
   <meta name="application-name" content="Deepcore Blocks">
   <title>Deepcore Blocks</title>
@@ -16,6 +16,7 @@
   <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png">
   <link rel="preload" href="fonts/jersey-10-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="fonts/chakra-petch-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="src/styles/tokens.css">
   <link rel="stylesheet" href="src/styles.css">
 </head>
 <body>
@@ -67,6 +68,7 @@
           <div class="crest-tile"><img src="assets/sprites/blocks/block_granite.png" alt="" class="pix"><img src="assets/sprites/gems/gem_emerald.png" alt="" class="pix crest-ov glow-emerald"></div>
         </div>
         <h1 class="game-title">Deepcore<br><span>Blocks</span></h1>
+        <div class="home-divider" aria-hidden="true"><span></span><i>◆</i><span></span></div>
         <p id="homeDepthLine" class="home-depth">Ready at the edge of The Forest</p>
       </div>
 
@@ -89,7 +91,7 @@
 
       <footer class="home-footer">
         <span id="homeStreakText" class="home-meta"></span>
-        <span class="home-ver">Deepcore-agy v3.0</span>
+        <span id="homeVer" class="home-ver">Deepcore Blocks v3.2.0</span>
       </footer>
     </div>
   </section>
@@ -104,10 +106,18 @@
             <svg viewBox="0 0 24 24" width="19" height="19" fill="currentColor" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>
           </button>
 
+          <div id="boardMidPill" class="top-mid-pill" aria-label="Board status">
+            <span id="topBoardTag" class="tm-tag">F-1</span>
+            <strong id="topBoardScore" class="tm-score">0</strong>
+            <span id="topStreakChip" class="tm-streak" hidden>×2</span>
+            <span id="topNextStar" class="tm-next"></span>
+            <span id="topPotionsInline" class="tm-potions" hidden></span>
+          </div>
+
           <div class="sys-btn-group">
             <button id="hintBtn" type="button" class="top-icon-btn top-pill sys-btn" title="Hint" aria-label="Show a good move">
               <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.1 1 1.9v.2h5v-.2c0-.8.4-1.4 1-1.9A6 6 0 0 0 12 3z"/></svg>
-              <span>Hint</span>
+              <span class="hint-word">Hint</span><span id="hintCostLbl" class="hint-cost">5</span>
             </button>
             <button id="guideBtn" type="button" class="top-icon-btn sys-btn" title="Field Guide" aria-label="Field Guide">
               <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 6.5C10.2 5 7.6 4.5 4 4.5v13c3.6 0 6.2.5 8 2 1.8-1.5 4.4-2 8-2v-13c-3.6 0-6.2.5-8 2z"/><path d="M12 6.5v13"/></svg>
@@ -137,6 +147,7 @@
               <span id="bbTag" class="bb-tag">F-1</span>
               <strong id="bbName">The Forest</strong>
               <span id="bbSub">Topsoil · 1,350 pts for 1★</span>
+              <span id="bbFlavor" class="bb-flavor" hidden></span>
             </div>
 
             <!-- Cave-In Overlay inside board -->
@@ -179,14 +190,9 @@
 
           <div id="thenWhisper" class="then-whisper" hidden>Perhaps the right potion will reveal more</div>
 
-          <button id="backpackBtn" type="button" class="pack-btn" title="Open Miner's Backpack" aria-label="Miner's Backpack" aria-expanded="false">
-            <img src="assets/sprites/hud/hud_backpack.png" alt="" class="pix">
-            <span id="backpackBadge" class="pack-badge" hidden>0</span>
-          </button>
-
-          <div id="backpackDrawer" class="pack-drawer" hidden aria-label="Miner's Backpack specials">
+          <div id="boardBeltWrap" class="board-belt-wrap" aria-label="Your belt specials">
+            <div class="belt-band" aria-hidden="true"></div>
             <div id="boardBeltSlots" class="belt-slots"></div>
-            <button id="backpackCloseBtn" type="button" class="pack-close" aria-label="Close Backpack">▸</button>
           </div>
         </div>
 
@@ -195,7 +201,7 @@
           <div class="cart-scene-frame">
             <canvas id="cartCanvas" aria-hidden="true"></canvas>
             <button id="cartHitBtn" type="button" class="cart-hit-btn" title="Tap Mine Cart to inspect current haul" aria-label="Inspect current mine cart haul"></button>
-            <button id="exitDoor" type="button" class="exit-door-hit" disabled title="Earn 1 star to wheel out with your haul" aria-label="Mine exit doorway"></button>
+            <button id="exitDoor" type="button" class="exit-door-hit" aria-disabled="true" title="Earn 1 star to wheel out with your haul" aria-label="Mine exit doorway"></button>
           </div>
           <div id="cartHaulPop" class="haul-pop" hidden role="dialog" aria-label="Current Haul in Mine Cart">
             <div class="haul-title"><span>In Cart · Haul</span><button id="cartHaulClose" type="button" class="haul-x" aria-label="Close">×</button></div>
@@ -206,16 +212,11 @@
 
         <!-- Row 6: 3-Piece Tray with Per-Piece Top-Right Streak Re-Roll Icon -->
         <div id="pieceTray" class="piece-tray" aria-label="Your three pieces">
-          <div class="ui-well tray-slot" data-slot="0"><canvas></canvas><button type="button" class="slot-reroll" data-reroll-slot="0" disabled aria-label="Re-roll piece 1"><span class="sr-fill"></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 0-15.5-6.3L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 15.5 6.3L21 16"/><path d="M16 16h5v5"/></svg></button></div>
-          <div class="ui-well tray-slot" data-slot="1"><canvas></canvas><button type="button" class="slot-reroll" data-reroll-slot="1" disabled aria-label="Re-roll piece 2"><span class="sr-fill"></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 0-15.5-6.3L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 15.5 6.3L21 16"/><path d="M16 16h5v5"/></svg></button></div>
-          <div class="ui-well tray-slot" data-slot="2"><canvas></canvas><button type="button" class="slot-reroll" data-reroll-slot="2" disabled aria-label="Re-roll piece 3"><span class="sr-fill"></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 0-15.5-6.3L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 15.5 6.3L21 16"/><path d="M16 16h5v5"/></svg></button></div>
+          <div class="ui-well tray-slot" data-slot="0"><canvas></canvas><button type="button" class="slot-reroll" data-reroll-slot="0" disabled aria-label="Re-roll piece 1"><span class="sr-box"><span class="sr-fill"></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 0-15.5-6.3L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 15.5 6.3L21 16"/><path d="M16 16h5v5"/></svg></span></button></div>
+          <div class="ui-well tray-slot" data-slot="1"><canvas></canvas><button type="button" class="slot-reroll" data-reroll-slot="1" disabled aria-label="Re-roll piece 2"><span class="sr-box"><span class="sr-fill"></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 0-15.5-6.3L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 15.5 6.3L21 16"/><path d="M16 16h5v5"/></svg></span></button></div>
+          <div class="ui-well tray-slot" data-slot="2"><canvas></canvas><button type="button" class="slot-reroll" data-reroll-slot="2" disabled aria-label="Re-roll piece 3"><span class="sr-box"><span class="sr-fill"></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 0-15.5-6.3L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 15.5 6.3L21 16"/><path d="M16 16h5v5"/></svg></span></button></div>
         </div>
       </div>
-    </div>
-
-    <!-- Subtle Full-Width Pixel Rubble Grounding Footer -->
-    <div id="bottomRubble" class="bottom-rubble-ground" aria-hidden="true">
-      <img src="assets/sprites/hud/hud_rubble.png" alt="" class="pix">
     </div>
 
     <!-- Center-Stage Fossil & Open Buried Treasure Discovery Overlay -->
@@ -234,6 +235,10 @@
         <div><span>Placements</span><strong id="mapPlaced">0</strong></div>
       </div>
       <div class="map-top-right">
+        <button id="mapForgeBtn" type="button" class="top-icon-btn sys-btn map-forge-btn" title="Open Camp Forge" aria-label="Open Camp Forge">
+          <img src="assets/sprites/hud/hud_anvil.png" alt="" class="pix">
+          <span class="map-forge-lbl">Forge</span>
+        </button>
         <button id="mapGuideBtn" type="button" class="top-icon-btn sys-btn" title="Field Guide" aria-label="Field Guide">
           <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 6.5C10.2 5 7.6 4.5 4 4.5v13c3.6 0 6.2.5 8 2 1.8-1.5 4.4-2 8-2v-13c-3.6 0-6.2.5-8 2z"/><path d="M12 6.5v13"/></svg>
         </button>
@@ -245,38 +250,43 @@
 
     <div id="mapBoostBar" class="map-boost-bar" hidden></div>
 
-    <div id="mapScroll" class="map-scroll">
-      <div id="mapInner" class="map-inner">
-        <!-- Sunlit Forest Surface + Compact Interactive Camp 3 (Zero Box, Zero "Camp" label!) -->
-        <div class="map-surface">
-          <canvas id="mapSurfaceCanvas"></canvas>
-          <button id="mapCampBtn" type="button" class="map-camp-btn" title="Tap Camp stations to forge tools and brew potions" aria-label="Open Mining Camp Forge and Brewing Table">
-            <span class="camp-glow" aria-hidden="true"></span>
-            <img src="assets/sprites/camp_scene.png" alt="" class="map-camp-img">
-            <span class="camp-tap-cue" aria-hidden="true">
-              <img src="assets/sprites/hud/hud_anvil.png" alt="" class="pix">
-            </span>
-          </button>
-        </div>
-
-        <!-- Collapsible 7-Layer Real Tiled Rock Strata Accordion + 8th Core Row -->
-        <div id="mapStrata" class="map-strata"></div>
-
-        <!-- Non-Modal Anchored Board Info Popover Card (Card B) -->
-        <div id="mapBoardPop" class="map-pop-card" hidden role="dialog" aria-label="Board details">
-          <div class="mp-head">
-            <div class="mp-title-wrap">
-              <span id="mpCode" class="mp-code">F-1</span>
-              <span id="mpTitle" class="mp-title">The Forest</span>
-            </div>
-            <button id="mpClose" type="button" class="mp-x" aria-label="Close">×</button>
+    <div class="map-body">
+      <div id="mapScroll" class="map-scroll">
+        <div id="mapInner" class="map-inner">
+          <!-- Sunlit Forest Surface + Compact Interactive Camp 3 (Zero Box, Zero "Camp" label!) -->
+          <div class="map-surface">
+            <canvas id="mapSurfaceCanvas"></canvas>
+            <button id="mapCampBtn" type="button" class="map-camp-btn" title="Tap Camp stations to forge tools and brew potions" aria-label="Open Mining Camp Forge and Brewing Table">
+              <span class="camp-glow" aria-hidden="true"></span>
+              <img src="assets/sprites/camp_scene.png" alt="" class="map-camp-img">
+              <span class="camp-tap-cue" aria-hidden="true">
+                <img src="assets/sprites/hud/hud_anvil.png" alt="" class="pix">
+              </span>
+            </button>
           </div>
-          <div id="mpStars" class="mp-stars"></div>
-          <div id="mpRows" class="mp-rows"></div>
-          <button id="mpEnter" type="button" class="mp-enter">Enter Mine</button>
-          <span id="mpCaret" class="caret" aria-hidden="true"></span>
+
+          <!-- Collapsible 7-Layer Real Tiled Rock Strata Accordion + 8th Core Row -->
+          <div id="mapStrata" class="map-strata"></div>
+
+          <!-- Non-Modal Anchored Board Info Popover Card (Card B) -->
+          <div id="mapBoardPop" class="map-pop-card" hidden role="dialog" aria-label="Board details">
+            <div class="mp-head">
+              <div class="mp-title-wrap">
+                <span id="mpCode" class="mp-code">F-1</span>
+                <span id="mpTitle" class="mp-title">The Forest</span>
+              </div>
+              <button id="mpClose" type="button" class="mp-x" aria-label="Close">×</button>
+            </div>
+            <div id="mpStars" class="mp-stars"></div>
+            <div id="mpRows" class="mp-rows"></div>
+            <button id="mpEnter" type="button" class="mp-enter">Enter Mine</button>
+            <span id="mpCaret" class="caret" aria-hidden="true"></span>
+          </div>
         </div>
       </div>
+
+      <!-- Tablet Landscape Expedition Scout Desk (2-Column Atlas) -->
+      <aside id="mapScoutDesk" class="map-scout-desk" aria-label="Expedition Scout Desk"></aside>
     </div>
   </section>
 
@@ -373,10 +383,11 @@
 
   <!-- ==================== NON-OBTRUSIVE ANCHORED SOUND POPOVER ==================== -->
   <div id="soundPop" class="ui-card sound-pop" role="dialog" aria-label="Sound" hidden>
+    <span id="soundPopCaret" class="caret" aria-hidden="true"></span>
     <div class="sound-row">
       <label class="toggle-row">
         <span>Music</span>
-        <input id="musicToggle" type="checkbox" role="switch">
+        <input id="musicToggle" type="checkbox" role="switch" aria-label="Toggle music">
       </label>
       <input id="musicSlider" type="range" min="0" max="100" step="5" value="50" aria-label="Music volume">
     </div>
@@ -384,7 +395,7 @@
     <div class="sound-row">
       <label class="toggle-row">
         <span>Effects</span>
-        <input id="sfxToggle" type="checkbox" role="switch" checked>
+        <input id="sfxToggle" type="checkbox" role="switch" aria-label="Toggle sound effects" checked>
       </label>
       <input id="sfxSlider" type="range" min="0" max="100" step="5" value="70" aria-label="Sound effects volume">
     </div>
@@ -394,7 +405,7 @@
 
   <!-- Pause Dialog -->
   <dialog id="pauseDialog" class="px-dialog" closedby="any" aria-labelledby="pLayer">
-    <div class="ui-card pause-card">
+    <div class="ui-card pause-card" tabindex="-1">
       <div class="pause-header">
         <span id="pTag" class="pause-tag">F-1</span>
         <h1 id="pLayer" class="pause-layer">The Forest</h1>
@@ -422,37 +433,26 @@
     </div>
   </dialog>
 
-  <!-- Board Victory Dialog (Single OK Button Returning to Map!) -->
+  <!-- Board Victory Dialog (Contextual Next/Forge CTA + Map!) -->
   <dialog id="resultDialog" class="px-dialog" aria-labelledby="resTitle">
-    <div class="ui-card result-card">
+    <div class="ui-card result-card" tabindex="-1">
       <div class="res-kicker" id="resKicker">CAVE MINED</div>
       <h1 id="resTitle" class="res-title"></h1>
       <div id="resStarsVisual" class="res-stars-visual"></div>
       <p id="resBody" class="res-body"></p>
       <div id="resThresholds" class="res-thresholds"></div>
+      <div id="resBonus" class="res-bonus"></div>
       <div id="resHaul" class="res-haul"></div>
-      <button id="resContinueBtn" type="button" class="px-btn-gold btn-lg" autofocus>OK</button>
-    </div>
-  </dialog>
-
-  <!-- Map Board Info Card Dialog (Rare / Ordinary / Common Resources!) -->
-  <dialog id="nodeDialog" class="px-dialog" closedby="any" aria-labelledby="ndTitle">
-    <div class="ui-card node-card">
-      <div class="modal-top">
-        <span id="ndZone" class="layer-pill">F-1</span>
-        <button id="ndClose" type="button" class="px-btn close-x" aria-label="Close">✕</button>
+      <div class="res-actions">
+        <button id="resPrimaryBtn" type="button" class="px-btn-gold btn-lg">Next Board</button>
+        <button id="resMapBtn" type="button" class="px-btn btn-md">Map</button>
       </div>
-      <h1 id="ndTitle" class="modal-h1">The Forest · Board #1</h1>
-      <div id="ndStars" class="nd-stars"></div>
-      <div id="ndOres" class="nd-ores"></div>
-      <p id="ndNote" class="modal-note"></p>
-      <button id="ndGoBtn" type="button" class="px-btn-gold btn-lg" autofocus>Mine This Board</button>
     </div>
   </dialog>
 
   <!-- Settings Dialog -->
   <dialog id="settingsDialog" class="px-dialog" closedby="any" aria-labelledby="setTitle">
-    <div class="ui-card sheet-card">
+    <div class="ui-card sheet-card" tabindex="-1">
       <div class="modal-top">
         <h1 id="setTitle" class="modal-h1">Settings</h1>
         <button id="setCloseBtn" type="button" class="px-btn close-x" aria-label="Close settings">✕</button>
@@ -467,19 +467,28 @@
           <p id="diffNote" class="setting-help"></p>
         </div>
 
+        <div class="setting-block">
+          <div class="setting-label">Landscape Board Side</div>
+          <div class="seg-group" role="radiogroup" aria-label="Landscape Board Side">
+            <button id="sideLeftBtn" type="button" class="px-btn seg-btn" role="radio" data-side="left">Left</button>
+            <button id="sideRightBtn" type="button" class="px-btn seg-btn" role="radio" data-side="right">Right</button>
+          </div>
+          <p class="setting-help">Moves the 8×8 board to the left or right in tablet landscape.</p>
+        </div>
+
         <label class="toggle-row">
           <span>Reduce Motion</span>
-          <input id="reduceMotionToggle" type="checkbox" role="switch">
+          <input id="reduceMotionToggle" type="checkbox" role="switch" aria-label="Reduce Motion">
         </label>
 
         <label class="toggle-row">
           <span>Larger Text</span>
-          <input id="largeTextToggle" type="checkbox" role="switch">
+          <input id="largeTextToggle" type="checkbox" role="switch" aria-label="Larger Text">
         </label>
 
         <label class="toggle-row" id="analyticsRow">
           <span>Share Anonymous Play Data</span>
-          <input id="analyticsToggle" type="checkbox" role="switch" checked>
+          <input id="analyticsToggle" type="checkbox" role="switch" aria-label="Share Anonymous Play Data" checked>
         </label>
 
         <div class="setting-block">
@@ -501,14 +510,14 @@
         <div class="setting-block">
           <button id="resetProgressBtn" type="button" class="px-btn btn-danger btn-md">Reset All Progress</button>
         </div>
-        <p class="setting-ver">Deepcore-agy v3.0.3 · Local offline-first save</p>
+        <p id="settingsVer" class="setting-ver">Deepcore Blocks v3.2.0 · Local offline-first save</p>
       </div>
     </div>
   </dialog>
 
   <!-- Field Guide Dialog -->
   <dialog id="guideDialog" class="px-dialog" closedby="any" aria-labelledby="guideTitle">
-    <div class="ui-card sheet-card sheet-tall">
+    <div class="ui-card sheet-card sheet-tall" tabindex="-1">
       <div class="modal-top">
         <h1 id="guideTitle" class="modal-h1">Field Guide</h1>
         <button id="guideCloseBtn" type="button" class="px-btn close-x" aria-label="Close guide">✕</button>
@@ -520,7 +529,7 @@
 
   <!-- Discovery Log & Stats Dialog -->
   <dialog id="logDialog" class="px-dialog" closedby="any" aria-labelledby="logTitle">
-    <div class="ui-card sheet-card sheet-tall">
+    <div class="ui-card sheet-card sheet-tall" tabindex="-1">
       <div class="modal-top">
         <h1 id="logTitle" class="modal-h1">Miner's Log</h1>
         <button id="logCloseBtn" type="button" class="px-btn close-x" aria-label="Close log">✕</button>
@@ -532,11 +541,14 @@
 
   <!-- Forge Moment Celebration Dialog -->
   <dialog id="forgeDialog" class="px-dialog" closedby="any" aria-labelledby="fmTitle">
-    <div class="ui-card forge-card">
-      <img id="fmSprite" src="assets/sprites/tools/tool_bone.png" alt="" class="pix fm-sprite">
+    <div class="ui-card forge-card" tabindex="-1">
+      <div class="forge-sprite-stage">
+        <div id="forgeSparks" class="forge-sparks" aria-hidden="true"><span></span><span></span><span></span></div>
+        <img id="fmSprite" src="assets/sprites/tools/tool_bone.png" alt="" class="pix fm-sprite">
+      </div>
       <h1 id="fmTitle" class="fm-title">Bone Tools Forged!</h1>
       <p id="fmSub" class="fm-sub">Limestone Caves is now open.</p>
-      <button id="fmDoneBtn" type="button" class="px-btn-gold btn-lg" autofocus>Dig Down</button>
+      <button id="fmDoneBtn" type="button" class="px-btn-gold btn-lg">Dig Down</button>
     </div>
   </dialog>
 

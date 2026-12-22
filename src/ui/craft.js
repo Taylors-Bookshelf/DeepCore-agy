@@ -29,16 +29,32 @@ export function createCraftController(nav) {
   function costChipsHtml(cost) {
     return `<div class="cost-row">${Object.entries(cost).map(([k, v]) => {
       const have = G.bank[k] || 0;
-      const cls = have < v ? 'cost-chip short' : 'cost-chip';
-      return `<span class="${cls}" title="${DROPS[k][0]}: have ${have}, need ${v}"><img src="${spriteUrl(k)}" alt="" class="pix">${v}</span>`;
+      const isShort = have < v;
+      const cls = isShort ? 'cost-chip short' : 'cost-chip ok';
+      return `<span class="${cls}" title="${DROPS[k][0]}: have ${have}, need ${v}"><img src="${spriteUrl(k)}" alt="" class="pix">${have}/${v}</span>`;
     }).join('')}</div>`;
   }
 
   function renderBelt() {
     const box = document.getElementById('craftBeltSlots');
     const actions = document.getElementById('craftBeltActions');
+    const hintEl = document.getElementById('craftBeltHint');
     const cap = beltCap();
     const stars = runStarsEarned();
+    let used = 0;
+    for (let i = 0; i < cap; i++) if (G.belt[i]) used++;
+    if (hintEl) {
+      if (used >= cap) {
+        hintEl.textContent = `Belt Full (${used}/${cap})`;
+        hintEl.classList.add('belt-full-hint');
+      } else if (used === 0) {
+        hintEl.textContent = 'Forge or equip items to carry them';
+        hintEl.classList.remove('belt-full-hint');
+      } else {
+        hintEl.textContent = 'Tap an item to move or drop';
+        hintEl.classList.remove('belt-full-hint');
+      }
+    }
     box.innerHTML = '';
 
     for (let i = 0; i < BELT_MAX; i++) {
@@ -51,8 +67,8 @@ export function createCraftController(nav) {
         btn.className = `belt-pouch-locked${canUnlock ? ' unlockable' : ''}`;
         btn.dataset.slot = String(i);
         btn.innerHTML = canUnlock
-          ? `<img src="${spriteUrl('hud_star')}" alt="" class="pix" style="width:20px;height:20px">`
-          : PIXEL_LOCK_SVG;
+          ? `<img src="${spriteUrl('hud_star')}" alt="" class="pix" style="width:20px;height:20px"><span class="belt-lock-star">Tap</span>`
+          : `${PIXEL_LOCK_SVG}<span class="belt-lock-star">${w.stars}★</span>`;
         btn.title = `${w.name} (${stars}/${w.stars} stars)`;
         btn.onclick = async () => {
           selectedSlot = -1;
@@ -190,7 +206,7 @@ export function createCraftController(nav) {
       const canKey = reachedCoreGate && canAfford(PRISM_KEY.cost);
       const sub = reachedCoreGate
         ? PRISM_KEY.desc
-        : 'Prism Ore appears rarely in Basalt, then regularly in Magmastone and The Crust.';
+        : 'Prism Ore appears in Basalt, Magmastone, and The Crust.';
       keyCard.innerHTML = `<img src="${spriteUrl('icon_prism_key')}" alt="" class="pix craft-card-ic${showPrismGlow ? ' glow-prism' : ''}">`
         + `<div class="craft-card-mid"><strong>${PRISM_KEY.name}</strong><p>${sub}</p>${costChipsHtml(PRISM_KEY.cost)}</div>`
         + `<button id="forgePrismKeyBtn" type="button" class="${canKey ? 'px-btn-gold' : 'px-btn'} btn-sm"${canKey ? '' : ' disabled'}>Forge</button>`;
@@ -245,6 +261,14 @@ export function createCraftController(nav) {
     document.getElementById('fmSub').textContent = sub;
     renderCraft();
     if (!dlg.open) dlg.showModal();
+    dlg.querySelector('.forge-card')?.focus({ preventScroll: true });
+    // Trigger 3 spark bursts synced at 0ms, 200ms, 400ms with SND.forge() hammer strikes
+    const sparks = document.getElementById('forgeSparks');
+    if (sparks && !G.settings.reduce) {
+      sparks.classList.remove('burst');
+      void sparks.offsetWidth;
+      sparks.classList.add('burst');
+    }
   }
 
   function renderStationsAndRecipes() {
@@ -278,20 +302,32 @@ export function createCraftController(nav) {
       slot.append(card);
     };
 
+    const curTier = G.run.tool || 0;
+    const nextTier = curTier + 1 < TOOLS.length ? curTier + 1 : -1;
+    const nextToolCost = nextTier > 0 ? (toolCost(nextTier) || {}) : {};
+    const nextToolLabel = nextTier > 0 ? TOOLS[nextTier].short : '';
+
     const renderList = (containerId, kind, stationId, verb) => {
       const box = document.getElementById(containerId);
       const unlocked = !!wk[stationId];
+      const isFull = beltFreeSlot() < 0;
       box.innerHTML = '';
       box.classList.toggle('locked-list', !unlocked);
       RECIPES.filter((r) => r.kind === kind).forEach((rc) => {
         const M = MATS[rc.m];
-        const can = unlocked && canAfford(rc.cost) && beltFreeSlot() >= 0;
+        const affordable = canAfford(rc.cost);
+        const can = unlocked && affordable && !isFull;
+        const blockedByBelt = unlocked && affordable && isFull;
+        const slowsNext = nextTier > 0 && Object.keys(rc.cost).some((k) => (nextToolCost[k] || 0) > 0);
+        const warnPill = slowsNext ? `<span class="slows-tool-pill">Slows ${nextToolLabel} tools</span>` : '';
+        const btnLabel = blockedByBelt ? 'Belt Full' : verb;
+        const btnCls = can ? 'px-btn-gold btn-sm' : (blockedByBelt ? 'px-btn btn-sm btn-blocked' : 'px-btn btn-sm');
         const card = document.createElement('div');
         card.className = `px-well craft-card${unlocked ? '' : ' muted-card'}`;
         card.dataset.recipe = rc.m;
         card.innerHTML = `<img src="${spriteUrl(rc.m)}" alt="" class="pix craft-card-ic">`
-          + `<div class="craft-card-mid"><strong>${M.name}</strong><p>${rc.desc}</p>${costChipsHtml(rc.cost)}</div>`
-          + `<button type="button" class="${can ? 'px-btn-gold' : 'px-btn'} btn-sm">${verb}</button>`;
+          + `<div class="craft-card-mid"><strong>${M.name}</strong><p>${rc.desc}</p>${warnPill}${costChipsHtml(rc.cost)}</div>`
+          + `<button type="button" class="${btnCls}">${btnLabel}</button>`;
         card.querySelector('button').onclick = async () => {
           if (!unlocked) {
             showToast(`Build the ${WORKSHOP[stationId].name} above first.`);
@@ -305,13 +341,20 @@ export function createCraftController(nav) {
             showToast('Your belt is full. Drop an item or unlock another belt slot.');
             return;
           }
-          const ok = await nav.ask(`${verb} ${M.name}?`, 'It will be placed in an open pouch on your belt.', verb, 'Cancel');
-          if (!ok) return;
+          // Instant 1-tap craft for Equipment & Potions (confirm modal reserved for Tools, Prism Key & drops!)
           const res = craftRecipe(rc.m);
           if (res.ok) {
             SND.craft();
+            buzz(14);
             showToast(`${M.name} added to your belt!`);
             renderCraft();
+            const pouch = document.querySelector(`#craftBeltSlots .belt-pouch[data-slot="${res.slot}"]`);
+            if (pouch && !G.settings.reduce) {
+              pouch.classList.remove('just-crafted');
+              void pouch.offsetWidth;
+              pouch.classList.add('just-crafted');
+              setTimeout(() => pouch.classList.remove('just-crafted'), 420);
+            }
           }
         };
         box.append(card);
