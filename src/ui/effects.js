@@ -8,22 +8,29 @@ import { G } from '../state.js';
 const particles = [];
 const flashes = [];
 const settles = [];
-const lineLocks = [];
+const cracks = [];
+const rubble = [];
 const lineSweeps = [];
 const comboBorders = [];
 const allClearWaves = [];
 const flyers = [];
 const rings = [];
 const banners = [];
-let shakeUntil = 0;
 let cartTargetProvider = null;
 
-const COMBO_LOOK = {
-  2: ['DOUBLE!', '#7FE8FF'],
-  3: ['TRIPLE!', '#FFD23F'],
-  4: ['QUAD!', '#FF7AD9'],
-  5: ['MEGA!', '#B8FF7A'],
-};
+// Clearing a line plays: cracks spread -> block breaks into falling rubble -> ore flies to the cart.
+// Gems pause in between to swell and sparkle. Purely visual: the board is already saved and playable.
+export const CRACK_S = 0.42;
+const CRACK_RIPPLE_S = 0.016;
+export const GEM_POP_S = 0.62;
+
+// When the block at (r, c) actually breaks, in seconds after the move.
+export function breakTime(r, c, rows = [], fast = false) {
+  if (isReduce() || fast) return 0;
+  return CRACK_S + (rows.includes(r) ? c : r) * CRACK_RIPPLE_S;
+}
+
+const COMBO_LOOK = { 2: '#7FE8FF', 3: '#FFD23F', 4: '#FF7AD9', 5: '#B8FF7A' };
 
 export function setCartTargetProvider(fn) {
   cartTargetProvider = fn;
@@ -33,19 +40,14 @@ const easeOut = (t) => 1 - Math.pow(1 - t, 3);
 const easeIn = (t) => t * t * t;
 const isReduce = () => !!G.settings.reduce;
 
-export function triggerShake(big = false) {
+export function triggerShake() {
   if (isReduce()) return;
-  shakeUntil = performance.now() + (big ? 240 : 150);
   const well = document.getElementById('boardWell');
   if (well) {
     well.classList.remove('shaking');
     void well.offsetWidth;
     well.classList.add('shaking');
   }
-}
-
-export function isShaking(now) {
-  return !isReduce() && now < shakeUntil;
 }
 
 // Subtle placement settle rim pop + dust specks on placed piece cells (board-local coordinates)
@@ -74,12 +76,81 @@ export function spawnPlaceSettle(cells, r0, c0, cell) {
   });
 }
 
-// Crisp 75ms white-gold hitstop rim flash on cleared cells before shatter (20ms under Reduce Motion)
-export function spawnLineLock(brokenCells = [], cell = 44) {
-  const dur = isReduce() ? 0.02 : 0.075;
-  for (const br of brokenCells) {
-    if (br && Number.isInteger(br.r) && Number.isInteger(br.c)) {
-      lineLocks.push({ r: br.r, c: br.c, age: 0, dur, cell });
+// Four jagged fracture patterns on a 16x16 pixel grid. Each point is [x, y, when], when = 0..1 through the crack.
+const FRACTURES = Array.from({ length: 4 }, (_, seed) => {
+  let s = 97 + seed * 7919;
+  const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+  const pts = [];
+  const cx = 6 + rnd() * 4;
+  const cy = 6 + rnd() * 4;
+  const arms = 5;
+  for (let a = 0; a < arms; a++) {
+    let ang = (a / arms) * Math.PI * 2 + rnd() * 0.9;
+    let x = cx, y = cy;
+    for (let k = 0; k < 15; k++) {
+      x += Math.cos(ang);
+      y += Math.sin(ang);
+      ang += (rnd() - 0.5) * 1.1;
+      if (x < 0 || y < 0 || x > 15 || y > 15) break;
+      pts.push([Math.floor(x), Math.floor(y), Math.min(0.95, 0.08 + k * 0.062)]);
+      if (k === 5 && rnd() < 0.7) {
+        const side = ang + (rnd() < 0.5 ? 1.1 : -1.1);
+        for (let j = 1; j < 5; j++) {
+          const sx = x + Math.cos(side) * j;
+          const sy = y + Math.sin(side) * j;
+          if (sx >= 0 && sy >= 0 && sx <= 15 && sy <= 15) pts.push([Math.floor(sx), Math.floor(sy), 0.5 + j * 0.08]);
+        }
+      }
+    }
+  }
+  return pts;
+});
+
+// Show a cleared block cracking for `breakAt` seconds, then burst it into rubble.
+export function spawnBlockBreak(r, c, mat, rock, cell, breakAt = 0) {
+  cracks.push({ r, c, mat, rock, cell, age: 0, breakAt: isReduce() ? 0.14 : breakAt });
+}
+
+// Draw blocks that are cracking but not broken yet. Runs right after the grid, under previews and hints.
+export function drawCracks(ctx, cell, bs, dt, now, drawTile) {
+  for (let i = cracks.length - 1; i >= 0; i--) {
+    const k = cracks[i];
+    k.age += dt;
+    // A new piece already sits here: the old block gives way at once.
+    const covered = !!G.board?.grid[k.r]?.[k.c];
+    if (k.age >= k.breakAt || covered) {
+      cracks.splice(i, 1);
+      if (!isReduce()) spawnRubble(k.r, k.c, k.mat, k.rock, cell);
+      continue;
+    }
+    const t = k.age / k.breakAt;
+    const seed = k.r * N + k.c;
+    const x = k.c * cell;
+    const y = k.r * cell;
+    if (isReduce()) {
+      ctx.save();
+      ctx.globalAlpha = 1 - t;
+      drawTile(ctx, k.mat, x, y, bs, k.rock, now, seed, true);
+      ctx.restore();
+      continue;
+    }
+    // Trembles harder as it is about to go
+    const amp = t < 0.35 ? 0 : (t - 0.35) * 0.075 * cell;
+    const jx = amp * Math.sin(now / 11 + seed * 2.1);
+    const jy = amp * Math.cos(now / 9 + seed * 1.7);
+    drawTile(ctx, k.mat, x + jx, y + jy, bs, k.rock, now, seed, false);
+    const px = bs / 16;
+    const grown = Math.min(1, t * 1.25);
+    const pts = FRACTURES[seed % FRACTURES.length];
+    ctx.fillStyle = 'rgba(255, 246, 220, 0.42)';
+    for (const [gx, gy, at] of pts) if (at <= grown) ctx.fillRect(x + jx + (gx + 1) * px, y + jy + (gy + 1) * px, px, px);
+    ctx.fillStyle = 'rgba(12, 9, 8, 0.92)';
+    for (const [gx, gy, at] of pts) if (at <= grown) ctx.fillRect(x + jx + gx * px, y + jy + gy * px, px * 1.15, px * 1.15);
+    // Strike flash at the start, light leaking out at the end
+    const glow = t < 0.16 ? (1 - t / 0.16) * 0.5 : t > 0.8 ? (t - 0.8) * 1.3 : 0;
+    if (glow > 0) {
+      ctx.fillStyle = `rgba(255, 248, 220, ${glow.toFixed(3)})`;
+      ctx.fillRect(x + jx, y + jy, bs, bs);
     }
   }
 }
@@ -94,7 +165,7 @@ export function spawnLineSweep(rows = [], cols = [], cell) {
 // Glowing combo border around the board + spark bursts along cleared lines
 export function spawnComboBorder(lines, rect, rows = [], cols = [], cell = 44) {
   if (!rect || lines < 2) return;
-  const [, col] = COMBO_LOOK[Math.min(5, lines)] || COMBO_LOOK[2];
+  const col = COMBO_LOOK[Math.min(5, lines)] || COMBO_LOOK[2];
   const dur = isReduce() ? 0.45 : 1.05;
   comboBorders.push({ lines, col, rect: { left: rect.left, top: rect.top, width: rect.width, height: rect.height }, age: 0, dur });
   if (!isReduce()) {
@@ -120,28 +191,46 @@ export function spawnComboBorder(lines, rect, rows = [], cols = [], cell = 44) {
   }
 }
 
-// Crack-and-shatter debris particles on block break (board-local coordinates)
-export function spawnBlockShatter(r, c, mat, cell, count = 10, delay = 0) {
-  const cols = MATS[mat]?.fx || ['#E2E8F0', '#94A3B8'];
-  const cx = (c + 0.5) * cell;
-  const cy = (r + 0.5) * cell;
-  const n = isReduce() ? Math.min(3, count) : count;
-  const startAge = isReduce() ? 0 : -delay;
-  for (let i = 0; i < n; i++) {
-    const a = Math.random() * Math.PI * 2;
-    const sp = (105 + Math.random() * 210) * (cell / 44); // px/sec (delta-time!)
-    particles.push({
-      x: cx + (Math.random() - 0.5) * cell * 0.45,
-      y: cy + (Math.random() - 0.5) * cell * 0.45,
-      vx: Math.cos(a) * sp,
-      vy: Math.sin(a) * sp - 125 * (cell / 44),
-      size: cell * (0.13 + Math.random() * 0.14),
+// Chunks of the block's own picture that hop, tumble, fall and fade, plus a little dust.
+function spawnRubble(r, c, mat, rock, cell) {
+  const M = MATS[mat];
+  const tex = spriteImg(M?.kind === 'base' ? mat : rock);
+  const cols = M?.fx || ['#E2E8F0', '#94A3B8'];
+  const u = cell / 44;
+  for (let i = 0; i < 9; i++) {
+    const gx = i % 3;
+    const gy = Math.floor(i / 3);
+    const size = cell * (0.17 + Math.random() * 0.15);
+    rubble.push({
+      tex,
       col: cols[i % cols.length],
-      age: startAge,
-      dur: 0.46 + Math.random() * 0.22,
+      sx: gx * 10 + 1,
+      sy: gy * 10 + 1,
+      x: (c + (gx + 0.5) / 3) * cell,
+      y: (r + (gy + 0.5) / 3) * cell,
+      vx: ((gx - 1) * 46 + (Math.random() - 0.5) * 70) * u,
+      vy: (-70 - Math.random() * 90 + gy * 26) * u,
+      g: 820 * u,
+      rot: (Math.random() - 0.5) * 0.8,
+      vr: (Math.random() - 0.5) * 9,
+      size,
+      age: 0,
+      dur: 0.62 + Math.random() * 0.26,
     });
   }
-  flashes.push({ r, c, age: startAge, dur: 0.24 });
+  for (let i = 0; i < 4; i++) {
+    particles.push({
+      x: (c + Math.random()) * cell,
+      y: (r + Math.random()) * cell,
+      vx: (Math.random() - 0.5) * 150 * u,
+      vy: (-30 - Math.random() * 90) * u,
+      size: Math.max(2, cell * 0.07),
+      col: cols[i % cols.length],
+      age: 0,
+      dur: 0.4 + Math.random() * 0.2,
+    });
+  }
+  flashes.push({ r, c, age: 0, dur: 0.12 });
 }
 
 export function spawnScreenRing(x, y, col, maxR, dur = 0.42) {
@@ -156,7 +245,7 @@ export function spawnOreArc(resKey, matKey, x0, y0, delay = 0, onLand = null, op
     if (onLand) onLand();
     return;
   }
-  const [tx, ty] = targetForResource(resKey);
+  const [tx, ty] = cartTarget();
   const dist = Math.hypot(tx - x0, ty - y0);
   const scaledDur = opts.dur || Math.min(0.76, Math.max(0.52, 0.44 + dist / 1400));
   const scaledLift = (opts.liftY || 32) + Math.abs(tx - x0) * 0.16;
@@ -164,7 +253,6 @@ export function spawnOreArc(resKey, matKey, x0, y0, delay = 0, onLand = null, op
   const glow = MATS[matKey]?.fx?.[0] || '#FDE047';
   flyers.push({
     img,
-    resKey,
     x0,
     y0,
     liftY: scaledLift,
@@ -175,6 +263,8 @@ export function spawnOreArc(resKey, matKey, x0, y0, delay = 0, onLand = null, op
     dur,
     glow,
     onLand,
+    pop: opts.gemPop && !isReduce() ? GEM_POP_S : 0,
+    popSize: opts.popSize || 40,
     landed: false,
   });
 }
@@ -194,7 +284,7 @@ export function spawnProtectionShield(x, y, boardWidth) {
   spawnFloatText(x, y - 16, 'Saved!', '#FFE4E6', 1.2);
 }
 
-export function spawnAllClearWave(x, y, pts, boardWidth, rect = null, cell = 44) {
+export function spawnAllClearWave(x, y, boardWidth, rect = null, cell = 44) {
   if (rect) {
     allClearWaves.push({
       rect: { left: rect.left, top: rect.top, width: rect.width, height: rect.height },
@@ -205,14 +295,20 @@ export function spawnAllClearWave(x, y, pts, boardWidth, rect = null, cell = 44)
   }
   spawnScreenRing(x, y, '#FDE047', boardWidth * 0.68, 0.72);
   spawnScreenRing(x, y, '#FEF08A', boardWidth * 0.42, 0.52);
-  spawnFloatText(x, y - 10, `ALL CLEAR! +${pts}`, '#FEF08A', 1.35);
+}
+
+// Anything still moving? The render loop rests when this is false.
+export function effectsActive() {
+  return cracks.length + rubble.length + particles.length + flashes.length + settles.length + lineSweeps.length
+    + comboBorders.length + allClearWaves.length + flyers.length + rings.length + banners.length > 0;
 }
 
 export function clearEffects() {
   particles.length = 0;
   flashes.length = 0;
   settles.length = 0;
-  lineLocks.length = 0;
+  cracks.length = 0;
+  rubble.length = 0;
   lineSweeps.length = 0;
   comboBorders.length = 0;
   allClearWaves.length = 0;
@@ -221,23 +317,9 @@ export function clearEffects() {
   banners.length = 0;
 }
 
-// Draw board-local placement settles, hitstop rim locks, line-clear sweeps, break flashes & shatter particles
+// Draw board-local placement settles, line-clear sweeps, break flashes, falling rubble and dust
 export function drawBoardFx(ctx, cell, bs, dt) {
   const boardPx = cell * N - (cell - bs);
-
-  for (let i = lineLocks.length - 1; i >= 0; i--) {
-    const lk = lineLocks[i];
-    lk.age += dt;
-    if (lk.age >= lk.dur) { lineLocks.splice(i, 1); continue; }
-    const a = (1 - lk.age / lk.dur) * 0.9;
-    ctx.save();
-    ctx.fillStyle = `rgba(255, 252, 232, ${(a * 0.65).toFixed(3)})`;
-    ctx.fillRect(lk.c * cell, lk.r * cell, bs, bs);
-    ctx.strokeStyle = `rgba(255, 210, 87, ${a.toFixed(3)})`;
-    ctx.lineWidth = 2.5;
-    ctx.strokeRect(lk.c * cell + 1, lk.r * cell + 1, bs - 2, bs - 2);
-    ctx.restore();
-  }
 
   for (let i = settles.length - 1; i >= 0; i--) {
     const s = settles[i];
@@ -275,6 +357,25 @@ export function drawBoardFx(ctx, cell, bs, dt) {
     ctx.fillRect(f.c * cell, f.r * cell, bs, bs);
   }
 
+  for (let i = rubble.length - 1; i >= 0; i--) {
+    const p = rubble[i];
+    p.age += dt;
+    if (p.age >= p.dur) { rubble.splice(i, 1); continue; }
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+    p.vy += p.g * dt;
+    p.rot += p.vr * dt;
+    const t = p.age / p.dur;
+    const sz = p.size * (1 - t * 0.35);
+    ctx.save();
+    ctx.globalAlpha = t < 0.5 ? 1 : (1 - t) / 0.5;
+    ctx.translate(p.x, p.y);
+    ctx.rotate(p.rot);
+    if (p.tex) ctx.drawImage(p.tex, p.sx, p.sy, 10, 10, -sz / 2, -sz / 2, sz, sz);
+    else { ctx.fillStyle = p.col; ctx.fillRect(-sz / 2, -sz / 2, sz, sz); }
+    ctx.restore();
+  }
+
   for (let i = particles.length - 1; i >= 0; i--) {
     const p = particles[i];
     p.age += dt;
@@ -292,20 +393,39 @@ export function drawBoardFx(ctx, cell, bs, dt) {
   }
 }
 
-function targetForResource(resKey) {
-  const rsEl = document.querySelector(`.rs-item[data-k="${resKey}"] img`);
-  if (rsEl) {
-    const r = rsEl.getBoundingClientRect();
-    if (r.width && r.height) return [r.left + r.width / 2, r.top + r.height / 2];
+// Mined ore always lands in the Mine Cart; Camp's totals only change when the board is banked.
+function cartTarget() {
+  const pt = cartTargetProvider?.();
+  return pt || [window.innerWidth / 2, window.innerHeight * 0.72];
+}
+
+// Four-point pixel sparkle
+function drawSparkle(ctx, x, y, r, col) {
+  ctx.fillStyle = col;
+  const w = Math.max(1.5, r * 0.22);
+  ctx.fillRect(x - r, y - w / 2, r * 2, w);
+  ctx.fillRect(x - w / 2, y - r, w, r * 2);
+  ctx.fillRect(x - w, y - w, w * 2, w * 2);
+}
+
+const SPARKLES = [[-0.62, -0.5, 0.18], [0.66, -0.28, 0.3], [0.3, 0.6, 0.42], [-0.5, 0.42, 0.52], [0.1, -0.74, 0.6]];
+
+// A freed gem swells, glitters, then settles back to size before it flies.
+function drawGemPop(ctx, f, t) {
+  const grow = t < 0.3 ? easeOut(t / 0.3) : t > 0.74 ? 1 - easeOut((t - 0.74) / 0.26) : 1;
+  const s = f.startSize + (f.popSize * 1.55 - f.startSize) * grow;
+  ctx.save();
+  ctx.imageSmoothingEnabled = false;
+  ctx.shadowColor = f.glow;
+  ctx.shadowBlur = 8 + 18 * grow;
+  ctx.drawImage(f.img, Math.round(f.x0 - s / 2), Math.round(f.y0 - s / 2), Math.round(s), Math.round(s));
+  ctx.shadowBlur = 6;
+  for (const [dx, dy, at] of SPARKLES) {
+    const k = (t - at) / 0.3;
+    if (k <= 0 || k >= 1) continue;
+    drawSparkle(ctx, f.x0 + dx * f.popSize, f.y0 + dy * f.popSize, Math.sin(k * Math.PI) * f.popSize * 0.24, '#FFFFFF');
   }
-  if (typeof cartTargetProvider === 'function') {
-    const pt = cartTargetProvider();
-    if (pt && Number.isFinite(pt[0]) && Number.isFinite(pt[1])) return pt;
-  }
-  const el = document.querySelector('#cartBar .cart') || document.getElementById('cartTrack');
-  if (!el) return [window.innerWidth / 2, window.innerHeight * 0.72];
-  const r = el.getBoundingClientRect();
-  return [r.left + r.width / 2, r.top + r.height * 0.35];
+  ctx.restore();
 }
 
 // Draw full-viewport overlay FX (flying ore arcs, shockwave rings, floating text)
@@ -391,18 +511,19 @@ export function drawOverlayFx(fxCanvas, dpr, dt) {
     const f = flyers[i];
     f.age += dt;
     if (f.age < 0) continue;
-    const t = f.age / f.dur;
+    if (f.pop && f.age < f.pop) { drawGemPop(ctx, f, f.age / f.pop); continue; }
+    const t = (f.age - f.pop) / f.dur;
     if (t >= 1) {
       if (!f.landed) {
         f.landed = true;
         if (f.onLand) f.onLand();
-        const [tx, ty] = targetForResource(f.resKey);
+        const [tx, ty] = cartTarget();
         spawnScreenRing(tx, ty, f.glow, 18, 0.25);
       }
       flyers.splice(i, 1);
       continue;
     }
-    const [tx, ty] = targetForResource(f.resKey);
+    const [tx, ty] = cartTarget();
     // Smooth continuous lift-out-and-down parabolic arc (lifts smoothly UP out of chest/block then arcs cleanly INTO the cart!)
     const u = Math.max(0, Math.min(1, t));
     const lift = f.liftY || 32;

@@ -68,6 +68,27 @@ if (missingOrMismatch === 0) {
   ok(`All ${expectedTokens.length} tokens synced 1:1 between design/tokens.json and src/styles/tokens.css`);
 }
 
+// ---- Leftovers: imports nobody uses, and sprites nobody draws ----
+const srcFiles = ['src', 'src/ui'].flatMap((dir) => fs.readdirSync(path.join(ROOT, dir))
+  .filter((f) => f.endsWith('.js')).map((f) => path.join(ROOT, dir, f)));
+const srcText = new Map(srcFiles.map((f) => [f, fs.readFileSync(f, 'utf8')]));
+let leftovers = 0;
+for (const [file, text] of srcText) {
+  for (const m of text.matchAll(/import\s*\{([^}]*)\}\s*from/g)) {
+    for (const name of m[1].split(',').map((x) => x.trim().split(' as ').pop()).filter(Boolean)) {
+      if (text.match(new RegExp(`\\b${name}\\b`, 'g')).length < 2) { fail(`Unused import ${name} in ${path.relative(ROOT, file)}`); leftovers++; }
+    }
+  }
+}
+const drawnFrom = [...srcText].filter(([f]) => !f.endsWith('assets.js')).map(([, t]) => t).join('\n') + indexHtml;
+const assetsJs = srcText.get(path.join(ROOT, 'src', 'assets.js'));
+for (const [, key, file] of assetsJs.matchAll(/^  (\w+): '(assets\/[^']+)'/gm)) {
+  const used = drawnFrom.includes(key) || (assetsJs.match(new RegExp(`'${key}'`, 'g')) || []).length > 0 || /^tool_/.test(key);
+  if (!used) { fail(`Sprite ${key} is loaded but never drawn`); leftovers++; }
+  if (!swJs.includes(`./${file}`)) { fail(`Sprite ${key} is missing from the offline list in sw.js`); leftovers++; }
+}
+if (!leftovers) ok('No unused imports or undrawn sprites, and every sprite is in the offline list');
+
 // ---- 2. Drift Ratchet on src/styles.css ----
 const stripComments = (css) => css.replace(/\/\*[\s\S]*?\*\//g, '');
 const cleanCss = stripComments(stylesCss);

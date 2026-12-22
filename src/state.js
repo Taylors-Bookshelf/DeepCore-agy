@@ -3,23 +3,26 @@
 // 1. Atomic Save Integrity: board state commits & saves BEFORE celebratory animations run (reloading mid-animation NEVER blanks a tray slot).
 // 2. Potion of Protection Integrity: triggers synchronously on cave-in, consumes Protection cleanly (prot = 0), restores undo with fresh solvable tray, clears undo, and saves atomically — zero reload soft-lock & zero infinite re-roll exploit!
 // 3. Blast Charge Integrity: collects center AND neighbor Fossils & Buried Treasure cleanly, never deleting them.
-// 4. Zero Special/Potion Points: specials & potions never add or subtract points (lines cleared by Sledgehammer score normally).
+// 4. Zero Special/Potion Points: specials & potions never add or subtract points (that includes lines completed by the Sledgehammer).
 // 5. No Missed-Day Setback: returning after any number of days away leaves map progress 100% intact.
-// 6. Banked Streak Re-Roll: charges after REROLL_STREAK clears, stays banked for the board to swap tray once.
+// 6. Rotate: clearing lines charges it (ROTATE_STREAK), one charge turns one tray piece 90 degrees clockwise.
 
 import {
   BELT_MAX, BOARD_COUNT, CORE_IDX, DROPS, GRAVITY_CHANCE, HINT_COSTS, MATS,
-  POTION_MOVES, PRISM_KEY, RECIPES, REROLL_STREAK, SCORE, TOOLS, WORKSHOP, ZONES, Z_START,
-  allClearBonus, boardLabel, boardParams, boardTag, ironRichBoards, idxOf, jOfIdx,
+  POTION_MOVES, PRISM_KEY, RECIPES, ROTATE_STREAK, SCORE, TOOLS, WORKSHOP, ZONES, Z_START,
+  allClearBonus, boardParams, boardTag, ironRichBoards, idxOf, jOfIdx,
   modifierFor, placePoints, specialHaul, starBonus, starsFromScore, stepStreak,
   toolCost, toolNeeded, zoneOfIdx,
 } from './data.js';
 import {
-  N, SHAPES, SHAPE_STRS, applyMove, bitOf, chooseNext, chooseTray, countHoles,
-  dressPiece, hasLockedHole, orePiece, pickBase, rampD, rankMoves, solveCount, wildOf,
+  N, ROTATED_SID, SHAPES, SHAPE_STRS, applyMove, bitOf, chooseNext, chooseTray, countHoles,
+  dressPiece, hasLockedHole, orePiece, pickBase, rampD, rankMoves, rotatedPiece, solveCount, wildOf,
 } from './core.js';
 import { newLife, touchStreak } from './meta.js';
-import { K_BOARD, K_LIFE, K_PROFILE, K_RUN, K_SETTINGS, lsDel, lsGet, lsSet, sanitizeBelt, sanitizeMat, validBoardSave } from './save.js';
+import {
+  K_BOARD, K_LIFE, K_PROFILE, K_RUN, K_SETTINGS, lsDel, lsGet, lsHas, lsSet, readBackup,
+  sanitizeBelt, sanitizeMat, validBoardSave, writeBackup,
+} from './save.js';
 import { analytics, pacificDay } from './analytics.js';
 import { configureAudio } from './audio.js';
 
@@ -116,11 +119,6 @@ export const G = {
 
 export function emit(event = 'change', payload = null) {
   G.listeners.forEach((fn) => { try { fn(event, payload); } catch {} });
-}
-
-export function subscribe(fn) {
-  G.listeners.add(fn);
-  return () => G.listeners.delete(fn);
 }
 
 export function beltCap() {
@@ -274,6 +272,7 @@ export function saveBoard() {
     decided: b.decided,
     over: b.over,
     caveSettled: b.caveSettled,
+    lost: b.lost || null,
     undo: b.undo,
   };
   lsSet(K_BOARD, snap);
@@ -291,33 +290,67 @@ export function getSavedBoard() {
     lsDel(K_BOARD);
     return null;
   }
-  if (b.seed !== G.run.seed || b.over) return null;
+  if (b.seed !== G.run.seed) return null;
+  // A caved-in board is only worth reopening while Lucky Dodge can still save it.
+  if (b.over && !canLuckyDodge(b)) return null;
   const hasHaul = Object.values(b.hand || {}).some((v) => v > 0);
   const engaged = !!b.touched || b.moves > 0 || !!b.reached || (b.hintsUsed || 0) > 0 || !!b.rerollUsed || !!b.dodgeUsed || hasHaul;
   if (!engaged) return null;
   return b;
 }
 
+const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+
+// Reads one long-term save. If the text is there but unusable, falls back to the last good copy.
+function loadPart(key, name, valid, report) {
+  const v = lsGet(key);
+  if (isObj(v) && valid(v)) return v;
+  if (!lsHas(key)) return null;
+  const saved = readBackup();
+  const old = saved?.[name];
+  const usable = isObj(old) && valid(old);
+  report.push({ name, recovered: usable, at: usable ? saved.at : 0 });
+  return usable ? old : null;
+}
+
+export function saveBackup() {
+  writeBackup({
+    run: G.run,
+    life: G.life,
+    profile: { bank: G.bank, belt: G.belt, fragments: G.fragments, potions: G.potions },
+  });
+}
+
+// Returns the list of damaged saves (empty when all is well) so the UI can tell the player.
 export function loadAll() {
+  const damaged = [];
   const s = lsGet(K_SETTINGS);
   if (s && typeof s === 'object') G.settings = { ...defaultSettings(), ...s };
   applySettingsToRuntime();
 
-  const l = lsGet(K_LIFE);
-  if (l && typeof l === 'object') {
+  const l = loadPart(K_LIFE, 'life', () => true, damaged);
+  if (l) {
     G.life = { ...newLife(), ...l, records: { ...newLife().records, ...(l.records || {}) } };
   }
 
-  const p = lsGet(K_PROFILE);
-  if (p && typeof p === 'object') {
+  const p = loadPart(K_PROFILE, 'profile', () => true, damaged);
+  if (p) {
     G.bank = p.bank || {};
     G.fragments = Math.max(0, Math.min(5, p.fragments || 0));
     G.potions = { luck: 0, rescue: 0, sight: 0, gravity: 0, ...(p.potions || {}) };
     G.belt = Array.isArray(p.belt) ? p.belt.slice(0, BELT_MAX) : [null, null, null];
   }
 
+  const run = loadPart(K_RUN, 'run', (r) => !!r.seed, damaged);
+  if (run && damaged.some((d) => d.name === 'run')) lsSet(K_RUN, run);
   checkDay();
   G.belt = sanitizeBelt(G.belt, beltCap());
+  saveBackup();
+  if (damaged.length) {
+    saveProfile();
+    analytics.track('save_damaged', { parts: damaged.map((d) => d.name), recovered: damaged.every((d) => d.recovered) });
+  }
+  return damaged;
 }
 
 // NO MISSED-DAY SETBACK! Refreshing on a new day only updates the daily boost & clears daily fail tilt.
@@ -495,8 +528,15 @@ export function startBoard(idx) {
   const diff = G.settings.diff || 'casual';
   const day = G.run.day || todayKey();
   const def = boardDefFor(idx, diff, day);
-  // Protection is strictly per-board
-  G.potions.rescue = 0;
+  // Protection lasts for one board. Restarting that same board keeps it.
+  const restarting = G.board?.idx === idx && !G.board.reached;
+  if (!restarting) {
+    G.potions.rescue = 0;
+    if (G.board && !G.board.over && !G.board.reached && G.board.moves > 0) trackAbandon(G.board, 'other_board');
+  }
+  if (restarting && G.board.moves > 0 && !G.board.over) {
+    analytics.track('board_restart', { idx, score: G.board.score, moves: G.board.moves, ...boardLoss(G.board) });
+  }
   const att = G.run.attempts || (G.run.attempts = {});
   att[idx] = (att[idx] || 0) + 1;
   G.life.zones[def.zone] = true;
@@ -597,6 +637,7 @@ export function restoreSavedBoard(snap) {
     decided: snap.decided !== false,
     over: !!snap.over,
     caveSettled: snap.caveSettled !== false,
+    lost: snap.lost || null,
     undo: snap.undo || null,
     startedAt: performance.now(),
     lastActAt: performance.now(),
@@ -649,6 +690,12 @@ function cloneUndo(b) {
     rerollReady: b.rerollReady,
     rerollUsed: b.rerollUsed,
   }));
+}
+
+// What leaving or losing this board right now would cost.
+export function boardLoss(b) {
+  const haul = Object.fromEntries(Object.entries(b?.hand || {}).filter(([, v]) => v > 0));
+  return { haul, haul_n: Object.values(haul).reduce((a, v) => a + v, 0), stars: starsFromScore(b?.score || 0, b?.def?.starAt || []) };
 }
 
 function mineCellSync(b, r, c, events) {
@@ -748,16 +795,19 @@ function checkCaveInAndProtectionSync(b, events) {
   const stuck = b.pieces.every((q) => !q || !canPlaceAnywhere(b.grid, q));
   if (!stuck) return;
 
+  // A charged Rotate that makes a piece fit is still a move, so the roof holds.
+  if (!b.reached && b.pieces.some((_, i) => canRotate(i, b))) {
+    events.rotateCanSave = true;
+    return;
+  }
+
   // POTION OF PROTECTION INTEGRITY FIX:
   // Execute synchronously BEFORE animations, consume Protection (rescue = 0), clear undo, deal fresh solvable tray,
   // and commit atomically to storage — zero infinite re-roll exploit and zero reload soft-lock!
   if (G.potions.rescue > 0 && !b.reached) {
     G.potions.rescue = 0; // Consumed cleanly on save!
     G.life.seen.rescue = true;
-    if (b.undo) {
-      Object.assign(b, JSON.parse(JSON.stringify(b.undo)));
-      b.undo = null;
-    }
+    if (b.undo) rewind(b);
     b.touched = true;
     b.over = false;
     b.caveSettled = true;
@@ -798,12 +848,28 @@ function checkCaveInAndProtectionSync(b, events) {
   fails[b.idx] = (fails[b.idx] || 0) + 1;
   G.life.caveIns++;
   b.over = true;
-  b.caveSettled = !canLuckyDodge(b);
+  const canDodge = canLuckyDodge(b);
+  b.lost = boardLoss(b); // Copied before the cart is emptied, so the card and analytics report the real loss.
+  b.caveSettled = !canDodge;
   if (b.caveSettled) {
     b.hand = {};
   }
   events.caveIn = true;
-  analytics.track('board_fail', { idx: b.idx, score: b.score, moves: b.moves, can_dodge: canLuckyDodge(b) });
+  analytics.track('board_fail', {
+    idx: b.idx, score: b.score, moves: b.moves, can_dodge: canDodge, play_ms: playMs(b), ...b.lost,
+  });
+}
+
+function playMs(b) {
+  return Math.round(performance.now() - (b.startedAt || performance.now()));
+}
+
+// Put the board back to before the last move, returning a spent belt item with it.
+function rewind(b) {
+  const { beltItem, ...snap } = JSON.parse(JSON.stringify(b.undo));
+  Object.assign(b, snap);
+  if (beltItem && !G.belt[beltItem.slotIdx]) G.belt[beltItem.slotIdx] = beltItem.m;
+  b.undo = null;
 }
 
 function countPlacementStat(b) {
@@ -879,7 +945,8 @@ export function placePiece(slotIdx, r0, c0) {
     streakGrew: false,
     streakDimmed: false,
     streakLost: false,
-    rerollChargedNow: false,
+    rotateChargedNow: false,
+    rotateCanSave: false,
     potionsExpired: [],
     reachedThreeStars: false,
     protectionSaved: false,
@@ -896,14 +963,14 @@ export function placePiece(slotIdx, r0, c0) {
   b.moves++;
   b.touched = true;
 
-  if (b.warmup?.active) {
+  const { rows, cols } = linesNow(b.grid);
+  const n = rows.length + cols.length;
+  if (b.warmup?.active && n > 0) {
     b.warmup = null;
     G.life.warmupDone = true;
     events.warmupCleared = true;
+    analytics.track('warmup_done');
   }
-
-  const { rows, cols } = linesNow(b.grid);
-  const n = rows.length + cols.length;
   events.lines = n;
   events.rows = rows;
   events.cols = cols;
@@ -915,13 +982,14 @@ export function placePiece(slotIdx, r0, c0) {
     b.sinceClear = 0;
     events.streakGrew = b.combo > prevCombo;
 
-    // Charge Per-Piece Streak Re-Roll cumulatively across clears (contiguous OR across shorter streaks!)
+    // Every clear charges Rotate; streaks and multi-line clears charge it twice as fast.
+    // (Fields keep their old `reroll*` names so saves from before v3.3 still load.)
     if (!b.rerollReady) {
       const chargeAdd = (b.combo >= 2 || n >= 2) ? 2 : 1;
-      b.rerollCharge = Math.min(REROLL_STREAK, (b.rerollCharge || 0) + chargeAdd);
-      if (b.rerollCharge >= REROLL_STREAK) {
+      b.rerollCharge = Math.min(ROTATE_STREAK, (b.rerollCharge || 0) + chargeAdd);
+      if (b.rerollCharge >= ROTATE_STREAK) {
         b.rerollReady = true;
-        events.rerollChargedNow = true;
+        events.rotateChargedNow = true;
       }
     }
 
@@ -1001,6 +1069,7 @@ export function placePiece(slotIdx, r0, c0) {
     b.decided = false;
     events.reachedThreeStars = true;
     saveBoard();
+    trackPlace(b, p, n);
     analytics.track('board_three_stars', { idx: b.idx, score: b.score, moves: b.moves });
     emit('place', events);
     return events;
@@ -1014,53 +1083,46 @@ export function placePiece(slotIdx, r0, c0) {
 
   // Atomic commit BEFORE any animation plays!
   saveBoard();
-  analytics.track('piece_place', {
-    idx: b.idx,
-    sid: p.sid,
-    cells: p.cells.length,
-    lines: n,
-    combo: b.combo,
-    score: b.score,
-    moves: b.moves,
-  });
+  trackPlace(b, p, n);
   emit('place', events);
   return events;
 }
 
-// Per-Piece Streak Re-Roll (when slotIdx is 0..2, re-rolls ONLY that specific piece and resets charge to 0/6!)
-// If slotIdx is omitted (legacy call), swaps all 3 tray pieces cleanly.
-export function useBankedReroll(slotIdx = null) {
+function trackPlace(b, p, lines) {
+  analytics.track('piece_place', {
+    idx: b.idx,
+    sid: p.sid,
+    cells: p.cells.length,
+    lines,
+    combo: b.combo,
+    score: b.score,
+    moves: b.moves,
+  });
+}
+
+// Single blocks and squares look the same from every side, so turning one would waste the charge.
+export const turnsIntoItself = (p) => ROTATED_SID[p.sid] === p.sid;
+
+// Allowed only when it leaves a legal move somewhere, so a turn can never cause a cave-in.
+export function canRotate(slotIdx, b = G.board) {
+  const p = b?.pieces?.[slotIdx];
+  if (!p || !b.rerollReady || turnsIntoItself(p)) return false;
+  return canPlaceAnywhere(b.grid, rotatedPiece(p))
+    || b.pieces.some((q, i) => i !== slotIdx && q && canPlaceAnywhere(b.grid, q));
+}
+
+export function rotatePiece(slotIdx) {
   const b = G.board;
-  if (!b || b.over || b.reached || !b.rerollReady) return false;
+  if (!b || b.over || b.reached || !canRotate(slotIdx, b)) return false;
+  b.pieces[slotIdx] = rotatedPiece(b.pieces[slotIdx]);
   b.rerollReady = false;
   b.rerollCharge = 0;
   b.touched = true;
   b.undo = null;
-  if (Number.isInteger(slotIdx) && slotIdx >= 0 && slotIdx < 3) {
-    const oldSid = b.pieces[slotIdx]?.sid;
-    let fresh = null;
-    let fallbackDiff = null;
-    let fallbackAny = null;
-    for (let tries = 0; tries < 12; tries++) {
-      const cand = dealOne(b);
-      if (!cand) continue;
-      if (!fallbackAny) fallbackAny = cand;
-      if (cand.sid !== oldSid) {
-        if (!fallbackDiff) fallbackDiff = cand;
-        if (canPlaceAnywhere(b.grid, cand)) {
-          fresh = cand;
-          break;
-        }
-      }
-    }
-    b.pieces[slotIdx] = fresh || fallbackDiff || fallbackAny || dealOne(b);
-  } else {
-    dealFreshTray(b);
-  }
-  G.life.rerolls = (G.life.rerolls || 0) + 1;
+  G.life.rotates = (G.life.rotates || 0) + 1;
   saveBoard();
-  analytics.track('banked_reroll_used', { idx: b.idx, slot: slotIdx, score: b.score, moves: b.moves });
-  emit('reroll', { board: b, slotIdx });
+  analytics.track('piece_rotated', { idx: b.idx, slot: slotIdx, sid: b.pieces[slotIdx].sid, score: b.score, moves: b.moves });
+  emit('rotate', { board: b, slotIdx });
   return true;
 }
 
@@ -1112,7 +1174,7 @@ export function extractorCluster(grid, r, c) {
   return out;
 }
 
-// Synchronous, atomic equipment activation (zero points for equipment itself; lines cleared by Sledgehammer score normally)
+// Synchronous, atomic equipment activation (never scores, including lines the Sledgehammer completes)
 export function useEquipment(slotIdx, target) {
   const b = G.board;
   if (!b || b.over || b.reached) return null;
@@ -1121,6 +1183,8 @@ export function useEquipment(slotIdx, target) {
 
   const events = {
     m,
+    rows: [],
+    cols: [],
     broken: [],
     haul: [],
     gems: 0,
@@ -1130,7 +1194,6 @@ export function useEquipment(slotIdx, target) {
     sledgeMoves: [],
     lines: 0,
     allClear: 0,
-    reachedThreeStars: false,
     protectionSaved: false,
     protLine: null,
     caveIn: false,
@@ -1184,10 +1247,11 @@ export function useEquipment(slotIdx, target) {
       if (canFall) break;
     }
     if (!canFall) return { empty: true, msg: 'Those columns are already settled at the bottom.' };
+    // The only item that can cause a cave-in, so a rescue can rewind it and hand it back.
+    b.undo = { ...cloneUndo(b), beltItem: { slotIdx, m } };
     G.belt[slotIdx] = null;
     G.life.seen.sledgehammer = true;
     b.touched = true;
-    b.undo = null;
     for (const cc of cols) {
       let dst = N - 1;
       for (let rr = N - 1; rr >= 0; rr--) {
@@ -1204,6 +1268,8 @@ export function useEquipment(slotIdx, target) {
     const { rows, cols: fullCols } = linesNow(b.grid);
     const n = rows.length + fullCols.length;
     events.lines = n;
+    events.rows = rows;
+    events.cols = fullCols;
     if (n > 0) {
       const kill = new Set();
       rows.forEach((y) => { for (let x = 0; x < N; x++) kill.add(y * N + x); });
@@ -1235,15 +1301,7 @@ export function useEquipment(slotIdx, target) {
     checkAllClearSync(b, events, false);
   }
 
-  const stars = starsFromScore(b.score, b.def.starAt);
-  if (b.def.starAt.length && stars >= 3) {
-    b.reached = true;
-    b.decided = false;
-    events.reachedThreeStars = true;
-  } else {
-    checkCaveInAndProtectionSync(b, events);
-  }
-
+  checkCaveInAndProtectionSync(b, events);
   saveBoard();
   analytics.track('equipment_used', { m, idx: b.idx, score: b.score });
   emit('equipment_used', events);
@@ -1338,7 +1396,8 @@ export function bankCurrentBoard() {
   saveProfile();
   clearBoardSave();
   G.board = null;
-  analytics.track('board_complete', { idx, tag: boardTag(idx), stars, score: b.score, totalPts });
+  saveBackup();
+  analytics.track('board_complete', { idx, tag: boardTag(idx), stars, score: b.score, totalPts, moves: b.moves, play_ms: playMs(b), haul });
   emit('board_banked', { idx, stars, totalPts, haul });
   return { idx, stars, totalPts, haul };
 }
@@ -1353,10 +1412,10 @@ export function useLuckyDodge() {
   if (!b || !b.over || !canLuckyDodge(b)) return false;
   const before = { ...b.hand };
   b.dodgeUsed = true;
-  Object.assign(b, JSON.parse(JSON.stringify(b.undo)));
-  b.undo = null;
+  rewind(b);
   b.touched = true;
   b.over = false;
+  b.lost = null;
   b.caveSettled = true;
   // Half the board haul (rounded in player's favor), minimum 1 item fee
   let totalGiven = 0;
@@ -1383,7 +1442,12 @@ export function useLuckyDodge() {
   return true;
 }
 
+function trackAbandon(b, via) {
+  analytics.track('board_abandon', { idx: b.idx, via, score: b.score, moves: b.moves, play_ms: playMs(b), ...boardLoss(b) });
+}
+
 export function abandonBoard() {
+  if (G.board?.over) trackAbandon(G.board, 'cave_in');
   G.potions.rescue = 0;
   clearBoardSave();
   G.board = null;
@@ -1404,6 +1468,7 @@ export function forgeNextTool() {
   G.life.seen['tool_' + TOOLS[nextTier].id] = true;
   saveRun();
   saveProfile();
+  saveBackup();
   analytics.track('tool_forged', { tier: nextTier, id: TOOLS[nextTier].id });
   emit('tool_forged', { tier: nextTier, tool: TOOLS[nextTier], zone: ZONES[nextTier] });
   return { ok: true, tier: nextTier, tool: TOOLS[nextTier], zone: ZONES[nextTier] };
@@ -1418,6 +1483,7 @@ export function forgePrismKey() {
   G.life.seen.prism_key = true;
   saveRun();
   saveProfile();
+  saveBackup();
   analytics.track('prism_key_forged', { days: G.run.days });
   emit('prism_key_forged', PRISM_KEY);
   return { ok: true };
@@ -1440,6 +1506,7 @@ export function buildWorkshopItem(id) {
   G.belt = sanitizeBelt(G.belt, beltCap());
   saveRun();
   saveProfile();
+  saveBackup();
   analytics.track('workshop_built', { id });
   emit('workshop_built', { id, item: w });
   return { ok: true, item: w };
@@ -1459,6 +1526,7 @@ export function craftRecipe(m) {
   G.life.specialsCrafted++;
   G.life.seen[rc.m] = true;
   saveProfile();
+  saveBackup();
   analytics.track('item_crafted', { m: rc.m, kind: rc.kind });
   emit('item_crafted', { m: rc.m, slot, rc });
   return { ok: true, slot, rc };
@@ -1505,6 +1573,7 @@ export function completeAncientCore(playerName = 'Miner') {
   clearBoardSave();
   saveRun();
   saveProfile();
+  saveBackup();
   analytics.track('core_completed', { fragments: G.fragments, total, stars, days });
   emit('core_completed', { fragments: G.fragments, total, stars, days });
 }

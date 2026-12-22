@@ -10,26 +10,59 @@ export const K_BOARD = 'deepcore-agy-board';
 export const K_LIFE = 'deepcore-agy-life';
 export const K_SETTINGS = 'deepcore-agy-settings';
 
+// Last good copy of the long-term progress, and the raw text of any save that could not be read.
+export const K_BACKUP = 'deepcore-agy-backup';
+const DAMAGED_SUFFIX = '-damaged';
+
 let suppressWrites = false;
+let writeFailed = false;
+let problemHandler = null;
+
+// The UI registers one handler: called with 'write_failed' the first time a save cannot be written.
+export function onStorageProblem(fn) {
+  problemHandler = fn;
+}
 
 export function setSuppressWrites(flag) {
   suppressWrites = !!flag;
 }
 
 export function lsGet(key) {
+  let raw = null;
   try {
-    const raw = localStorage.getItem(key);
+    raw = localStorage.getItem(key);
     return raw ? JSON.parse(raw) : null;
   } catch {
+    // Never let the next write destroy a save we could not read.
+    if (raw) { try { localStorage.setItem(key + DAMAGED_SUFFIX, raw); } catch {} }
     return null;
   }
+}
+
+export function lsHas(key) {
+  try { return !!localStorage.getItem(key); } catch { return false; }
+}
+
+export function writeBackup(parts) {
+  lsSet(K_BACKUP, { at: Date.now(), ...parts });
+}
+
+export function readBackup() {
+  const b = lsGet(K_BACKUP);
+  return b && typeof b === 'object' && !Array.isArray(b) ? b : null;
 }
 
 export function lsSet(key, val) {
   if (suppressWrites) return;
   try {
     localStorage.setItem(key, JSON.stringify(val));
-  } catch {}
+    writeFailed = false;
+  } catch {
+    if (!writeFailed) {
+      writeFailed = true;
+      if (problemHandler) problemHandler('write_failed');
+    }
+  }
 }
 
 export function lsDel(key) {

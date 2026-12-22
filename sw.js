@@ -1,4 +1,4 @@
-const CACHE_NAME = 'deepcore-agy-v3-2-0';
+const CACHE_NAME = 'deepcore-agy-v3-3-0';
 const CORE_ASSETS = [
   './',
   './index.html',
@@ -29,14 +29,12 @@ const CORE_ASSETS = [
   './src/ui/render.js',
   './src/ui/drag.js',
   './src/ui/board.js',
-  './src/ui/cartScene.js',
   './src/ui/map.js',
   './src/ui/craft.js',
   './src/ui/screens.js',
   './src/ui/onboarding.js',
   './assets/sprites/blocks/block_topsoil.png',
   './assets/sprites/blocks/block_dirt.png',
-  './assets/sprites/blocks/block_wood.png',
   './assets/sprites/blocks/block_limestone.png',
   './assets/sprites/blocks/block_slate.png',
   './assets/sprites/blocks/block_granite.png',
@@ -78,20 +76,11 @@ const CORE_ASSETS = [
   './assets/sprites/tools/tool_steel.png',
   './assets/sprites/tools/tool_diamond.png',
   './assets/sprites/hud/hud_anvil.png',
-  './assets/sprites/hud/hud_map.png',
-  './assets/sprites/hud/hud_sound.png',
-  './assets/sprites/hud/hud_settings.png',
   './assets/sprites/hud/hud_hint.png',
   './assets/sprites/hud/hud_home.png',
   './assets/sprites/hud/hud_star.png',
   './assets/sprites/hud/hud_satchel.png',
-  './assets/sprites/hud/hud_backpack.png',
-  './assets/sprites/hud/hud_guide.png',
   './assets/sprites/hud/hud_cart.png',
-  './assets/sprites/hud/hud_cart_back.png',
-  './assets/sprites/hud/hud_cart_front.png',
-  './assets/sprites/hud/hud_rubble.png',
-  './assets/sprites/hud/hud_exit.png',
 ];
 
 self.addEventListener('install', (event) => {

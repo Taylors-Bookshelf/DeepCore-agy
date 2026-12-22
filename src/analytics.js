@@ -7,6 +7,9 @@ const K_AID = 'deepcore-agy-aid';
 const K_OPT = 'deepcore-agy-analytics';
 const K_FIRST = 'deepcore-agy-first';
 const K_SESS = 'deepcore-agy-sessions';
+const K_QUEUE = 'deepcore-agy-unsent';
+const MAX_UNSENT = 300;
+const BATCH_MAX = 40; // stays under the 64 KB browsers allow for sends that outlive the page
 const SESSION_GAP = 30 * 60 * 1000;
 
 const getLS = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
@@ -79,6 +82,14 @@ export function track(event, props = {}) {
   else if (!state.timer) state.timer = setTimeout(() => flush(false), 8000);
 }
 
+function keepUnsent() {
+  state.queue = state.queue.slice(-MAX_UNSENT);
+  setLS(K_QUEUE, JSON.stringify(state.queue));
+}
+function dropUnsent() {
+  try { localStorage.removeItem(K_QUEUE); } catch {}
+}
+
 export function flush(unloading = false) {
   clearTimeout(state.timer);
   state.timer = 0;
@@ -86,12 +97,21 @@ export function flush(unloading = false) {
     state.queue = [];
     return;
   }
-  const body = JSON.stringify({ api_key: CONFIG.posthogKey, batch: state.queue });
+  // Offline play is normal here, so hold events until there is a connection.
+  if (navigator.onLine === false) { keepUnsent(); return; }
+  const waiting = state.queue;
   state.queue = [];
+  dropUnsent();
+  for (let i = 0; i < waiting.length; i += BATCH_MAX) sendBatch(waiting.slice(i, i + BATCH_MAX), unloading);
+}
+
+function sendBatch(batch, unloading) {
+  const body = JSON.stringify({ api_key: CONFIG.posthogKey, batch });
   const url = (CONFIG.posthogHost || 'https://us.i.posthog.com').replace(/\/$/, '') + '/batch/';
   try {
     if (unloading && navigator.sendBeacon && navigator.sendBeacon(url, new Blob([body], { type: 'text/plain' }))) return;
-    fetch(url, { method: 'POST', body, keepalive: true, headers: { 'content-type': 'text/plain' } }).catch(() => {});
+    fetch(url, { method: 'POST', body, keepalive: unloading, headers: { 'content-type': 'text/plain' } })
+      .catch(() => { state.queue = batch.concat(state.queue); keepUnsent(); });
   } catch {}
 }
 
@@ -120,6 +140,7 @@ function startSession(reason) {
     vw: typeof innerWidth !== 'undefined' ? innerWidth : 0,
     vh: typeof innerHeight !== 'undefined' ? innerHeight : 0,
     dpr: typeof devicePixelRatio !== 'undefined' ? devicePixelRatio : 1,
+    installed: typeof matchMedia === 'function' && (matchMedia('(display-mode: standalone)').matches || navigator.standalone === true),
     touch: typeof navigator !== 'undefined' ? navigator.maxTouchPoints > 0 : false,
   });
 }
@@ -148,6 +169,10 @@ if (typeof document !== 'undefined') {
   addEventListener('unhandledrejection', (e) => track('js_error', {
     message: 'promise: ' + String(e.reason?.message || e.reason || '').slice(0, 200),
   }));
+  if (canSendNetwork()) {
+    try { state.queue = JSON.parse(getLS(K_QUEUE) || '[]').slice(-MAX_UNSENT); } catch {}
+  }
+  addEventListener('online', () => flush(false));
   startSession('open');
 }
 
@@ -162,7 +187,7 @@ export const analytics = {
   canConfigure: () => !!CONFIG.posthogKey && !dnt,
   setOptOut(off) {
     setLS(K_OPT, off ? 'off' : 'on');
-    if (off) state.queue = [];
+    if (off) { state.queue = []; dropUnsent(); }
   },
   buffer: state.buffer,
 };

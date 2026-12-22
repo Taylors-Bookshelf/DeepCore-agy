@@ -54,10 +54,13 @@ html, body {
   user-select: none;
   -webkit-user-select: none;
 }
-
+/* The page itself never scrolls, and nothing inside it is position: fixed. After an iPhone turns to
+   landscape and back, iOS can draw fixed layers in the right place while touches still land where the
+   layers used to be (WebKit bug 254861). Absolute layers in a still page cannot come apart like that. */
+html { overflow: hidden; }
+body { position: relative; overflow: hidden; touch-action: manipulation; }
 .pix,
 #boardCanvas,
-.map-canvas,
 .fx-canvas,
 .ghost-canvas,
 .tray-slot canvas,
@@ -65,6 +68,8 @@ html, body {
   image-rendering: pixelated;
   image-rendering: crisp-edges;
 }
+
+button, input, textarea, select { font-family: inherit; }
 
 [hidden] {
   display: none !important;
@@ -149,9 +154,7 @@ html, body {
 .sound-trigger.muted { color: var(--fg-muted); }
 .sound-trigger.muted .wv { display: none; }
 .sound-trigger.muted .mx { display: inline; stroke: #FF8A7A; }
-
-.ui-card,
-.wood-plaque {
+.ui-card {
   background: var(--panel);
   border: 0;
   border-radius: var(--r-lg);
@@ -208,16 +211,6 @@ html, body {
   align-items: center;
   gap: 10px;
 }
-.belt-div {
-  width: 1px;
-  height: 30px;
-  background: rgba(255, 255, 255, 0.2);
-  flex: none;
-}
-.belt-reroll-side {
-  display: flex;
-  align-items: center;
-}
 .belt-pouch {
   width: 46px;
   height: 46px;
@@ -236,10 +229,6 @@ html, body {
 }
 .belt-pouch:hover { filter: brightness(1.1); }
 .belt-pouch.selected { box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.4), 0 0 0 2px var(--gold); }
-.belt-pouch.armed {
-  box-shadow: inset 0 0 0 2px var(--gold), 0 0 10px rgba(255, 210, 87, 0.58);
-  transform: translateY(-2px);
-}
 @keyframes beltCraftPop {
   0% { transform: scale(0.72); filter: brightness(1.65); }
   60% { transform: scale(1.12); filter: brightness(1.3); }
@@ -287,45 +276,6 @@ html, body {
   color: var(--gold);
 }
 
-.belt-pouch-reroll {
-  width: 48px;
-  height: 48px;
-  padding: 0;
-  border-radius: var(--r-lg);
-  border: 1.5px solid rgba(255, 210, 87, 0.65);
-  background: rgba(255, 210, 87, 0.14);
-  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.25);
-  display: inline-flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  position: relative;
-  transition: transform 70ms ease, filter 100ms ease;
-}
-.belt-pouch-reroll.ready {
-  border-color: var(--gold);
-  background: rgba(255, 210, 87, 0.24);
-  box-shadow: 0 0 10px rgba(255, 210, 87, 0.38);
-}
-.belt-pouch-reroll:disabled { opacity: 0.52; cursor: default; }
-.belt-pouch-reroll.used { opacity: 0.34; filter: grayscale(0.8); }
-.reroll-ic { width: 26px; height: 26px; display: block; }
-.reroll-pips {
-  position: absolute;
-  bottom: 3px;
-  display: flex;
-  gap: 3px;
-}
-.reroll-pips i {
-  width: 5px;
-  height: 3px;
-  background: rgba(255, 255, 255, 0.26);
-  border-radius: var(--r-xs);
-  display: block;
-}
-.reroll-pips i.on { background: var(--gold); }
-
 /* ---------- Subtle Glows & TRUE Reduce Motion (ZERO 0.01ms strobe!) ---------- */
 @keyframes prismPulse {
   0%, 100% { filter: drop-shadow(0 0 4px rgba(192, 132, 252, 0.85)); }
@@ -363,7 +313,6 @@ html, body {
   html:not([data-reduce-motion="true"]) .glow-prism { animation: prismPulse 2.6s ease-in-out infinite; }
   html:not([data-reduce-motion="true"]) .glow-ruby  { animation: rubyPulse 2.4s ease-in-out infinite; }
   html:not([data-reduce-motion="true"]) .glow-emerald { animation: emeraldPulse 2.4s ease-in-out infinite; }
-  html:not([data-reduce-motion="true"]) .glow-special { animation: specialPulse 2.2s ease-in-out infinite; }
   html:not([data-reduce-motion="true"]) .camp-tap-cue { animation: campCueBob 2s ease-in-out infinite; }
   html:not([data-reduce-motion="true"]) .board-well.shaking { animation: boardShake 180ms linear 1; }
 }
@@ -383,7 +332,7 @@ html[data-reduce-motion="true"] *::after {
 
 /* ---------- Screen Containers ---------- */
 .screen {
-  position: fixed;
+  position: absolute;
   inset: 0;
   display: flex;
   flex-direction: column;
@@ -396,7 +345,7 @@ html[data-reduce-motion="true"] *::after {
 }
 
 .boot-veil {
-  position: fixed;
+  position: absolute;
   inset: 0;
   z-index: var(--z-boot);
   background: var(--ground);
@@ -410,7 +359,7 @@ html[data-reduce-motion="true"] *::after {
 .boot-sub { font-size: 0.95rem; color: var(--fg-muted); margin-top: 6px; }
 
 .rotate-overlay {
-  position: fixed;
+  position: absolute;
   inset: 0;
   z-index: var(--z-rotate);
   background: rgba(34, 38, 46, 0.96);
@@ -428,18 +377,13 @@ html[data-reduce-motion="true"] *::after {
 .btn-lg { width: 100%; padding: 12px 16px; font-size: calc(17px * var(--ts)); }
 .btn-md { padding: 10px 14px; font-size: calc(15px * var(--ts)); }
 .btn-sm { padding: 7px 12px; font-size: calc(13.5px * var(--ts)); min-height: var(--tap-min); min-width: var(--tap-min); }
-.btn-blocked {
-  border: 1px solid rgba(255, 210, 87, 0.55);
-  color: var(--gold);
-  background: var(--inset);
-}
+/* Cannot be used yet: too little ore, or no free belt slot */
+.is-short { opacity: 0.55; }
 .btn-danger {
   background: var(--danger);
   color: var(--fg);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), inset 0 -2px 0 var(--danger-deep);
 }
-.btn-ic { width: 18px; height: 18px; }
-.btn-ic-sm { width: 16px; height: 16px; }
 .btn-row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; width: 100%; }
 .btn-sub { display: block; font-size: 0.78rem; font-weight: 600; opacity: 0.9; }
 
@@ -718,8 +662,8 @@ html[data-reduce-motion="true"] *::after {
   transition: transform 140ms ease;
 }
 .rs-item.zero { opacity: 1; }
-.rs-item.zero img { filter: brightness(0) invert(0.9) opacity(0.32); }
-.rs-item.zero .rs-val { color: rgba(220, 226, 238, 0.42); }
+.rs-item.zero img { filter: brightness(0) invert(0.9) opacity(0.5); }
+.rs-item.zero .rs-val { color: rgba(220, 226, 238, 0.6); }
 .rs-item.gate-target::after {
   content: "";
   position: absolute;
@@ -910,7 +854,7 @@ html[data-reduce-motion="true"] *::after {
   background: var(--panel);
   box-shadow: inset 0 0 0 1px var(--panel-line);
   overflow: hidden;
-  cursor: default;
+  cursor: pointer;
   color: var(--fg);
 }
 #cartBar .rail {
@@ -941,6 +885,9 @@ html[data-reduce-motion="true"] *::after {
   height: 22px;
   transition: left 0.45s ease-out;
 }
+#cartBar .cart.bump { animation: cartBump 0.26s ease-out; }
+@keyframes cartBump { 35% { transform: translateY(2px) scale(1.12, 0.9); } 70% { transform: translateY(-2px); } }
+#cartBar.leaving .cart, #cartBar.leaving .load { left: calc(100% - 42px) !important; opacity: 0.15; transition: left 0.45s ease-in, opacity 0.15s 0.34s; }
 #cartBar .door {
   right: 8px;
   bottom: 4px;
@@ -953,15 +900,11 @@ html[data-reduce-motion="true"] *::after {
   transform: translateX(-50%);
   font-size: calc(12px * var(--ts));
   line-height: 1;
-  color: var(--gold);
-  text-shadow: 0 0 6px rgba(255, 210, 87, 0.75);
+  color: var(--fg-muted);
   transition: color 0.3s, text-shadow 0.3s;
   pointer-events: none;
 }
-#cartBar .mk.got {
-  color: var(--fg-muted);
-  text-shadow: none;
-}
+#cartBar .mk.got { color: var(--gold); text-shadow: 0 0 6px rgba(255, 210, 87, 0.75); }
 #cartBar .fly {
   position: absolute;
   bottom: 11px;
@@ -1017,7 +960,6 @@ html[data-reduce-motion="true"] *::after {
   transition: opacity 0.35s;
   pointer-events: none;
 }
-#cartBar.off .cart,
 #cartBar.off .door,
 #cartBar.off .rail,
 #cartBar.off .ties {
@@ -1045,76 +987,57 @@ html[data-reduce-motion="true"] *::after {
   .hint-word { display: inline; }
 }
 
-/* Anchored 2x3 "In Cart · Haul" Popover */
-.haul-pop {
+/* Small card for a tapped belt item or the Mine Cart */
+.board-card {
   position: absolute;
-  bottom: 96px;
   z-index: var(--z-popover);
-  width: 174px;
+  width: min(272px, calc(100% - 20px));
+  padding: 12px 14px 14px;
   background: var(--panel);
   border: 1.5px solid var(--gold);
   border-radius: var(--r-lg);
-  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.54);
-  padding: 6px 8px;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.55);
   color: var(--fg);
-  transform: translateX(-50%);
+  animation: boardCardIn 0.14s ease-out;
 }
-.haul-pop .caret {
+@keyframes boardCardIn { from { opacity: 0; transform: translateY(6px); } }
+.bc-head { display: flex; align-items: center; gap: 10px; min-height: 32px; padding-right: 32px; }
+.bc-head img { width: 32px; height: 32px; flex: none; }
+.bc-head strong { font-family: var(--font-display); font-weight: 400; font-size: calc(23px * var(--ts)); line-height: 1.05; }
+.bc-x {
   position: absolute;
-  bottom: -6px;
-  left: 50%;
-  width: 10px;
-  height: 10px;
+  top: 2px;
+  right: 2px;
+  width: var(--tap-min);
+  height: var(--tap-min);
+  border: 0;
+  background: transparent;
+  color: var(--fg-muted);
+  font-size: calc(22px * var(--ts));
+  cursor: pointer;
+}
+.bc-body { margin-top: 6px; font-size: calc(14px * var(--ts)); line-height: 1.38; }
+.bc-body p, .bc-foot { margin: 0; }
+.bc-foot { margin-top: 8px; font-size: calc(13px * var(--ts)); line-height: 1.35; color: var(--fg-muted); }
+.bc-act { width: 100%; margin-top: 12px; }
+.bc-chips { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px 10px; }
+.bc-chip { display: flex; align-items: center; gap: 6px; font-size: calc(13px * var(--ts)); white-space: nowrap; }
+.bc-chip img { width: 22px; height: 22px; flex: none; }
+.bc-chip b { font-family: var(--font-display); font-weight: 400; font-size: calc(20px * var(--ts)); line-height: 1; color: var(--gold); }
+.bc-caret {
+  position: absolute;
+  bottom: -7px;
+  width: 12px;
+  height: 12px;
   background: var(--panel);
   border-right: 1.5px solid var(--gold);
   border-bottom: 1.5px solid var(--gold);
   transform: translateX(-50%) rotate(45deg);
 }
-.haul-title {
-  font-family: var(--font-ui);
-  font-size: calc(10px * var(--ts));
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--gold);
-  margin-bottom: 5px;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-.haul-x {
-  background: transparent;
-  border: 0;
-  color: var(--fg-muted);
-  font-size: calc(16px * var(--ts));
-  font-weight: 700;
-  min-width: 32px;
-  min-height: 32px;
-  padding: 0 4px;
-  cursor: pointer;
-  line-height: 1;
-}
-.haul-items {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 5px 6px;
-}
-.haul-items.empty { display: block; }
-.haul-empty { font-size: calc(11.5px * var(--ts)); color: var(--fg-muted); }
-.haul-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  font-family: var(--font-display);
-  font-size: calc(16.5px * var(--ts));
-  color: var(--fg);
-  line-height: 1;
-}
-.haul-chip img { width: 15px; height: 15px; }
 
 /* Center-Stage Fossil & Open Buried Treasure Discovery Overlay */
 .special-reveal-ov {
-  position: fixed;
+  position: absolute;
   inset: 0;
   z-index: var(--z-reveal);
   background: radial-gradient(circle at 50% 42%, rgba(255, 210, 87, 0.24) 0%, rgba(16, 20, 28, 0.78) 64%);
@@ -1339,10 +1262,11 @@ html[data-reduce-motion="true"] *::after {
 }
 .pot-pill img { width: 14px; height: 14px; }
 
-/* Row 6: 3-Piece Tray with Per-Piece Top-Right Corner Streak Re-Roll Icon (44x44 tap target + crisp 24x24 box) */
+/* Row 6: 3-Piece Tray with a Rotate button (44x44 tap target, 24x24 box) */
 .piece-tray { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .tray-slot {
   height: 98px;
+  padding: 6px 28px 6px 6px;
   background: var(--slot);
   box-shadow: inset 0 0 0 1px var(--panel-line), inset 0 2px 5px rgba(0, 0, 0, 0.30);
   display: flex;
@@ -1353,7 +1277,7 @@ html[data-reduce-motion="true"] *::after {
   position: relative;
   transition: box-shadow 140ms ease, opacity 140ms ease;
 }
-/* Only dim the piece canvas — NEVER dim the glowing Streak Re-Roll button! */
+/* Only dim the piece canvas — never the Rotate button */
 .tray-slot.nofit canvas { opacity: 0.4; }
 .tray-slot.hint { box-shadow: inset 0 0 0 2px var(--gold), 0 0 10px rgba(255, 210, 87, 0.45); }
 .tray-slot.warmup-glow { box-shadow: inset 0 0 0 2px var(--emerald), 0 0 10px rgba(134, 239, 172, 0.5); }
@@ -1365,7 +1289,7 @@ html[data-reduce-motion="true"] *::after {
 }
 .tray-slot.drop canvas { animation: pieceDropIn 420ms cubic-bezier(0.22, 0.85, 0.36, 1) both; }
 
-.slot-reroll {
+.slot-rotate {
   position: absolute;
   top: 0;
   right: 0;
@@ -1380,7 +1304,8 @@ html[data-reduce-motion="true"] *::after {
   cursor: pointer;
   z-index: var(--z-interactive);
 }
-.slot-reroll:disabled { cursor: default; }
+.slot-rotate[aria-disabled="true"] { cursor: default; }
+.no-rotate .slot-rotate { visibility: hidden; }
 .sr-box {
   position: relative;
   width: 24px;
@@ -1393,7 +1318,7 @@ html[data-reduce-motion="true"] *::after {
   justify-content: center;
   overflow: hidden;
 }
-.slot-reroll .sr-fill {
+.slot-rotate .sr-fill {
   position: absolute;
   left: 0;
   right: 0;
@@ -1403,13 +1328,13 @@ html[data-reduce-motion="true"] *::after {
   opacity: 0.46;
   transition: height 220ms ease;
 }
-.slot-reroll svg { position: relative; z-index: var(--z-layout); width: 15px; height: 15px; color: #9BA5B8; }
-.slot-reroll.ready .sr-box {
+.slot-rotate svg { position: relative; z-index: var(--z-layout); width: 15px; height: 15px; color: #9BA5B8; }
+.slot-rotate.ready .sr-box {
   border-color: var(--gold);
   background: rgba(255, 210, 87, 0.24);
   box-shadow: 0 0 8px rgba(255, 210, 87, 0.58);
 }
-.slot-reroll.ready svg { color: var(--gold); }
+.slot-rotate.ready svg { color: var(--gold); }
 
 /* ---------- TABLET HOME & REFERENCE DIALOG SCALING (640px+) ---------- */
 @media (min-width: 640px) {
@@ -1431,7 +1356,7 @@ html[data-reduce-motion="true"] *::after {
   }
   .tm-next { display: inline; font-size: calc(12px * var(--ts)); }
   .cart-scene-wrap { height: 48px; }
-  .tray-slot { height: 124px; }
+  .tray-slot { height: 124px; padding: 8px 32px 8px 8px; }
   .board-belt-wrap { min-height: 58px; padding: 6px 10px; }
   .map-inner { max-width: 600px; }
 }
@@ -1503,6 +1428,11 @@ html[data-reduce-motion="true"] *::after {
   .tray-slot { height: 96px; }
 }
 
+/* ---------- TALL PHONES: spend the spare height on the tray ---------- */
+@media (min-height: 800px) and (max-width: 639px) and (orientation: portrait) {
+  .tray-slot { height: 126px; padding: 30px 8px 8px; }
+}
+
 /* ---------- COMPACT PHONE SE (375x667) TUNING ---------- */
 @media (max-height: 700px) and (orientation: portrait) {
   .board-layout { padding: 4px 8px 12px; gap: 4px; }
@@ -1531,10 +1461,12 @@ html[data-reduce-motion="true"] *::after {
   #cartBar .load { bottom: 21px; width: 28px; font-size: calc(10px * var(--ts)); }
   #cartBar .mk, #cartBar .fly { bottom: 8px; font-size: calc(10px * var(--ts)); }
   #cartBar .exit { right: 16px; bottom: 8px; }
-  .tray-slot { height: 78px; padding: 10px 18px 2px 2px; }
+  .tray-slot { height: 78px; padding: 4px 25px 4px 4px; }
   .sr-box { width: 20px; height: 20px; }
-  .slot-reroll svg { width: 13px; height: 13px; }
-  .cave-in-overlay { position: fixed; inset: 0; z-index: var(--z-reveal); border-radius: 0; padding: 18px; }
+  .slot-rotate svg { width: 13px; height: 13px; }
+  /* Step out of the small board so the card covers the whole screen */
+  .board-well:has(.cave-in-overlay:not([hidden])) { position: static; }
+  .cave-in-overlay { position: absolute; inset: 0; z-index: var(--z-reveal); border-radius: 0; padding: 18px; }
 }
 
 /* ---------- MAP & CAMP SCREEN (Map 1 · Tiled Strata Accordion + Compact Surface Camp 3) ---------- */
@@ -1868,17 +1800,6 @@ html[data-reduce-motion="true"] *::after {
   height: 100%;
   display: block;
 }
-.strata-unlit-lbl {
-  position: relative;
-  z-index: var(--z-layout);
-  font-family: var(--font-ui);
-  font-size: calc(15px * var(--ts));
-  font-weight: 700;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: rgba(220, 228, 242, 0.60);
-  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.90);
-}
 
 /* Non-Modal Anchored Map Board Popover Card (Card B) */
 .map-pop-card {
@@ -1982,7 +1903,7 @@ html[data-reduce-motion="true"] *::after {
 .mp-pips { display: inline-flex; gap: 2.5px; align-items: center; }
 .mp-pip { width: 8px; height: 3px; border-radius: var(--r-xs); background: rgba(255, 255, 255, 0.16); display: block; }
 .mp-pip.on.common { background: var(--emerald); }
-.mp-pip.on.ordinary { background: var(--gold); }
+.mp-pip.on.uncommon { background: var(--gold); }
 .mp-pip.on.rare { background: var(--teal); }
 .mp-rar {
   font-size: calc(9.5px * var(--ts));
@@ -1993,15 +1914,15 @@ html[data-reduce-motion="true"] *::after {
   text-align: right;
 }
 .mp-rar.common { color: var(--emerald); }
-.mp-rar.ordinary { color: var(--gold); }
+.mp-rar.uncommon { color: var(--gold); }
 .mp-rar.rare { color: var(--teal); }
 .mp-enter {
   width: 100%;
   min-height: var(--tap-min);
   border-radius: var(--r-md);
   border: 0;
-  background: linear-gradient(180deg, #FFE07D 0%, var(--gold-deep) 100%);
-  color: #1F1503;
+  background: var(--gold);
+  color: var(--on-gold);
   font-family: var(--font-ui);
   font-size: calc(14px * var(--ts));
   font-weight: 800;
@@ -2306,6 +2227,7 @@ html[data-reduce-motion="true"] *::after {
 /* ---------- ANCIENT CORE FINALE ---------- */
 .screen-core { background: #0D0614; padding-bottom: 0; }
 .core-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.core-back { position: relative; z-index: var(--z-layout); align-self: flex-start; margin: 10px 0 0 12px; }
 .core-hint {
   position: relative;
   z-index: var(--z-layout);
@@ -2350,7 +2272,7 @@ html[data-reduce-motion="true"] *::after {
 
 /* ---------- NON-OBTRUSIVE ANCHORED SOUND POPOVER ---------- */
 .sound-pop {
-  position: fixed;
+  position: absolute;
   z-index: var(--z-toast);
   width: 252px;
   padding: 14px 16px;
@@ -2489,8 +2411,9 @@ dialog.px-dialog::backdrop {
   user-select: text; -webkit-user-select: text;
 }
 .field-label { font-size: 0.84rem; font-weight: 700; color: var(--fg-muted); }
-
-.result-card, .node-card, .ask-card, .forge-card {
+.result-card,
+.ask-card,
+.forge-card {
   padding: 18px;
   display: flex;
   flex-direction: column;
@@ -2618,10 +2541,10 @@ dialog.px-dialog::backdrop {
 .log-cell small { font-family: var(--font-num); font-size: 0.74rem; color: var(--fg-muted); }
 
 /* ---------- FX, Drag Ghost & Toast ---------- */
-.fx-canvas { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: var(--z-fx); }
-.ghost-canvas { position: fixed; top: 0; left: 0; pointer-events: none; z-index: var(--z-ghost); will-change: transform; filter: drop-shadow(0 8px 10px rgba(0, 0, 0, 0.55)); }
+.fx-canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: var(--z-fx); }
+.ghost-canvas { position: absolute; top: 0; left: 0; pointer-events: none; z-index: var(--z-ghost); will-change: transform; filter: drop-shadow(0 8px 10px rgba(0, 0, 0, 0.55)); }
 .toast {
-  position: fixed;
+  position: absolute;
   left: 50%;
   top: calc(env(safe-area-inset-top, 0px) + 56px);
   transform: translateX(-50%);
@@ -2640,5 +2563,6 @@ dialog.px-dialog::backdrop {
   pointer-events: none;
 }
 body[data-screen="map"] .toast {
-  top: calc(env(safe-area-inset-top, 0px) + 104px);
+  top: auto;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 20px);
 }

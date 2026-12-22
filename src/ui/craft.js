@@ -14,6 +14,7 @@ import {
   swapBeltSlots,
 } from '../state.js';
 import { SND, buzz } from '../audio.js';
+import { analytics } from '../analytics.js';
 import { showToast } from './onboarding.js';
 
 const PIXEL_LOCK_SVG = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
@@ -321,7 +322,7 @@ export function createCraftController(nav) {
         const slowsNext = nextTier > 0 && Object.keys(rc.cost).some((k) => (nextToolCost[k] || 0) > 0);
         const warnPill = slowsNext ? `<span class="slows-tool-pill">Slows ${nextToolLabel} tools</span>` : '';
         const btnLabel = blockedByBelt ? 'Belt Full' : verb;
-        const btnCls = can ? 'px-btn-gold btn-sm' : (blockedByBelt ? 'px-btn btn-sm btn-blocked' : 'px-btn btn-sm');
+        const btnCls = can ? 'px-btn-gold btn-sm' : 'px-btn btn-sm is-short';
         const card = document.createElement('div');
         card.className = `px-well craft-card${unlocked ? '' : ' muted-card'}`;
         card.dataset.recipe = rc.m;
@@ -335,10 +336,12 @@ export function createCraftController(nav) {
           }
           if (!canAfford(rc.cost)) {
             showToast('Not enough resources in your stash.');
+            analytics.track('craft_blocked', { m: rc.m, why: 'short' });
             return;
           }
           if (beltFreeSlot() < 0) {
             showToast('Your belt is full. Drop an item or unlock another belt slot.');
+            analytics.track('craft_blocked', { m: rc.m, why: 'belt_full' });
             return;
           }
           // Instant 1-tap craft for Equipment & Potions (confirm modal reserved for Tools, Prism Key & drops!)

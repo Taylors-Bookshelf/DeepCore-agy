@@ -21,6 +21,7 @@ const MIME = {
   '.json': 'application/json; charset=utf-8',
   '.webmanifest': 'application/manifest+json; charset=utf-8',
   '.png': 'image/png',
+  '.woff2': 'font/woff2',
   '.svg': 'image/svg+xml',
   '.ico': 'image/x-icon',
 };
@@ -40,7 +41,7 @@ function findChromeBinary() {
       }
     }
   }
-  candidates.push('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome');
+  candidates.push('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome', '/usr/bin/chromium');
   return candidates.find((p) => fs.existsSync(p)) || null;
 }
 
@@ -189,6 +190,7 @@ async function launchPipeBrowser(virtualOrigin = 'http://localhost:8080') {
       });
 
       const page = {
+        send,
         on(ev, fn) { if (handlers[ev]) handlers[ev].push(fn); },
         async goto(url) {
           const p = waitLoad();

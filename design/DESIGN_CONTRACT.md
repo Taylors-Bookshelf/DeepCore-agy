@@ -10,6 +10,14 @@ This document is the authoritative visual, ergonomic, and anti-drift contract fo
 - **A4 — Equipment & Potion Access:** **Always-visible 3-slot inline Belt** on **both** Phone (alongside `Next / Then` on the same row, keeping the full `366×366px` board) and Tablet Landscape (centered `Next / Then` above a crisp 3-slot belt rail).
 - **A5 — Surface Grounding & Polish:** **Grounded pixel-craft diorama** — crisp pixel-tiled bottom rubble (`repeat-x`, never horizontally stretched), zero drop shadows on top-bar system icons, and restrained, flat borders/shadows aligned with pixel art.
 
+## Interaction Rules (v3.3)
+
+- **A tap explains, it never spends.** Tapping a belt item opens one small card. Equipment is used only by dragging it onto the board; a potion only by its `Drink!` button.
+- **The cart holds the haul.** Mined ore flies to the cart, never to the resource strip. Tapping the cart lists what is in it, and from 1★ offers the way to camp.
+- **Breaking has three beats:** cracks (about 0.4 s), rubble that falls and fades, then ore to the cart. Gems swell and sparkle before they fly. The move is already saved and the next piece can be dragged throughout.
+- **Rotate** turns one tray piece 90° clockwise for one full charge.
+- **No `position: fixed`** outside dialogs. Layers are `absolute` inside a page that cannot scroll, so turning an iPhone cannot shift touches.
+
 ## Non-Negotiable Visual Cohesion Rules
 
 1. **Single Token Source of Truth:** Raw hex colors, radii, spacing, touch-target floors, and `z-index` values belong in `design/tokens.json` → `src/styles/tokens.css`. `tools/ds-lint.mjs` ratchets `src/styles.css` so drift can only go down, never up.

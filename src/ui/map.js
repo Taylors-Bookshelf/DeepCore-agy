@@ -25,18 +25,18 @@ import { tipOnce, clearToast } from './onboarding.js';
 function resourceRarity(key, def) {
   if (key === 'wood') {
     const share = def.base?.log || 0;
-    return share >= 0.25 ? ['Common', 3] : ['Ordinary', 2];
+    return share >= 0.25 ? ['Common', 3] : ['Uncommon', 2];
   }
   if (key === 'ruby') {
     const b = def.budget?.ruby ?? 1.5;
-    return b >= 2.2 ? ['Ordinary', 2] : ['Rare', 1];
+    return b >= 2.2 ? ['Uncommon', 2] : ['Rare', 1];
   }
   if (GEM_KEYS.includes(key)) {
-    return (def.gems?.[key]?.p ?? 0.01) >= 0.025 ? ['Ordinary', 2] : ['Rare', 1];
+    return (def.gems?.[key]?.p ?? 0.01) >= 0.025 ? ['Uncommon', 2] : ['Rare', 1];
   }
   const budget = def.budget?.[key] ?? ((ORES[key]?.p || 0.05) * 40);
   if (budget >= 3.2) return ['Common', 3];
-  if (budget >= 1.1) return ['Ordinary', 2];
+  if (budget >= 1.1) return ['Uncommon', 2];
   return ['Rare', 1];
 }
 
@@ -97,7 +97,7 @@ export function createMapController(nav) {
       ];
       rowsHtml = resKeys.map((k) => {
         const [rarity, pips] = resourceRarity(k, def);
-        const cls = rarity === 'Common' ? 'common' : rarity === 'Ordinary' ? 'ordinary' : 'rare';
+        const cls = rarity === 'Common' ? 'common' : rarity === 'Uncommon' ? 'uncommon' : 'rare';
         const label = DROPS[k]?.[0] || k;
         const pipHtml = [1, 2, 3].map((p) => `<i class="mp-pip${p <= pips ? ` on ${cls}` : ''}"></i>`).join('');
         return `<div class="mp-row">`
@@ -108,6 +108,11 @@ export function createMapController(nav) {
       ctaLabel = (sb && sb.idx === idx) ? 'Continue Mine' : 'Enter Mine';
     }
     return { def, gate, sb, starsHtml, rowsHtml, ctaLabel };
+  }
+
+  function leaveText(sb) {
+    const cart = Object.entries(sb.hand || {}).filter(([k, v]) => v > 0 && DROPS[k]).map(([k, v]) => `${v} ${DROPS[k][0]}`);
+    return cart.length ? `Your cart (${cart.join(', ')}) will be lost.` : 'That try will end.';
   }
 
   async function launchBoardFromMap(idx, def, gate, sb) {
@@ -128,7 +133,7 @@ export function createMapController(nav) {
     if (sb && sb.idx !== idx) {
       const ok = await nav.ask(
         `Leave ${boardTag(sb.idx)}?`,
-        `Starting ${def.tag} ends your in-progress attempt on ${boardTag(sb.idx)}.`,
+        leaveText(sb),
         'Enter Mine',
         'Cancel'
       );
@@ -447,7 +452,7 @@ export function createMapController(nav) {
 
     // Contextual one-time tips
     if (opts.justDone === 0) {
-      tipOnce('map_camp', 'Tap the Camp on the grass clearing above to forge tools and brew potions.');
+      tipOnce('map_camp', 'Tap the Camp on the grass clearing to forge tools and brew potions.');
     } else if (isGateWaiting(frontier())) {
       const f = frontier();
       if (f === CORE_IDX) {

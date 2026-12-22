@@ -31,11 +31,6 @@ export const ORES = {
   ruby:      { p: 0.078, vein: [1, 2] },
 };
 
-export const VAL = {
-  grass: 2, log: 2, dirt: 2, stone: 4, deep: 5, granite: 6, obsidian: 8, ember: 10, crust: 12,
-  coal: 15, bone: 15, copper: 20, iron: 30, ruby: 30, gold: 50, meteorite: 65, prismore: 85,
-  emerald: 150, diamond: 200,
-};
 
 export const SPECIAL_RATE = { Easy: 0.005, Medium: 0.009, Hard: 0.015, Expert: 0.022 };
 export const SPECIAL_MIX = { fossil: 0.56, treasure: 0.44 };
@@ -167,8 +162,6 @@ export const Z_START = [];
 }
 export const BOARD_COUNT = ZONES.reduce((a, z) => a + z.boards, 0);
 export const CORE_IDX = BOARD_COUNT - 1;
-export const CRUST_Z = 6;
-export const MAGMA_Z = 5;
 
 export const zoneOfIdx = (i) => {
   let z = 0;
@@ -252,7 +245,7 @@ export function specialHaul(m, zi, rnd = Math.random) {
 
 export const POTION_MOVES = 15;
 export const GRAVITY_CHANCE = 0.25;
-export const REROLL_STREAK = 6; // Cumulative/contiguous streak placements needed to charge per-piece Re-Roll
+export const ROTATE_STREAK = 6; // Charge needed for one Rotate (a clear adds 1; streak or multi-line clears add 2)
 export const HINT_COSTS = [5, 10, 20];
 
 // Complete craft set (Confirmed Decision: all 4 equipment + all 4 potions + Workbench + Brewing Table + Prism Key)
@@ -491,7 +484,6 @@ export const ORE_BUDGET = [
   {},
 ];
 
-export const STAR_ORES = ['coal', 'bone', 'copper', 'iron', 'ruby', 'gold', 'meteorite', 'prismore', 'emerald', 'diamond'];
 export const STASH_KEYS = ['wood', 'bone', 'coal', 'copper', 'iron', 'gold', 'meteorite', 'prismore', 'ruby', 'emerald', 'diamond'];
 export const GEM_KEYS = ['ruby', 'emerald', 'diamond'];
 export const BASE_MATS = ['grass', 'dirt', 'log', 'stone', 'granite', 'deep', 'ember', 'obsidian', 'crust'];

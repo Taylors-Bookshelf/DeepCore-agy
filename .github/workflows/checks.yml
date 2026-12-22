@@ -1,0 +1,25 @@
+name: Checks
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # No install step: the game and its tests have no required packages, and the runner has Chrome.
+      - run: npm run lint:ds
+      - run: npm test
+      - run: npm run test:guardrails
+      - run: npm run test:touch
+      - run: npm run sim:economy
+      # test:screens is left out: its reference pictures are drawn on a Mac and fonts render differently here.

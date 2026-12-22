@@ -1,12 +1,9 @@
-// Board, Tray, and NEXT Bay pixel-craft canvas renderers.
-// Uses all 51 finalized 32x32 PNG sprites with crisp square-cornered tiles,
-// full-brightness layer rock under ores/gems, larger Fossil & Treasure with golden shimmer & motes,
-// and 2-piece Potion of Sight NEXT preview (2nd piece faded at 45%).
-import { BASE_MATS, MATS } from '../data.js';
+// Canvas renderers for the board, the tray and the Next/Then previews.
+import { BASE_MATS } from '../data.js';
 import { N } from '../core.js';
 import { spriteImg, spriteUrl } from '../assets.js';
 import { G, canPlaceAnywhere, hammerBand, extractorCluster, previewLines } from '../state.js';
-import { drawBoardFx } from './effects.js';
+import { drawBoardFx, drawCracks } from './effects.js';
 
 export const SEAM = 2;
 
@@ -191,6 +188,9 @@ export function renderBoardFrame(canvas, now, dt, overlayState) {
     }
   }
 
+  // Cleared blocks cracking apart, before they turn to rubble
+  drawCracks(ctx, cell, bs, dt, now, drawTile);
+
   // Move-1 Warmup glowing target guide
   if (b.warmup?.active && !pv) {
     const pu = reduce ? 0.8 : 0.55 + 0.35 * Math.sin(now / 260);
@@ -288,7 +288,7 @@ export function renderBoardFrame(canvas, now, dt, overlayState) {
     outlinePiece(ctx, hp, hint.c0 * cell, hint.r0 * cell, cell, bs, `rgba(245, 200, 91, ${pu.toFixed(2)})`, 2.5);
   }
 
-  // Board-local crack-and-shatter FX
+  // Falling rubble, dust, sweeps and flashes
   drawBoardFx(ctx, cell, bs, dt);
 }
 
@@ -351,17 +351,15 @@ export function renderTray(hiddenSlot = -1, hintSlot = -1) {
   if (!b) return;
   const slots = [...document.querySelectorAll('#pieceTray .tray-slot')];
   if (!slots.length) return;
-  const sw = slots[0].clientWidth || 110;
-  const sh = slots[0].clientHeight || 96;
-  // Uniform scale across all 3 pieces based on the largest piece in the tray (boldly fills slots without touching top-right Re-Roll icon!)
+  // One size for all three pieces, from the largest. The slot's own padding keeps the Rotate button clear.
+  const cs = getComputedStyle(slots[0]);
+  const sw = (slots[0].clientWidth || 110) - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+  const sh = (slots[0].clientHeight || 96) - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
   const maxDim = Math.max(2, ...b.pieces.filter(Boolean).map((p) => Math.max(p.w, p.h)));
   const maxCap = window.innerWidth >= 640 ? 32 : 26;
-  const isCompact = sh <= 86;
-  const padW = isCompact ? 38 : 30;
-  const padH = isCompact ? 22 : 18;
   metrics.trayCell = Math.max(
     11,
-    Math.min(maxCap, Math.floor((sw - padW) / maxDim) - 2, Math.floor((sh - padH) / maxDim) - 2)
+    Math.min(maxCap, Math.floor((sw + 2) / maxDim) - 2, Math.floor((sh + 2) / maxDim) - 2)
   );
   const pitch = metrics.trayCell + 2;
   const dpr = metrics.dpr;

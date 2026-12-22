@@ -74,7 +74,7 @@ try {
   {
     const { ctx, page } = await newContext({ width: 390, height: 844 });
 
-    await test('All 51 finalized 32x32 PNG sprites + Camp 3 art load & Home 5-block strip renders Choice D neutral theme', async () => {
+    await test('All sprites + Camp 3 art load & Home 5-block strip renders Choice D neutral theme', async () => {
       const info = await page.evaluate(() => {
         const dc = window.__deepcore;
         const keys = Object.keys(dc.SPRITE_PATHS);
@@ -87,7 +87,7 @@ try {
         const topIconShadow = getComputedStyle(document.getElementById('homeSoundBtn')).boxShadow;
         return { count: keys.length, bad, tiles, homeBg, topIconShadow };
       });
-      assert.equal(info.count, 58, `Expected 58 sprites, found ${info.count}`);
+      assert.equal(info.count, 48, `Expected 48 sprites, found ${info.count}`);
       assert.deepEqual(info.bad, [], `Broken or unloaded sprites: ${info.bad.join(', ')}`);
       assert.equal(info.tiles, 5, 'Home strip must show 5 composited block tiles (Topsoil, Dirt+Bone, Limestone+Coal, Slate+Iron, Granite+Emerald)');
       assert.equal(info.homeBg, 'rgb(85, 93, 105)', 'Home background must use lighter neutral Choice D (#555D69)');
@@ -486,11 +486,11 @@ try {
     await ctx.close();
   }
 
-  // ---- Suite 6: Bug Regression #5 — Banked Streak Re-Roll & Potion of Sight 2-Piece NEXT Bay ----
+  // ---- Suite 6: Bug Regression #5 — Rotate & Potion of Sight 2-Piece NEXT Bay ----
   {
     const { ctx, page } = await newContext({ width: 390, height: 844 });
 
-    await test('Regression #5: Per-piece Streak Re-Roll swaps single piece & Potion of Sight reveals Next + Then', async () => {
+    await test('Regression #5: Rotate spends its charge & Potion of Sight reveals Next + Then', async () => {
       const res = await page.evaluate(() => {
         const dc = window.__deepcore;
         dc.test.startBoard(35); // Basalt B-4!
@@ -499,7 +499,7 @@ try {
         dc.test.unlockWorkshop('table');
         dc.test.unlockWorkshop('belt2');
         dc.test.setBelt(['drill', 'sight', null]);
-        dc.test.setRerollReady();
+        dc.test.setRotateReady();
         dc.test.giveBank({ bone: 54, coal: 38, copper: 28, iron: 19, gold: 5, prismore: 3, ruby: 7, emerald: 2, diamond: 3 });
 
         // Drink Potion of Sight -> Next + Then both show real pieces (no '?' mystery button)
@@ -509,11 +509,14 @@ try {
         const hasMysteryBtn = !!document.getElementById('thenMysteryBtn');
         const hasSightClass = document.getElementById('nextBay').classList.contains('sight-on');
 
-        // Use per-piece corner Re-Roll button on slot 0 -> resets all 3 buttons & charge to 0!
-        const reroll0 = document.querySelector('#pieceTray .slot-reroll[data-reroll-slot="0"]');
-        const btnEnabledBefore = !reroll0.disabled;
-        reroll0.click();
-        const btnEnabledAfter = !reroll0.disabled;
+        // Rotate slot 0 -> all 3 buttons go quiet and the charge returns to 0
+        const bar = dc.SHAPES[dc.SHAPE_STRS.indexOf('###')];
+        dc.G.board.pieces[0] = { cells: bar.cells, h: bar.h, w: bar.w, sid: bar.id, mats: ['obsidian', 'obsidian', 'obsidian'] };
+        dc.test.syncUI();
+        const rotate0 = document.querySelector('#pieceTray [data-rotate-slot="0"]');
+        const btnEnabledBefore = rotate0.classList.contains('ready');
+        rotate0.click();
+        const btnEnabledAfter = rotate0.classList.contains('ready');
         const chargeAfter = dc.G.board.rerollCharge;
 
         return { hasNextPiece, hasThenPiece, hasMysteryBtn, hasSightClass, btnEnabledBefore, btnEnabledAfter, chargeAfter };
@@ -523,7 +526,7 @@ try {
       assert.equal(res.hasMysteryBtn, false, 'Mystery ? placeholder must hide while Potion of Sight is active');
       assert.equal(res.hasSightClass, true);
       assert.equal(res.btnEnabledBefore, true);
-      assert.equal(res.btnEnabledAfter, false, 'Using per-piece Re-Roll must reset charge and disable icons');
+      assert.equal(res.btnEnabledAfter, false, 'Using Rotate must reset the charge and quiet the buttons');
       assert.equal(res.chargeAfter, 0);
 
       // Verify active toast on Board does NOT cover NEXT bay, Mine Cart, Resource Strip, Belt, or Piece Tray
@@ -546,7 +549,7 @@ try {
       await page.evaluate(() => {
         const dc = window.__deepcore;
         dc.test.setBelt(['drill', 'rescue', null]);
-        dc.test.setRerollReady();
+        dc.test.setRotateReady();
         dc.test.syncUI();
       });
       await page.click('#boardSoundBtn');
@@ -778,7 +781,7 @@ try {
       });
       assert.equal(cardCheck.code, 'F-1');
       assert.equal(cardCheck.title, 'The Forest');
-      assert.ok(cardCheck.rarities.length >= 2 && cardCheck.rarities.every((r) => ['Common', 'Ordinary', 'Rare'].includes(r)));
+      assert.ok(cardCheck.rarities.length >= 2 && cardCheck.rarities.every((r) => ['Common', 'Uncommon', 'Rare'].includes(r)));
       assert.equal(cardCheck.labels.some((l) => /Fossil|Treasure/i.test(l)), false, 'Anchored Card B must show Ores & Gems only (no Fossil or Buried Treasure)');
       assert.ok(/Enter Mine|Continue Mine/.test(cardCheck.enterText));
       await page.click('#mpClose');
@@ -830,7 +833,7 @@ try {
         dc.test.setScore(3700);
         dc.test.unlockWorkshop('belt2');
         dc.test.setBelt(['drill', 'rescue', null]);
-        dc.test.setRerollReady();
+        dc.test.setRotateReady();
         dc.test.syncUI();
       });
       await page.waitForTimeout(250);
