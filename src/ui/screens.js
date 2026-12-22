@@ -2,13 +2,13 @@
 // Implements Modern Web Guidance native <dialog> light-dismiss fallback for Safari.
 
 import {
-  DROPS, FRAG_BONUS, FRAG_MAX, GRAVITY_CHANCE, MATS, POTION_MOVES, PRISM_KEY,
-  RECIPES, REROLL_STREAK, SCORE, TOOLS, WORKSHOP, ZONES, boardTag, modifierFor,
+  CORE_IDX, DROPS, FRAG_BONUS, FRAG_MAX, MATS, PRISM_KEY,
+  RECIPES, SCORE, TOOLS, WORKSHOP, ZONES, boardTag, modifierFor, toolCost,
 } from '../data.js';
 import { LOG, decodeSave, discovered, encodeSave, streakNow } from '../meta.js';
 import { spriteImg, spriteUrl } from '../assets.js';
 import {
-  G, completeAncientCore, currentZone, getSavedBoard, restoreSavedBoard,
+  G, completeAncientCore, currentZone, frontier, getSavedBoard, isUnlocked, restoreSavedBoard,
   runStarsEarned, runTotalScore, saveProfile, saveRun, saveSettings,
 } from '../state.js';
 import { K_BOARD, K_LIFE, K_PROFILE, K_RUN, K_SETTINGS, clearAllGameStorage, lsDel, lsGet, lsSet, setSuppressWrites } from '../save.js';
@@ -60,6 +60,23 @@ export function createScreensController(nav) {
   askDlg.addEventListener('cancel', () => { if (askResolve) askResolve(false); });
 
   // ---- Home Screen ----
+  // The next board that can be played right now, or -1 when a tool (or the Core) is what comes next.
+  function nextDig() {
+    const f = frontier();
+    return f < CORE_IDX && isUnlocked(f) ? f : -1;
+  }
+
+  // "Iron Tools: 8/40 Iron": the next tool and the ore furthest from done.
+  function toolGoal() {
+    const tier = (G.run.tool || 0) + 1;
+    const goal = tier < TOOLS.length ? { name: TOOLS[tier].name, cost: toolCost(tier) } : G.run.prismKey ? null : PRISM_KEY;
+    if (!goal) return PRISM_KEY.name;
+    const short = Object.entries(goal.cost)
+      .map(([k, need]) => ({ k, need, have: Math.min(need, G.bank[k] || 0) }))
+      .sort((a, b) => a.have / a.need - b.have / b.need)[0];
+    return short.have >= short.need ? `${goal.name} ready to forge` : `${goal.name} ${short.have}/${short.need} ${DROPS[short.k][0]}`;
+  }
+
   function renderHome() {
     const fragBar = document.getElementById('homeFrags');
     fragBar.innerHTML = '';
@@ -99,10 +116,11 @@ export function createScreensController(nav) {
       playBtn.hidden = true;
       mapBtn.hidden = false;
     } else if ((G.run.done || []).length > 0 || G.life.warmupDone) {
+      const next = nextDig();
       contBtn.hidden = true;
       playBtn.hidden = false;
-      playBtn.textContent = 'Open Mine Map';
-      mapBtn.hidden = true;
+      playBtn.textContent = next < 0 ? 'Open Mine Map' : `Dig ${boardTag(next)}`;
+      mapBtn.hidden = next < 0;
     } else {
       // Brand-new player drops straight onto F-1 with gentle Move-1 Warmup!
       contBtn.hidden = true;
@@ -113,7 +131,7 @@ export function createScreensController(nav) {
 
     const z = ZONES[currentZone()];
     document.getElementById('homeDepthLine').textContent = (G.run.done || []).length > 0
-      ? `${z.name} · ${TOOLS[G.run.tool || 0].name}`
+      ? `${z.name} · ${toolGoal()}`
       : 'Ready at the edge of The Forest';
 
     const mod = modifierFor(G.run.day);
@@ -143,6 +161,8 @@ export function createScreensController(nav) {
     if ((G.run.done || []).length === 0 && !G.life.warmupDone) {
       // Pure Just-In-Time Onboarding: drop brand-new players straight onto F-1!
       nav.playBoard(0, true);
+    } else if (nextDig() >= 0) {
+      nav.playBoard(nextDig(), true);
     } else {
       nav.openMap();
     }
@@ -226,12 +246,14 @@ export function createScreensController(nav) {
   });
   document.getElementById('musicToggle').addEventListener('change', (e) => {
     G.settings.musicOn = e.target.checked;
+    analytics.track('setting_changed', { key: 'music', value: e.target.checked });
     saveSettings();
     unlockAudio();
     syncSoundButtons();
   });
   document.getElementById('sfxToggle').addEventListener('change', (e) => {
     G.settings.sfxOn = e.target.checked;
+    analytics.track('setting_changed', { key: 'sfx', value: e.target.checked });
     saveSettings();
     unlockAudio();
     syncSoundButtons();
@@ -252,8 +274,8 @@ export function createScreensController(nav) {
 
   // ---- Settings Dialog ----
   const DIFF_NOTES = {
-    casual: 'Forgiving piece dealer with steady placements and generous breathing room.',
-    challenging: 'Stingier dealer that rewards careful planning with +20% ore & gems and 1.3× Fossils & Treasure.',
+    casual: 'Friendlier pieces. Great for relaxed digging.',
+    challenging: 'Trickier pieces, but 20% more ore and gems and more treasure.',
   };
 
   function syncSettingsUI() {
@@ -269,7 +291,8 @@ export function createScreensController(nav) {
       btn.classList.toggle('active', on);
       btn.setAttribute('aria-checked', String(on));
     });
-    document.getElementById('diffNote').textContent = DIFF_NOTES[diff];
+    const midBoard = !!getSavedBoard() && (G.board?.diff || getSavedBoard()?.diff) !== diff;
+    document.getElementById('diffNote').textContent = DIFF_NOTES[diff] + (midBoard ? ' Starts on your next board.' : '');
     document.getElementById('reduceMotionToggle').checked = !!G.settings.reduce;
     document.getElementById('largeTextToggle').checked = !!G.settings.large;
     const aRow = document.getElementById('analyticsRow');
@@ -290,6 +313,7 @@ export function createScreensController(nav) {
   document.querySelectorAll('.seg-btn[data-diff]').forEach((btn) => {
     btn.addEventListener('click', () => {
       G.settings.diff = btn.dataset.diff;
+      analytics.track('setting_changed', { key: 'diff', value: btn.dataset.diff });
       saveSettings();
       syncSettingsUI();
     });
@@ -304,10 +328,12 @@ export function createScreensController(nav) {
   });
   document.getElementById('reduceMotionToggle').addEventListener('change', (e) => {
     G.settings.reduce = e.target.checked;
+    analytics.track('setting_changed', { key: 'reduce', value: e.target.checked });
     saveSettings();
   });
   document.getElementById('largeTextToggle').addEventListener('change', (e) => {
     G.settings.large = e.target.checked;
+    analytics.track('setting_changed', { key: 'large', value: e.target.checked });
     saveSettings();
     window.dispatchEvent(new Event('resize'));
   });
@@ -328,6 +354,7 @@ export function createScreensController(nav) {
     const box = document.getElementById('saveCodeBox');
     const txt = document.getElementById('saveCodeText');
     txt.value = code;
+    analytics.track('save_exported');
     txt.readOnly = true;
     document.getElementById('copySaveCodeBtn').hidden = false;
     document.getElementById('applySaveCodeBtn').hidden = true;
@@ -342,7 +369,7 @@ export function createScreensController(nav) {
     txt.readOnly = false;
     document.getElementById('copySaveCodeBtn').hidden = true;
     document.getElementById('applySaveCodeBtn').hidden = false;
-    document.getElementById('saveCodeMsg').textContent = 'Paste a Deepcore-agy save code here to restore.';
+    document.getElementById('saveCodeMsg').textContent = 'Paste your save code here to restore it.';
     box.hidden = false;
   });
 
@@ -362,8 +389,9 @@ export function createScreensController(nav) {
       document.getElementById('saveCodeMsg').textContent = 'That save code did not look right. Check that you copied all of it.';
       return;
     }
-    const ok = await ask('Restore this save?', 'This replaces the local progress on this device.', 'Restore', 'Cancel');
+    const ok = await ask('Restore this save?', 'This replaces all progress on this device, including any board you are playing.', 'Restore', 'Cancel');
     if (!ok) return;
+    analytics.track('save_imported');
     lsSet(K_PROFILE, decoded.profile);
     if (decoded.life) lsSet(K_LIFE, decoded.life);
     if (decoded.settings) lsSet(K_SETTINGS, decoded.settings);
@@ -381,11 +409,25 @@ export function createScreensController(nav) {
       'Cancel'
     );
     if (!ok) return;
+    analytics.track('progress_reset');
     clearAllGameStorage();
     location.reload();
   });
 
   // ---- Lean Visual Field Guide (Zero Tutorial Replay Clutter!) ----
+  // What a resource is spent on, read from the real costs so the Guide can never disagree with Camp.
+  function usesOf(k) {
+    const has = (cost) => !!cost?.[k];
+    const names = [
+      ...TOOLS.filter((t) => has(t.cost)).map((t) => t.name),
+      ...Object.values(WORKSHOP).filter((w) => has(w.cost)).map((w) => w.name),
+      ...RECIPES.filter((rc) => has(rc.cost)).map((rc) => MATS[rc.m].name),
+      ...(has(PRISM_KEY.cost) ? [PRISM_KEY.name] : []),
+    ];
+    return names.length ? ` Used for ${names.join(', ')}.` : '';
+  }
+  const keyCost = () => Object.entries(PRISM_KEY.cost).map(([k, v]) => `${v} ${DROPS[k][0]}`).join(', ');
+
   const GUIDE_TABS = {
     Play: () => `
       <h3 class="guide-sec-h">How to Dig</h3>
@@ -395,11 +437,15 @@ export function createScreensController(nav) {
       </div>
       <div class="guide-card">
         <img src="${spriteUrl('hud_cart')}" alt="" class="pix">
-        <div><strong>Mine Cart &amp; Cave Exit</strong><p>Everything you mine fills your Mine Cart visibly along the rail. Tap the cart anytime to inspect your current haul, and once 1★ lights up in front of the track, tap the glowing Cave Exit Doorway to bank your haul—or push to 3★!</p></div>
+        <div><strong>Mine Cart &amp; Cave Exit</strong><p>Everything you mine rides in your cart. Tap the cart to see what is in it. Once you have a ★, you can head to camp from there, or keep mining for more.</p></div>
+      </div>
+      <div class="guide-card">
+        <img src="${spriteUrl('block_slate')}" alt="" class="pix">
+        <div><strong>Digging On Is a Gamble</strong><p>If no piece fits, the roof caves in: you lose this try's stars and your cart. Head to camp any time after ★.</p></div>
       </div>
       <div class="guide-card">
         <img src="${spriteUrl('icon_reroll')}" alt="" class="pix">
-        <div><strong>Streak Piece Re-Roll</strong><p>Maintain a streak across ${REROLL_STREAK} placements (contiguous or across shorter streaks) to fill the corner Re-Roll icon on each tray piece. Tap a glowing Re-Roll icon to swap just that piece and reset the charge.</p></div>
+        <div><strong>Rotate a Piece</strong><p>Clearing lines charges Rotate; streaks charge it faster. When the arrows glow, tap them to turn that piece one quarter clockwise. Each full charge is one turn.</p></div>
       </div>
       <div class="guide-card">
         <img src="${spriteUrl('hud_hint')}" alt="" class="pix">
@@ -434,7 +480,7 @@ export function createScreensController(nav) {
       `).join('')}
       <div class="guide-card">
         <img src="${spriteUrl('icon_prism_key')}" alt="" class="pix glow-prism">
-        <div><strong>${PRISM_KEY.name}</strong><p>${PRISM_KEY.desc} Forged from 22 Prism Ore, 8 Gold, and 3 Diamonds.</p></div>
+        <div><strong>${PRISM_KEY.name}</strong><p>${PRISM_KEY.desc} Costs ${keyCost()}.</p></div>
       </div>
     `,
     Finds: () => `
@@ -451,55 +497,56 @@ export function createScreensController(nav) {
       <h3 class="guide-sec-h">Branches &amp; Ores</h3>
       <div class="guide-card">
         <img src="${spriteUrl('ore_branch')}" alt="" class="pix">
-        <div><strong>Branch</strong><p>Sturdy forest branches embedded in Topsoil and Dirt. Builds tool handles, the Workbench, and the Brewing Table.</p></div>
+        <div><strong>Branch</strong><p>Sturdy forest branches embedded in Topsoil and Dirt.${usesOf('wood')}</p></div>
       </div>
       <div class="guide-card">
         <img src="${spriteUrl('ore_bone')}" alt="" class="pix">
-        <div><strong>Bone</strong><p>Mined in Topsoil, Dirt, and Fossils across every layer. Forges Bone Tools and brews all Potions.</p></div>
+        <div><strong>Bone</strong><p>Mined in Topsoil, Dirt, and Fossils across every layer.${usesOf('bone')}</p></div>
       </div>
       <div class="guide-card">
         <img src="${spriteUrl('ore_coal')}" alt="" class="pix">
-        <div><strong>Coal</strong><p>Found in every cavern layer. Fuels Hints, the Workbench, Equipment, and Steel Tools.</p></div>
+        <div><strong>Coal</strong><p>Found in every cavern layer. Also pays for hints.${usesOf('coal')}</p></div>
       </div>
       <div class="guide-card">
         <img src="${spriteUrl('ore_copper')}" alt="" class="pix">
-        <div><strong>Copper</strong><p>Appears from Limestone Caves onward. Forges Copper Tools and core mining equipment.</p></div>
+        <div><strong>Copper</strong><p>Appears from Limestone Caves onward.${usesOf('copper')}</p></div>
       </div>
       <div class="guide-card">
         <img src="${spriteUrl('ore_iron')}" alt="" class="pix">
-        <div><strong>Iron</strong><p>Common from Slate Caverns down (with double-vein Iron-Rich boards). Essential for Iron &amp; Steel Tools.</p></div>
+        <div><strong>Iron</strong><p>Common from Slate Caverns down, with double veins on Iron-Rich boards.${usesOf('iron')}</p></div>
       </div>
       <div class="guide-card">
         <img src="${spriteUrl('ore_gold')}" alt="" class="pix glow-gold">
-        <div><strong>Gold</strong><p>Precious ore from Granite Halls onward and inside Buried Treasure. Fuels Sledgehammer, Potions, and the Prism Key.</p></div>
+        <div><strong>Gold</strong><p>Precious ore from Granite Halls onward and inside Buried Treasure.${usesOf('gold')}</p></div>
       </div>
       <div class="guide-card">
         <img src="${spriteUrl('ore_meteorite')}" alt="" class="pix">
-        <div><strong>Pallasite Meteorite</strong><p>Alien iron-olivine ore embedded in Basalt, Magmastone, and The Crust. Needed for Diamond Tools and deep crafting.</p></div>
+        <div><strong>Pallasite Meteorite</strong><p>Alien iron-olivine ore embedded in Basalt, Magmastone, and The Crust.${usesOf('meteorite')}</p></div>
       </div>
       <div class="guide-card">
         <img src="${spriteUrl('ore_prism')}" alt="" class="pix glow-prism">
-        <div><strong>Prism Ore</strong><p>First glimpsed rarely in Basalt Depths, then regularly in Magmastone and The Crust. Forges the Prism Key, Matter Extractor, and Potion of Gravity.</p></div>
+        <div><strong>Prism Ore</strong><p>First glimpsed rarely in Basalt Depths, then regularly in Magmastone and The Crust.${usesOf('prismore')}</p></div>
       </div>
 
       <h3 class="guide-sec-h">Gems</h3>
       <div class="guide-card">
         <img src="${spriteUrl('gem_ruby')}" alt="" class="pix glow-ruby">
-        <div><strong>Ruby</strong><p>Appears from Limestone Caves downward. Used to brew Potions, Sledgehammer, and the Brewing Table.</p></div>
+        <div><strong>Ruby</strong><p>Appears from Limestone Caves downward.${usesOf('ruby')}</p></div>
       </div>
       <div class="guide-card">
         <img src="${spriteUrl('gem_emerald')}" alt="" class="pix glow-gem">
-        <div><strong>Emerald</strong><p>Rare green gem from Slate Caverns downward and Buried Treasure. Key ingredient for Matter Extractor and Potions.</p></div>
+        <div><strong>Emerald</strong><p>Rare green gem from Slate Caverns downward and Buried Treasure.${usesOf('emerald')}</p></div>
       </div>
       <div class="guide-card">
         <img src="${spriteUrl('gem_diamond')}" alt="" class="pix glow-gem">
-        <div><strong>Diamond</strong><p>Rarest deep gem from Granite Halls downward. Forges Diamond Tools, Potion of Gravity, and the Prism Key.</p></div>
+        <div><strong>Diamond</strong><p>Rarest deep gem from Granite Halls downward.${usesOf('diamond')}</p></div>
       </div>
     `,
   };
 
   function openGuide(tab = 'Play') {
     clearToast();
+    analytics.track('guide_open', { tab });
     const tabsEl = document.getElementById('guideTabs');
     const bodyEl = document.getElementById('guideBody');
     tabsEl.innerHTML = '';
@@ -525,6 +572,7 @@ export function createScreensController(nav) {
   // ---- Discovery Log & Stats Dialog ----
   function openLog(tab = 'Stats') {
     clearToast();
+    analytics.track('log_open', { tab });
     const tabsEl = document.getElementById('logTabs');
     const bodyEl = document.getElementById('logBody');
     tabsEl.innerHTML = '';
@@ -954,6 +1002,7 @@ export function createScreensController(nav) {
     coreDone = true;
     document.getElementById('corePortalPiece').hidden = true;
     document.getElementById('coreHint').hidden = true;
+    document.getElementById('coreBackBtn').hidden = true;
     SND.portal();
     const t0 = performance.now();
     const dur = G.settings.reduce ? 350 : 2200;
@@ -1015,6 +1064,13 @@ export function createScreensController(nav) {
     piece.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') activateCorePortal(); });
   }
 
+  // Leaving before the Portal is placed changes nothing; the Core stays open on the Map.
+  document.getElementById('coreBackBtn').addEventListener('click', () => {
+    cancelAnimationFrame(coreRaf);
+    setMusicHold(false);
+    nav.openMap();
+  });
+
   document.getElementById('coreFinishBtn').addEventListener('click', () => {
     const name = document.getElementById('coreNameInput').value;
     cancelAnimationFrame(coreRaf);
@@ -1033,6 +1089,7 @@ export function createScreensController(nav) {
     piece.hidden = false;
     piece.style.transform = 'translateX(-50%)';
     document.getElementById('coreHint').hidden = false;
+    document.getElementById('coreBackBtn').hidden = false;
     setMusicHold(true);
     SND.core();
     nav.showScreen('core');

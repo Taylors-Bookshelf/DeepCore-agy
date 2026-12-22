@@ -3,12 +3,12 @@
 // real stepStreak (streakGrace = 1), zero double-counted stars, and zero nonexistent boards.
 
 import {
-  MATS, SCORE, ZONES, allClearBonus, boardParams, ironRichBoards, idxOf,
+  MATS, ROTATE_STREAK, SCORE, ZONES, allClearBonus, boardParams, ironRichBoards, idxOf,
   placePoints, rng, specialHaul, starsFromScore, stepStreak,
 } from '../src/data.js';
 import {
-  N, SHAPES, bitOf, chooseNext, chooseTray, dressPiece, hasLockedHole,
-  orePiece, pickBase, rampD, rankMoves, wildOf,
+  N, ROTATED_SID, SHAPES, bitOf, chooseNext, chooseTray, dressPiece, hasLockedHole,
+  orePiece, pickBase, rampD, rankMoves, rotatedPiece, wildOf,
 } from '../src/core.js';
 
 function emptyGrid() {
@@ -53,7 +53,7 @@ function prefill(def, rnd) {
 // Profiles:
 // - cautious1: exits immediately upon reaching 1★
 // - typical:   plays good-but-human moves, exits at 1★ if crowded or at 2★ (sometimes pushes to 3★ when open)
-// - skilled3:  plays top ranked moves, uses Banked Re-Roll if stuck, pushes cleanly to 3★
+// - skilled3:  plays top ranked moves, uses Rotate if stuck, pushes cleanly to 3★
 export function simulateBoard({
   zi,
   j,
@@ -73,8 +73,7 @@ export function simulateBoard({
   let moves = 0;
   let combo = 0;
   let streakDim = false;
-  let rerollReady = false;
-  let rerollUsed = false;
+  let rotateCharge = 0;
   let bigNext = 0;
   let acUsed = 0;
   const acQueue = [];
@@ -116,14 +115,14 @@ export function simulateBoard({
     const [lo, hi] = occBits(grid);
     const ranked = rankMoves(lo, hi, pieces.map((p) => (p ? SHAPES[p.sid] : null)), nextPiece ? SHAPES[nextPiece.sid] : null);
     if (!ranked.length) {
-      // Banked Streak Re-Roll rescue if charged!
-      if (rerollReady && !rerollUsed) {
-        rerollReady = false;
-        rerollUsed = true;
-        const dd = rampD(def.d, moves, def.grace, def.ramp);
-        pieces = chooseTray(lo, hi, 3, dd, { ...dealOpts(), wild: 0 }).map((sh) => makePiece(sh, [], null));
-        nextPiece = makePiece(chooseNext(lo, hi, pieces.map((p) => SHAPES[p.sid]), dd, dealOpts()), pieces, null);
-        continue;
+      // A charged Rotate saves the board if one turn makes a piece fit
+      if (rotateCharge >= ROTATE_STREAK) {
+        const i = pieces.findIndex((p) => SHAPES[ROTATED_SID[p.sid]].pl.some((q) => !(lo & q.lo) && !(hi & q.hi)));
+        if (i >= 0) {
+          rotateCharge = 0;
+          pieces[i] = rotatedPiece(pieces[i]);
+          continue;
+        }
       }
       return { cleared: false, stars: 0, score, moves, haul: {} };
     }
@@ -152,7 +151,7 @@ export function simulateBoard({
     const lines = rows.length + cols.length;
     if (lines > 0) {
       ({ st: combo, dim: streakDim } = stepStreak(combo, streakDim, lines));
-      if (!rerollUsed && combo >= 3) rerollReady = true;
+      rotateCharge = Math.min(ROTATE_STREAK, rotateCharge + (combo >= 2 || lines >= 2 ? 2 : 1));
       const kill = new Set();
       rows.forEach((r) => { for (let c = 0; c < N; c++) kill.add(r * N + c); });
       cols.forEach((c) => { for (let r = 0; r < N; r++) kill.add(r * N + c); });

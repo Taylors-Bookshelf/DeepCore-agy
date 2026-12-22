@@ -24,11 +24,12 @@
     <p class="noscript-msg">Deepcore Blocks needs JavaScript to run.</p>
   </noscript>
 
-  <!-- Loading Veil (clears once all 51 sprites preload) -->
+  <!-- Loading Veil (clears once the sprites load) -->
   <div id="bootVeil" class="boot-veil" aria-live="polite">
     <div class="ui-card boot-card">
       <div class="boot-title">Deepcore Blocks</div>
       <div id="bootStatus" class="boot-sub">Warming the lanterns...</div>
+      <button id="bootRetryBtn" type="button" class="px-btn-gold btn-md" hidden>Reload</button>
     </div>
   </div>
 
@@ -91,7 +92,7 @@
 
       <footer class="home-footer">
         <span id="homeStreakText" class="home-meta"></span>
-        <span id="homeVer" class="home-ver">Deepcore Blocks v3.2.0</span>
+        <span id="homeVer" class="home-ver">Deepcore Blocks v3.3.0</span>
       </footer>
     </div>
   </section>
@@ -142,7 +143,7 @@
           <div id="boardWell" class="board-well">
             <canvas id="boardCanvas" width="328" height="328" aria-label="8 by 8 mining board"></canvas>
             <div id="comboBanner" class="combo-banner" aria-live="polite"></div>
-            <div id="warmupPill" class="warmup-pill" hidden>Drag the piece into the glowing gap to clear your first line</div>
+            <div id="warmupPill" class="warmup-pill" hidden>Drag this piece into the glowing gap</div>
             <div id="boardBanner" class="board-banner" aria-live="polite">
               <span id="bbTag" class="bb-tag">F-1</span>
               <strong id="bbName">The Forest</strong>
@@ -198,7 +199,7 @@
 
         <!-- Row 5: Classic DeepCore Mine Cart Progress & Exit Bar -->
         <div id="cartTrack" class="cart-scene-wrap" role="region" aria-label="Mine cart progress and exit">
-          <button id="cartBar" class="off" type="button" aria-label="Leave the board (earn a star first)">
+          <button id="cartBar" class="off" type="button" aria-haspopup="dialog" aria-expanded="false" aria-label="Mine cart. Open to see your haul">
             <span class="ties" aria-hidden="true"></span>
             <span class="rail" aria-hidden="true"></span>
             <span class="glowd" aria-hidden="true"></span>
@@ -212,14 +213,17 @@
           </button>
         </div>
 
-        <!-- Row 6: 3-Piece Tray with Per-Piece Top-Right Streak Re-Roll Icon -->
+        <!-- Row 6: 3-Piece Tray with a Rotate button on each piece -->
         <div id="pieceTray" class="piece-tray" aria-label="Your three pieces">
-          <div class="ui-well tray-slot" data-slot="0"><canvas></canvas><button type="button" class="slot-reroll" data-reroll-slot="0" disabled aria-label="Re-roll piece 1"><span class="sr-box"><span class="sr-fill"></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 0-15.5-6.3L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 15.5 6.3L21 16"/><path d="M16 16h5v5"/></svg></span></button></div>
-          <div class="ui-well tray-slot" data-slot="1"><canvas></canvas><button type="button" class="slot-reroll" data-reroll-slot="1" disabled aria-label="Re-roll piece 2"><span class="sr-box"><span class="sr-fill"></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 0-15.5-6.3L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 15.5 6.3L21 16"/><path d="M16 16h5v5"/></svg></span></button></div>
-          <div class="ui-well tray-slot" data-slot="2"><canvas></canvas><button type="button" class="slot-reroll" data-reroll-slot="2" disabled aria-label="Re-roll piece 3"><span class="sr-box"><span class="sr-fill"></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 0-15.5-6.3L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 15.5 6.3L21 16"/><path d="M16 16h5v5"/></svg></span></button></div>
+          <div class="ui-well tray-slot" data-slot="0"><canvas></canvas><button type="button" class="slot-rotate" data-rotate-slot="0" aria-disabled="true" aria-label="Rotate piece 1 clockwise"><span class="sr-box"><span class="sr-fill"></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 12a8.5 8.5 0 1 1-2.5-6"/><path d="M20.5 3v5h-5"/></svg></span></button></div>
+          <div class="ui-well tray-slot" data-slot="1"><canvas></canvas><button type="button" class="slot-rotate" data-rotate-slot="1" aria-disabled="true" aria-label="Rotate piece 2 clockwise"><span class="sr-box"><span class="sr-fill"></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 12a8.5 8.5 0 1 1-2.5-6"/><path d="M20.5 3v5h-5"/></svg></span></button></div>
+          <div class="ui-well tray-slot" data-slot="2"><canvas></canvas><button type="button" class="slot-rotate" data-rotate-slot="2" aria-disabled="true" aria-label="Rotate piece 3 clockwise"><span class="sr-box"><span class="sr-fill"></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 12a8.5 8.5 0 1 1-2.5-6"/><path d="M20.5 3v5h-5"/></svg></span></button></div>
         </div>
       </div>
     </div>
+
+    <!-- Small card for a tapped belt item or the Mine Cart -->
+    <div id="boardCard" class="board-card" role="dialog" hidden></div>
 
     <!-- Center-Stage Fossil & Open Buried Treasure Discovery Overlay -->
     <div id="specialRevealOverlay" class="special-reveal-ov" hidden aria-live="polite"></div>
@@ -357,6 +361,7 @@
   <!-- ==================== ANCIENT CORE FINALE ==================== -->
   <section id="screenCore" class="screen screen-core" hidden>
     <canvas id="coreCanvas" class="core-canvas"></canvas>
+    <button id="coreBackBtn" type="button" class="px-btn btn-sm core-back">← Map</button>
     <div id="coreHint" class="core-hint">Drag the Portal into the heart of the temple</div>
     <div id="corePortalPiece" class="core-portal-piece" role="button" tabindex="0" aria-label="Drag the Core Portal to the socket">
       <img src="assets/sprites/specials/icon_portal.png" alt="" class="pix">
@@ -508,7 +513,7 @@
         <div class="setting-block">
           <button id="resetProgressBtn" type="button" class="px-btn btn-danger btn-md">Reset All Progress</button>
         </div>
-        <p id="settingsVer" class="setting-ver">Deepcore Blocks v3.2.0 · Local offline-first save</p>
+        <p id="settingsVer" class="setting-ver">Deepcore Blocks v3.3.0 · Local offline-first save</p>
       </div>
     </div>
   </dialog>

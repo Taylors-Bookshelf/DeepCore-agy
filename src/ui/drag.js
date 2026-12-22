@@ -6,9 +6,17 @@ import { G, fitsAt } from '../state.js';
 import { SEAM, drawPieceOnCtx, metrics } from './render.js';
 import { blip, buzz, unlockAudio } from '../audio.js';
 
-export function createDragManager({ boardCanvas, ghostCanvas, isBlocked, onStateChange, onPieceDrop, onEquipDrop, onEquipTap }) {
+export function createDragManager({ boardCanvas, ghostCanvas, isBlocked, onStateChange, onPieceDrop, onPieceMiss, onEquipDrop, onEquipTap }) {
   let active = null; // { kind: 'piece'|'equip', pointerId, slotIdx, ... }
   let returnTimer = 0;
+  const TAP_SLOP = 10; // px a press may wander and still count as a tap
+
+  // Position and cell size of the board as it is on screen right now. Always measured live, so a
+  // rotation or resize can never leave the aim working from old numbers.
+  function boardFrame() {
+    const rect = boardCanvas.getBoundingClientRect();
+    return { rect, cell: rect.width > 0 ? (rect.width + SEAM) / N : metrics.cell };
+  }
 
   function clearGhost() {
     clearTimeout(returnTimer);
@@ -67,6 +75,12 @@ export function createDragManager({ boardCanvas, ghostCanvas, isBlocked, onState
   }
 
   function snapTarget(grid, p, rawR, rawC) {
+    // The very first move only lands in its glowing gap, from up to a cell away
+    const warm = G.board?.warmup;
+    if (warm?.active) {
+      const near = Math.hypot(warm.targetRow - rawR, warm.targetCol - rawC) <= 1;
+      return near && fitsAt(grid, p, warm.targetRow, warm.targetCol) ? { r0: warm.targetRow, c0: warm.targetCol } : null;
+    }
     // Check 4 nearest integer cells around (rawR, rawC) within magnetic radius 0.68 (±0.45 per axis)
     const rFl = Math.floor(rawR);
     const cFl = Math.floor(rawC);
@@ -92,15 +106,15 @@ export function createDragManager({ boardCanvas, ghostCanvas, isBlocked, onState
   }
 
   function boardCellAt(x, y) {
-    const rect = boardCanvas.getBoundingClientRect();
-    const c = Math.floor((x - rect.left) / metrics.cell);
-    const r = Math.floor((y - rect.top) / metrics.cell);
+    const { rect, cell } = boardFrame();
+    const c = Math.floor((x - rect.left) / cell);
+    const r = Math.floor((y - rect.top) / cell);
     return (r >= 0 && c >= 0 && r < N && c < N) ? { r, c } : null;
   }
 
   function drillLineAt(x, y) {
-    const rect = boardCanvas.getBoundingClientRect();
-    const margin = metrics.cell * 1.6;
+    const { rect, cell } = boardFrame();
+    const margin = cell * 1.6;
     if (x < rect.left - margin || x > rect.right + margin || y < rect.top - margin || y > rect.bottom + margin) {
       return null;
     }
@@ -111,8 +125,8 @@ export function createDragManager({ boardCanvas, ghostCanvas, isBlocked, onState
       right: Math.abs(rect.right - x),
     };
     const side = Object.keys(d).reduce((a, b) => (d[a] <= d[b] ? a : b));
-    const col = Math.max(0, Math.min(N - 1, Math.floor((x - rect.left) / metrics.cell)));
-    const row = Math.max(0, Math.min(N - 1, Math.floor((y - rect.top) / metrics.cell)));
+    const col = Math.max(0, Math.min(N - 1, Math.floor((x - rect.left) / cell)));
+    const row = Math.max(0, Math.min(N - 1, Math.floor((y - rect.top) / cell)));
     return (side === 'top' || side === 'bottom') ? { line: 'col', k: col, side } : { line: 'row', k: row, side };
   }
 
@@ -193,7 +207,8 @@ export function createDragManager({ boardCanvas, ghostCanvas, isBlocked, onState
     gx.clearRect(0, 0, sz, sz);
     const img = spriteImg(m);
     if (img) gx.drawImage(img, 0, 0, sz, sz);
-    ghostCanvas.hidden = false;
+    // The ghost and aim appear only once the finger really moves; until then this is a tap.
+    ghostCanvas.hidden = true;
 
     const isTouch = e.pointerType === 'touch';
     active = {
@@ -205,11 +220,11 @@ export function createDragManager({ boardCanvas, ghostCanvas, isBlocked, onState
       touch: isTouch,
       startX: e.clientX,
       startY: e.clientY,
+      dragging: false,
       target: null,
     };
     if (isTouch) buzz(8);
     try { e.currentTarget.setPointerCapture(e.pointerId); } catch {}
-    movePointer(e);
   }
 
   function movePointer(e) {
@@ -229,9 +244,9 @@ export function createDragManager({ boardCanvas, ghostCanvas, isBlocked, onState
       active.tx = gxp;
       active.ty = gyp;
       placeGhost(performance.now());
-      const rect = boardCanvas.getBoundingClientRect();
-      const rawC = (gxp - rect.left) / metrics.cell;
-      const rawR = (gyp - rect.top) / metrics.cell;
+      const { rect, cell } = boardFrame();
+      const rawC = (gxp - rect.left) / cell;
+      const rawR = (gyp - rect.top) / cell;
       const nextTarget = snapTarget(b.grid, p, rawR, rawC);
       const nextKey = nextTarget ? `${nextTarget.r0},${nextTarget.c0}` : '';
       if (nextKey && nextKey !== active.lastTargetKey) {
@@ -246,6 +261,11 @@ export function createDragManager({ boardCanvas, ghostCanvas, isBlocked, onState
         equipAim: null,
       });
     } else if (active.kind === 'equip') {
+      if (!active.dragging) {
+        if (Math.hypot(e.clientX - active.startX, e.clientY - active.startY) < TAP_SLOP) return;
+        active.dragging = true;
+        ghostCanvas.hidden = false;
+      }
       const lift = active.touch ? Math.min(56, metrics.cell * 1.15) : 0;
       const x = e.clientX;
       const y = e.clientY - lift;
@@ -274,8 +294,7 @@ export function createDragManager({ boardCanvas, ghostCanvas, isBlocked, onState
     }
     if (!cancelled && cur.kind === 'equip') {
       clearGhost();
-      const moved = Math.hypot(e.clientX - (cur.startX ?? e.clientX), e.clientY - (cur.startY ?? e.clientY));
-      if (!cur.target && moved < 10 && typeof onEquipTap === 'function') {
+      if (!cur.dragging) {
         onEquipTap(cur.slotIdx, cur.m);
         return;
       }
@@ -286,6 +305,9 @@ export function createDragManager({ boardCanvas, ghostCanvas, isBlocked, onState
       const slotEl = document.querySelector(`.tray-slot[data-slot="${cur.slotIdx}"] canvas`);
       if (slotEl) slotEl.style.opacity = '0';
       flyBack(cur);
+      const { rect } = boardFrame();
+      const overBoard = e.clientX > rect.left && e.clientX < rect.right && e.clientY > rect.top && e.clientY < rect.bottom;
+      if (!cancelled && overBoard) onPieceMiss();
     } else {
       clearGhost();
     }
@@ -299,6 +321,9 @@ export function createDragManager({ boardCanvas, ghostCanvas, isBlocked, onState
     onStateChange({ hiddenSlot: -1, piecePreview: null, equipAim: null });
   }
 
+  // A piece or item drag is never a scroll. Without this the browser can read a quick release as a
+  // scroll flick and swallow the next tap, thinking it was meant to stop the scrolling.
+  window.addEventListener('touchmove', (e) => { if (active && e.cancelable) e.preventDefault(); }, { passive: false });
   window.addEventListener('pointermove', movePointer);
   window.addEventListener('pointerup', (e) => endPointer(e, false));
   window.addEventListener('pointercancel', (e) => endPointer(e, true));

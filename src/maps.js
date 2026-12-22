@@ -4,7 +4,7 @@
 // - Exact single-rock-type per layer (zero diagonal rock mixing)
 // - Exact 1-block-tall collapsed strata strips (real rock for reached layers, mystery "???" bedrock for unreached)
 
-import { BOARD_COUNT, ZONES, Z_START, rng, hashStr } from './data.js';
+import { ZONES, Z_START, rng, hashStr } from './data.js';
 import { spriteImg } from './assets.js';
 
 export const COLS = 10;
@@ -455,4 +455,3 @@ export function drawExpandedLayer(cv, widthCss, ts, mapData, zi, dugFn, dpr = 1)
   }
 }
 
-export const BOARD_TOTAL = BOARD_COUNT;

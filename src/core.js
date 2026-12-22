@@ -77,6 +77,27 @@ export const SHAPES = SHAPE_STRS.map((str, id) => {
 export const SHAPE_BY_KEY = {};
 SHAPES.forEach((s) => { SHAPE_BY_KEY[s.key] = s; });
 
+// The same shape turned 90 degrees clockwise. SHAPES holds every orientation, so this always exists.
+function rotateCells(cells, h) {
+  return cells.map(([r, c]) => [c, h - 1 - r]);
+}
+const cellKey = (cells) => cells.map(([r, c]) => `${r},${c}`).sort().join(';');
+export const ROTATED_SID = SHAPES.map((s) => SHAPE_BY_KEY[cellKey(rotateCells(s.cells, s.h))].id);
+
+// The piece turned 90 degrees clockwise, each ore travelling with its own block.
+export function rotatedPiece(p) {
+  const shape = SHAPES[ROTATED_SID[p.sid]];
+  const matAt = new Map(rotateCells(p.cells, p.h).map(([r, c], k) => [`${r},${c}`, p.mats[k]]));
+  return {
+    ...p,
+    sid: shape.id,
+    cells: shape.cells,
+    h: shape.h,
+    w: shape.w,
+    mats: shape.cells.map(([r, c]) => matAt.get(`${r},${c}`)),
+  };
+}
+
 export const CHECK3 = SHAPES.filter((s) => ['###', '#/#/#', '#./##', '##/##'].includes(SHAPE_STRS[s.id]));
 
 export function applyMove(lo, hi, mlo, mhi) {

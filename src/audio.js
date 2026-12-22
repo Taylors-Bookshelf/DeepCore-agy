@@ -1,7 +1,7 @@
 // Preserved authentic DeepCore acoustic audio engine:
 // - Exact v3.0.1 ambient C-major pentatonic music (createMusic)
 // - Exact v2.9.0–v3.0.1 modal-synthesis sound kit (restored verbatim from DeepCore)
-// - Expanded-scope DeepCore-agy sounds (prism, reroll, prismKey, chest, cartRoll, starGain)
+// - Expanded-scope DeepCore-agy sounds (prism, rotate, prismKey, chest, cartRoll, starGain)
 //   tuned to the same warm, restrained acoustic palette with zero shrill layering.
 
 let ac = null;
@@ -580,18 +580,26 @@ export const SND = {
   },
   praise: () => { pno(7, 0, 0.032); pno(12, 0.08, 0.024); },
   // Original DeepCore: crisp pickaxe tink + soft glints
-  gem: () => { tnk(31, 0.2, 0.05); glints(0.28, 4, 0.022); },
-  prism: () => { tnk(33, 0.12, 0.05); [16, 19, 24].forEach((s, j) => cry(s, 0.16 + j * 0.06, 0.032)); glints(0.32, 5, 0.022); },
+  gem: (at = 0) => { tnk(31, at, 0.05); glints(at + 0.08, 5, 0.024); },
+  prism: (at = 0) => { tnk(33, at, 0.05); [16, 19, 24].forEach((s, j) => cry(s, at + 0.04 + j * 0.06, 0.032)); glints(at + 0.2, 5, 0.022); },
   // Original DeepCore: punchy retro Blast Charge boom
   blastBoom: (w = 0) => {
     blip(60, 0.6, 'sawtooth', 0.11, w);
     blip(42, 0.7, 'square', 0.08, w + 0.04);
     blip(120, 0.25, 'triangle', 0.06, w + 0.02);
   },
-  // Warm Wood Shuffle (Banked Streak Re-Roll)
-  reroll: () => {
-    [4, 7, 9, 12].forEach((s, j) => wood(jit(s, 0.25), j * 0.048, 0.075));
-    marS(12, 0.2, 0.055, 2200);
+  // Two wooden ratchet ticks and a settle: a piece turning in its slot
+  rotate: () => {
+    wood(jit(7, 0.25), 0, 0.06);
+    wood(jit(9, 0.25), 0.06, 0.07);
+    marS(12, 0.13, 0.05, 2200);
+  },
+  // Fractures spreading through rock, then the blocks giving way
+  crack: (breakAt = 0.4) => {
+    [0, 0.09, 0.16, 0.24, 0.29].filter((w) => w < breakAt).forEach((w, j) => click(w, 0.02 + j * 0.007, 1900 + j * 260, 0.018, 0.9));
+    stoneS(jit(-9, 0.4), breakAt, 0.075, 1700);
+    dull(breakAt + 0.02, 0.085, 620, 0.16);
+    dull(breakAt + 0.12, 0.04, 480, 0.2);
   },
   // Radiant Bell Cascade (Prism Key Forged)
   prismKey: () => {
@@ -655,8 +663,6 @@ export const SND = {
   forge: () => { [0, 0.2, 0.4].forEach((w) => { thump(w, 0.05, 90); tnk(7, w, 0.05); }); bel(24, 0.62, 0.07); },
   build: () => { [0, 4, 7].forEach((s, j) => pno(s, j * 0.04, 0.06)); bel(12, 0.15, 0.055); bel(19, 0.28, 0.055); },
   belt: () => wood(12, 0, 0.07),
-  notice: () => cry(19, 0, 0.04),
-  coal: (q) => wood(pn(8 + Math.min(q, 6)), 0, 0.055),
   hint: () => cry(24, 0, 0.045),
   nudge: () => { stone(0, 0, 0.06); stone(0, 0.12, 0.06); },
   vol: () => mar(12, 0, 0.11),

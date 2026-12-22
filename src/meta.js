@@ -12,7 +12,7 @@ export function newLife() {
     caveIns: 0,
     specialsCrafted: 0,
     hints: 0,
-    rerolls: 0,
+    rotates: 0,
     runs: 0,
     streak: { cur: 0, best: 0, last: '' },
     mined: {},

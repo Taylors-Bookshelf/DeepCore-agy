@@ -1,0 +1,26 @@
+name: Checks
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: ${{ matrix.script }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        # test:screens is left out: its reference pictures are drawn on a Mac and fonts render differently here.
+        script: ['lint:ds', 'test', 'test:guardrails', 'test:touch', 'sim:economy']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # No install step: the game and its tests have no required packages, and the runner has Chrome.
+      - run: npm run ${{ matrix.script }}
