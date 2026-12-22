@@ -257,7 +257,6 @@ export function createMapController(nav) {
 
     const { anyReady: campReady } = campActionFlags();
     document.getElementById('mapCampBtn')?.classList.toggle('has-ready', campReady);
-    document.getElementById('mapForgeBtn')?.classList.toggle('has-ready', campReady);
 
     const dpr = Math.max(1, Math.min(3, window.devicePixelRatio || 1));
 
@@ -551,7 +550,6 @@ export function createMapController(nav) {
     closeBoardPop();
   });
   document.getElementById('mapHomeBtn').addEventListener('click', () => { closeBoardPop(); nav.openHome(); });
-  document.getElementById('mapForgeBtn')?.addEventListener('click', () => { closeBoardPop(); nav.openCraft(Math.min(highestReachedZone(), currentZone())); });
   document.getElementById('mapGuideBtn').addEventListener('click', () => { closeBoardPop(); nav.openGuide('Play'); });
   document.getElementById('mapCampBtn').addEventListener('click', () => { closeBoardPop(); nav.openCraft(Math.min(highestReachedZone(), currentZone())); });
 

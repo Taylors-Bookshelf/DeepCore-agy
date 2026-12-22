@@ -1,9 +1,8 @@
-// Preserved & refined acoustic audio engine:
+// Preserved authentic DeepCore acoustic audio engine:
 // - Exact v3.0.1 ambient C-major pentatonic music (createMusic)
-// - All 28 hand-tuned modal-synthesis sounds
-// - All 6 locked Checkpoint 3 upgrades:
-//   clear: A (v2.9.2 Kalimba) · prism: B (Tink + Prism Chord) · blast: B (Deep Acoustic Thump + Rubble)
-//   place: B (Warmer Stone) · reroll: A (Warm Wood Shuffle) · key: B (Radiant Bell Cascade)
+// - Exact v2.9.0–v3.0.1 modal-synthesis sound kit (restored verbatim from DeepCore)
+// - Expanded-scope DeepCore-agy sounds (prism, reroll, prismKey, chest, cartRoll, starGain)
+//   tuned to the same warm, restrained acoustic palette with zero shrill layering.
 
 let ac = null;
 let master = null;
@@ -370,7 +369,7 @@ function sfxAt(w) {
   if (!audioState.sfxOn) return null;
   const c = getCtx();
   if (!c || c.state !== 'running') return null;
-  return [c, c.currentTime + 0.025 + w];
+  return [c, c.currentTime + 0.03 + w];
 }
 
 const bq = (c, type, f, q = 0.7) => {
@@ -430,13 +429,13 @@ function noiseHit(w, p, dur, shape, filt) {
 const click = (w = 0, p = 0.03, f = 2500, dur = 0.014, q = 1.2) =>
   noiseHit(w, p, dur, (x) => Math.pow(1 - x, 3), (c) => [bq(c, 'bandpass', f, q)]);
 const dull = (w = 0, p = 0.08, cut = 700, dur = 0.09) =>
-  noiseHit(w, p, dur, (x) => Math.pow(1 - x, 2.5), (c) => [bq(c, 'lowpass', cut), bq(c, 'highpass', 110)]);
-const wash = (w = 0, dur = 0.55, p = 0.055, from = 1200, to = 340, att = 0.04) =>
-  noiseHit(w, p, dur, (x) => Math.min(1, (x * dur) / att) * Math.pow(1 - x, 1.8), (c, t) => {
+  noiseHit(w, p, dur, (x) => Math.pow(1 - x, 2.5), (c) => [bq(c, 'lowpass', cut), bq(c, 'highpass', 120)]);
+const wash = (w = 0, dur = 0.8, p = 0.04, from = 1400, to = 500, att = 0.08) =>
+  noiseHit(w, p, dur, (x) => Math.min(1, (x * dur) / att) * Math.pow(1 - x, 1.6), (c, t) => {
     const lp = bq(c, 'lowpass', from);
     lp.frequency.setValueAtTime(from, t);
     lp.frequency.exponentialRampToValueAtTime(to, t + dur);
-    return [lp, bq(c, 'highpass', 140)];
+    return [lp, bq(c, 'highpass', 180)];
   });
 
 const MAR = [[1, 1, 0.55], [3.99, 0.32, 0.12], [10.65, 0.07, 0.035]];
@@ -445,7 +444,7 @@ const CRY = [[1, 1, 1.9], [2.32, 0.42, 1], [4.25, 0.2, 0.5], [6.63, 0.08, 0.25]]
 const BEL = [[1, 1, 1.5], [2, 0.45, 0.9], [3.01, 0.22, 0.45], [4.17, 0.1, 0.22]];
 const PNO = [[1, 1, 1.3], [2, 0.32, 0.6], [3, 0.1, 0.28], [4, 0.04, 0.12]];
 const WOOD = [[1, 1, 0.075], [2.57, 0.42, 0.035], [4.1, 0.14, 0.02]];
-const STONE = [[1, 1, 0.055], [1.58, 0.58, 0.036], [2.31, 0.28, 0.025], [3.4, 0.1, 0.018]];
+const STONE = [[1, 1, 0.05], [1.58, 0.6, 0.035], [2.31, 0.32, 0.025], [3.4, 0.12, 0.018]];
 const TINK = [[1, 1, 0.4], [2.76, 0.45, 0.2], [5.4, 0.2, 0.09], [8.93, 0.07, 0.045]];
 
 const mar = (s, w = 0, p = 0.11) => { modal(semi(s), w, p, MAR, 6000); click(w, p * 0.15, 3200, 0.006); };
@@ -455,9 +454,9 @@ const kalS = (s, w = 0, p = 0.06, bright = 2600) => modal(semi(s), w, p, KAL, br
 const cry = (s, w = 0, p = 0.07) => modal(semi(s), w, p, CRY, 9000);
 const bel = (s, w = 0, p = 0.07) => modal(semi(s), w, p, BEL, 7000);
 const pno = (s, w = 0, p = 0.1, bright = 2400) => modal(semi(s), w, p, PNO, bright, 0.004);
-const wood = (s, w = 0, p = 0.1) => { modal(semi(s), w, p, WOOD, 3800, 0.001); click(w, p * 0.2, 1800, 0.008); };
-const stone = (s, w = 0, p = 0.09, bright = 3200) => { modal(semi(s), w, p, STONE, bright, 0.0015); click(w, p * 0.28, 1650, 0.014, 0.75); };
-const stoneS = (s, w = 0, p = 0.06, bright = 2000) => { modal(semi(s), w, p, STONE, bright, 0.004); click(w, p * 0.18, 1200, 0.016, 0.7); };
+const wood = (s, w = 0, p = 0.1) => { modal(semi(s), w, p, WOOD, 4000, 0.001); click(w, p * 0.2, 1800, 0.008); };
+const stone = (s, w = 0, p = 0.09) => { modal(semi(s), w, p, STONE, 5000, 0.001); click(w, p * 0.4, 2200, 0.012, 0.8); };
+const stoneS = (s, w = 0, p = 0.06, bright = 2200) => { modal(semi(s), w, p, STONE, bright, 0.004); click(w, p * 0.18, 1200, 0.016, 0.7); };
 const tnk = (s, w = 0, p = 0.06) => { modal(semi(s), w, p, TINK, 10000, 0.001); click(w, p * 0.2, 6000, 0.004); };
 
 const GL = [24, 26, 28, 31, 33, 36];
@@ -495,7 +494,7 @@ const bubble = (s, w = 0, p = 0.05, up = true, len = 0.16) => {
   sOsc(w, 'sine', up ? f * 0.6 : f * 1.35, f, len * 0.45, len, p, 3200);
 };
 
-function body(f, w = 0, dur = 0.26, p = 0.13, drop = 0.55) {
+function body(f, w = 0, dur = 0.22, p = 0.12, drop = 0.7) {
   const a = sfxAt(w);
   if (!a) return;
   const [c, t] = a;
@@ -503,9 +502,9 @@ function body(f, w = 0, dur = 0.26, p = 0.13, drop = 0.55) {
     const o = c.createOscillator();
     const ws = c.createWaveShaper();
     const g = c.createGain();
-    const lp = bq(c, 'lowpass', 2200);
+    const lp = bq(c, 'lowpass', 2400);
     const cur = new Float32Array(256);
-    for (let i = 0; i < 256; i++) cur[i] = Math.tanh(2.1 * (i / 128 - 1));
+    for (let i = 0; i < 256; i++) cur[i] = Math.tanh(2.2 * (i / 128 - 1));
     ws.curve = cur;
     o.type = 'sine';
     o.frequency.setValueAtTime(f, t);
@@ -550,117 +549,102 @@ function swell(ss, w = 0, len = 1.8, p = 0.035, att = 0.5) {
   } catch {}
 }
 
-export function blip(freq, dur = 0.08, type = 'triangle', vol = 0.05, when = 0) {
-  const a = sfxAt(when);
-  if (!a) return;
-  const [c, t] = a;
+export function blip(freq, dur = 0.08, type = 'square', vol = 0.05, when = 0) {
+  if (!audioState.sfxOn) return;
+  const c = getCtx();
+  if (!c || c.state !== 'running') return;
   try {
+    const t = c.currentTime + when;
     const o = c.createOscillator();
     const g = c.createGain();
     o.type = type;
     o.frequency.setValueAtTime(freq, t);
-    o.frequency.exponentialRampToValueAtTime(freq * 0.72, t + dur);
+    o.frequency.exponentialRampToValueAtTime(freq * 0.6, t + dur);
     g.gain.setValueAtTime(vol, t);
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
     o.connect(g).connect(sfxBus);
     o.start(t);
-    o.stop(t + dur + 0.02);
+    o.stop(t + dur);
   } catch {}
 }
 
-// Complete sound suite with all 6 locked Checkpoint 3 picks
+// Restored authentic DeepCore v2.9.0–v3.0.1 sound suite (+ matched DeepCore-agy additions)
 export const SND = {
-  // Pick B: Slightly Warmer Stone
-  place: () => stone(jit(-7, 0.35), 0, 0.075, 2500),
-  // Boosted Kalimba + sparkling harmonic fanfare on line clears, combos, streaks & all-clears!
+  // Original DeepCore: crisp, grounded stone set down
+  place: () => stone(jit(-5, 0.4), 0, 0.07),
+  // Original DeepCore: warm climbing triangle arpeggio on single-line clears
   clear: (lines = 1, streak = 1) => {
-    const base = 5 + Math.min(Math.max(0, streak - 1), 8);
-    const count = Math.min(5, 2 + Math.max(1, lines));
-    for (let j = 0; j < count; j++) {
-      kal(pn(base + j), j * 0.048, 0.095);
-    }
-    if (lines >= 2) {
-      bel(pn(base + count), 0.14, 0.055);
-      glints(0.16, lines + 2, 0.022);
-    }
+    [392, 494, 587, 784].slice(0, Math.min(4, 1 + Math.max(1, lines))).forEach((f, j) =>
+      blip(f * (1 + Math.min(Math.max(0, streak), 8) * 0.06), 0.12, 'triangle', 0.06, j * 0.06)
+    );
   },
   praise: () => { pno(7, 0, 0.032); pno(12, 0.08, 0.024); },
-  // Pick B: Tink + Shimmering Prism Chord (gems & Prism Ore)
-  gem: () => { tnk(31, 0.08, 0.055); [16, 19, 24, 28].forEach((s, j) => cry(s, 0.12 + j * 0.045, 0.036)); glints(0.24, 5, 0.024); },
-  prism: () => { tnk(33, 0.04, 0.06); [12, 16, 19, 24, 28].forEach((s, j) => cry(s, 0.08 + j * 0.05, 0.042)); glints(0.28, 6, 0.026); },
-  // Pick B: Deep Acoustic Thump + Stone Rubble (Blast Charge)
+  // Original DeepCore: crisp pickaxe tink + soft glints
+  gem: () => { tnk(31, 0.2, 0.05); glints(0.28, 4, 0.022); },
+  prism: () => { tnk(33, 0.12, 0.05); [16, 19, 24].forEach((s, j) => cry(s, 0.16 + j * 0.06, 0.032)); glints(0.32, 5, 0.022); },
+  // Original DeepCore: punchy retro Blast Charge boom
   blastBoom: (w = 0) => {
-    thump(w, 0.18, 46);
-    body(135, w, 0.34, 0.16, 0.45);
-    dull(w + 0.01, 0.12, 650, 0.14);
-    wash(w + 0.03, 0.62, 0.08, 1250, 290, 0.04);
+    blip(60, 0.6, 'sawtooth', 0.11, w);
+    blip(42, 0.7, 'square', 0.08, w + 0.04);
+    blip(120, 0.25, 'triangle', 0.06, w + 0.02);
   },
-  // Pick A: Warm Wood Shuffle (Banked Streak Re-Roll)
+  // Warm Wood Shuffle (Banked Streak Re-Roll)
   reroll: () => {
-    [4, 7, 9, 12, 16].forEach((s, j) => wood(jit(s, 0.25), j * 0.048, 0.085));
-    marS(12, 0.24, 0.06, 2200);
+    [4, 7, 9, 12].forEach((s, j) => wood(jit(s, 0.25), j * 0.048, 0.075));
+    marS(12, 0.2, 0.055, 2200);
   },
-  // Pick B: Radiant Bell Cascade (Prism Key Forged)
+  // Radiant Bell Cascade (Prism Key Forged)
   prismKey: () => {
-    swell([0, 7, 12], 0, 2.0, 0.032, 0.3);
-    [12, 16, 19, 24, 28, 31, 36].forEach((s, j) => bel(s, 0.06 + j * 0.085, 0.065));
-    glints(0.45, 8, 0.028);
+    swell([0, 7, 12], 0, 1.8, 0.028, 0.3);
+    [12, 16, 19, 24, 28, 31].forEach((s, j) => bel(s, 0.06 + j * 0.085, 0.06));
+    glints(0.45, 6, 0.024);
   },
+  // Original DeepCore: pure kalimba pair / run / cascade
   combo: (n) => {
-    if (n <= 2) { kal(16, 0, 0.10); kal(19, 0.09, 0.105); bel(24, 0.18, 0.052); glints(0.20, 4, 0.022); }
-    else if (n === 3) { kal(12, 0, 0.10); kal(16, 0.08, 0.105); kal(19, 0.16, 0.11); bel(24, 0.24, 0.068); glints(0.26, 6, 0.026); }
-    else { mar(-12, 0, 0.11); [12, 14, 16, 19, 21, 24].forEach((s, j) => kal(s, j * 0.065, 0.095)); bel(28, 0.36, 0.075); glints(0.38, 8, 0.028); }
+    if (n <= 2) { kal(16, 0, 0.09); kal(19, 0.11, 0.095); }
+    else if (n === 3) { kal(12, 0, 0.09); kal(16, 0.09, 0.095); kal(19, 0.18, 0.1); glints(0.3, 3, 0.02); }
+    else { mar(-12, 0, 0.1); [12, 14, 16, 19, 21, 24].forEach((s, j) => kal(s, j * 0.075, 0.08)); }
   },
+  // Original DeepCore: gentle kalimba flutter at streak milestones
   callout: (st) => {
-    const l = Math.min(10, Math.max(0, Math.floor((st - 2) * 1.2)));
-    [9, 12, 16, 21].forEach((s, j) => kalS(s + l, j * 0.055, 0.068));
-    bel(19 + l, 0.22, 0.048);
+    const l = ({ 3: 0, 5: 2, 8: 4, 12: 7 })[st] ?? Math.min(7, Math.max(0, Math.floor((st - 3) * 0.8)));
+    [9, 12, 16].forEach((s, j) => kalS(s + l, j * 0.06, 0.055));
   },
-  dim: () => cry(0, 0, 0.042),
-  cartLand: (idx = 0) => {
-    const step = pn(Math.min(14, 5 + (idx % 8)));
-    cry(step + 12, 0, 0.038);
-    tnk(step + 24, 0.025, 0.022);
-  },
+  // Original DeepCore: whisper-quiet dim
+  dim: () => cry(0, 0, 0.011),
+  // Original DeepCore: soft sine flyer pop when mined items land
+  cartLand: () => blip(880 + Math.random() * 300, 0.05, 'sine', 0.035),
+  // Subtle wooden wheel roll on exit
   cartRoll: () => {
-    [0, 0.11, 0.21, 0.30].forEach((t, j) => {
-      wood(pn(3 + j), t, 0.034 + j * 0.004);
-      tnk(pn(10 + j), t + 0.02, 0.018);
-    });
-    bel(16, 0.34, 0.05);
+    [0, 0.11, 0.22].forEach((t, j) => wood(pn(3 + j), t, 0.04));
   },
+  // Restrained single bell on star threshold
   starGain: (starNum = 1) => {
-    const notes = starNum >= 3 ? [12, 16, 19, 24] : starNum === 2 ? [12, 16, 19] : [12, 16];
-    notes.forEach((s, j) => bel(s, j * 0.08, 0.058));
-    glints(0.18, 2 + starNum, 0.024);
+    bel(12 + Math.min(2, Math.max(0, starNum - 1)) * 4, 0, 0.045);
   },
   lost: () => mar(-5, 0, 0.022),
+  // Original DeepCore: clean golden marimba cascade
   allClear: () => {
-    swell([0, 7, 12], 0, 1.5, 0.032, 0.25);
-    [0, 4, 7, 12, 16, 19, 24, 28].forEach((s, j) => mar(s, j * 0.052, 0.11));
-    bel(24, 0.38, 0.082);
-    bel(31, 0.50, 0.072);
-    glints(0.45, 9, 0.028);
+    [0, 4, 7, 12, 16, 19, 24].forEach((s, j) => mar(s, j * 0.06, 0.1));
+    bel(24, 0.45, 0.07);
+    glints(0.5, 6, 0.02);
   },
+  // Original DeepCore: kalimba sparkle
   find: () => {
-    swell([0, 7], 0, 1.1, 0.026, 0.2);
-    [12, 16, 19, 24, 28].forEach((s, j) => kal(s, 0.06 + j * 0.075, 0.095));
-    bel(24, 0.36, 0.065);
-    glints(0.42, 7, 0.026);
+    [12, 16, 19, 24, 19].forEach((s, j) => kal(s, 0.12 + j * 0.09, 0.08));
+    glints(0.6, 4, 0.018);
   },
   chestCrack: () => {
-    stone(jit(-4, 0.3), 0, 0.11, 2200);
-    thump(0.02, 0.10, 62);
-    dull(0.03, 0.09, 900, 0.12);
+    stone(jit(-4, 0.3), 0, 0.09);
+    dull(0.03, 0.08, 850, 0.1);
   },
   chestOpen: () => {
-    wood(7, 0, 0.08);
-    [12, 16, 19, 24, 28, 31].forEach((s, j) => cry(s, 0.06 + j * 0.055, 0.048));
-    bel(24, 0.24, 0.072);
-    glints(0.28, 8, 0.028);
+    wood(7, 0, 0.07);
+    [12, 16, 19, 24].forEach((s, j) => kal(s, 0.06 + j * 0.06, 0.075));
+    bel(24, 0.28, 0.06);
   },
   drill: () => { for (let j = 0; j < 8; j++) wood(pn(12 - j), j * 0.04, 0.07); cry(24, 0.36, 0.05); },
-  sledge: () => { thunk(0, 0.12, 155); SND.blastBoom(0.02); [0, 4, 7].forEach((s, j) => marS(s, 0.55 + j * 0.05, 0.055, 1400)); },
+  sledge: () => { thunk(0, 0.1, 165); SND.blastBoom(0); [0, 4, 7].forEach((s, j) => marS(s, 0.85 + j * 0.05, 0.055, 1300)); },
   potion: () => { for (let j = 0; j < 5; j++) bubble(pn(10 + j), j * 0.07, 0.05); },
   wore: () => bubble(12, 0, 0.045),
   saved: () => { swell([0, 7], 0, 1.4, 0.025, 0.3); [12, 19, 24].forEach((s, j) => cry(s, 0.05 + j * 0.1, 0.05)); },

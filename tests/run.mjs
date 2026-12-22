@@ -110,7 +110,9 @@ try {
       await page.waitForSelector('#screenBoard:not([hidden])');
       const state = await page.evaluate(() => {
         const dc = window.__deepcore;
-        const cartLeft = parseFloat(document.getElementById('cartHitBtn').style.left || '0');
+        const cartEl = document.querySelector('#cartBar .cart');
+        const barEl = document.getElementById('cartBar');
+        const cartLeft = (cartEl && barEl) ? Math.round(cartEl.getBoundingClientRect().left - barEl.getBoundingClientRect().left) : 0;
         const fxRect = document.getElementById('fxCanvas').getBoundingClientRect();
         const boardRect = document.getElementById('boardCanvas').getBoundingClientRect();
         const nextStyle = getComputedStyle(document.getElementById('nextBay'));

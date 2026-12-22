@@ -293,11 +293,16 @@ export function drawBoardFx(ctx, cell, bs, dt) {
 }
 
 function targetForResource(resKey) {
+  const rsEl = document.querySelector(`.rs-item[data-k="${resKey}"] img`);
+  if (rsEl) {
+    const r = rsEl.getBoundingClientRect();
+    if (r.width && r.height) return [r.left + r.width / 2, r.top + r.height / 2];
+  }
   if (typeof cartTargetProvider === 'function') {
     const pt = cartTargetProvider();
     if (pt && Number.isFinite(pt[0]) && Number.isFinite(pt[1])) return pt;
   }
-  const el = document.getElementById('cartHitBtn') || document.getElementById('cartTrack') || document.querySelector(`.rs-item[data-k="${resKey}"] img`);
+  const el = document.querySelector('#cartBar .cart') || document.getElementById('cartTrack');
   if (!el) return [window.innerWidth / 2, window.innerHeight * 0.72];
   const r = el.getBoundingClientRect();
   return [r.left + r.width / 2, r.top + r.height * 0.35];

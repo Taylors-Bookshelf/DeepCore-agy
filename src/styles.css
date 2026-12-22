@@ -890,38 +890,147 @@ html[data-reduce-motion="true"] *::after {
 /* Active potion pills are shown inline inside #boardMidPill on narrow phones to keep row height tight */
 .active-potions { display: none; }
 
-/* Row 5: Handcrafted Integer 2x Pixel-Art Mine Cart Tunnel Diorama */
+/* Row 5: Classic DeepCore Mine Cart Progress & Exit Bar */
 .cart-scene-wrap {
   width: 100%;
-  height: 104px;
+  height: 44px;
   border-radius: var(--r-md);
   position: relative;
   flex: none;
 }
-.cart-scene-frame {
+#cartBar {
+  position: relative;
+  display: block;
   width: 100%;
   height: 100%;
+  min-height: 0;
+  padding: 0;
+  border: 0;
   border-radius: var(--r-md);
+  background: var(--panel);
+  box-shadow: inset 0 0 0 1px var(--panel-line);
   overflow: hidden;
-  background: var(--seam);
-  position: relative;
+  cursor: default;
+  color: var(--fg);
 }
-.cart-scene-frame::after {
-  content: "";
+#cartBar .rail {
   position: absolute;
-  inset: 0;
-  border-radius: var(--r-md);
-  box-shadow: inset 0 0 0 1.5px var(--panel-line), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  left: 10px;
+  right: 46px;
+  bottom: 9px;
+  height: 2px;
+  background: var(--panel-line);
+  box-shadow: 0 4px 0 var(--inset);
+}
+#cartBar .ties {
+  position: absolute;
+  left: 10px;
+  right: 46px;
+  bottom: 5px;
+  height: 8px;
+  background: repeating-linear-gradient(90deg, rgba(90, 62, 36, 0.85) 0 3px, transparent 3px 14px);
+}
+#cartBar canvas {
+  position: absolute;
+  image-rendering: pixelated;
+}
+#cartBar .cart {
+  bottom: 10px;
+  left: 12px;
+  width: 32px;
+  height: 22px;
+  transition: left 0.45s ease-out;
+}
+#cartBar .door {
+  right: 8px;
+  bottom: 4px;
+  width: 32px;
+  height: 28px;
+}
+#cartBar .mk {
+  position: absolute;
+  bottom: 11px;
+  transform: translateX(-50%);
+  font-size: calc(12px * var(--ts));
+  line-height: 1;
+  color: var(--gold);
+  text-shadow: 0 0 6px rgba(255, 210, 87, 0.75);
+  transition: color 0.3s, text-shadow 0.3s;
   pointer-events: none;
-  z-index: var(--z-layout);
 }
-.cart-scene-wrap.exit-ready .cart-scene-frame::after {
-  box-shadow: inset 0 0 0 1.5px var(--gold), inset 0 1px 0 rgba(255, 244, 196, 0.28);
+#cartBar .mk.got {
+  color: var(--fg-muted);
+  text-shadow: none;
 }
-.cart-scene-wrap.exit-ready .cart-scene-frame {
-  box-shadow: 0 0 10px rgba(255, 210, 87, 0.22);
+#cartBar .fly {
+  position: absolute;
+  bottom: 11px;
+  transform: translateX(-50%);
+  font-size: calc(12px * var(--ts));
+  line-height: 1;
+  color: var(--gold);
+  text-shadow: 0 0 8px rgba(255, 210, 87, 0.9);
+  pointer-events: none;
+  transition: left 0.45s ease-in, bottom 0.45s cubic-bezier(0.2, 1.6, 0.5, 1), opacity 0.45s;
 }
-.cart-scene-frame canvas { display: block; width: 100%; height: 100%; }
+#cartBar .fly.in { bottom: 29px; opacity: 0; }
+#cartBar .load {
+  position: absolute;
+  bottom: 26px;
+  width: 32px;
+  text-align: center;
+  font-size: calc(11px * var(--ts));
+  line-height: 1;
+  letter-spacing: -1px;
+  color: var(--gold);
+  text-shadow: 0 1px 0 rgba(16, 12, 8, 0.9), 0 0 5px rgba(255, 210, 87, 0.6);
+  transition: left 0.45s ease-out;
+  pointer-events: none;
+}
+#cartBar .load.bump { animation: cartLoadBump 0.35s ease-out; }
+@keyframes cartLoadBump { 40% { transform: scale(1.25); } }
+#cartBar .exit {
+  position: absolute;
+  right: 18px;
+  bottom: 11px;
+  width: 12px;
+  height: 10px;
+  color: var(--on-gold);
+  opacity: 0;
+  transition: opacity 0.3s;
+  pointer-events: none;
+}
+#cartBar .exit svg { display: block; }
+#cartBar.on .exit { opacity: 1; }
+#cartBar.cue { animation: cartCue 0.7s ease-in-out 5; }
+#cartBar.cue .exit { animation: exitNudge 0.7s ease-in-out 5; }
+@keyframes cartCue { 50% { box-shadow: inset 0 0 0 2px rgba(255, 210, 87, 1), 0 0 22px rgba(255, 210, 87, 0.7); } }
+@keyframes exitNudge { 50% { transform: translateX(3px); } }
+#cartBar .glowd {
+  position: absolute;
+  right: 2px;
+  bottom: 0;
+  width: 44px;
+  height: 44px;
+  background: radial-gradient(circle at 50% 65%, rgba(255, 210, 87, 0.52), transparent 65%);
+  opacity: 0;
+  transition: opacity 0.35s;
+  pointer-events: none;
+}
+#cartBar.off .cart,
+#cartBar.off .door,
+#cartBar.off .rail,
+#cartBar.off .ties {
+  filter: grayscale(1);
+  opacity: 0.55;
+}
+#cartBar.on {
+  cursor: pointer;
+  box-shadow: inset 0 0 0 1.5px rgba(255, 210, 87, 0.8), 0 0 14px rgba(255, 210, 87, 0.32);
+  animation: cartGlow 1.8s ease-in-out infinite;
+}
+#cartBar.on .glowd { opacity: 1; }
+@keyframes cartGlow { 50% { box-shadow: inset 0 0 0 1.5px rgba(255, 210, 87, 1), 0 0 22px rgba(255, 210, 87, 0.52); } }
 .top-icon-btn.is-disabled { opacity: 0.48; cursor: default; }
 .top-icon-btn.is-disabled:active { transform: none; }
 .top-icon-btn.sound-open {
@@ -935,16 +1044,6 @@ html[data-reduce-motion="true"] *::after {
 @media (min-width: 640px) {
   .hint-word { display: inline; }
 }
-.cart-hit-btn,
-.exit-door-hit {
-  position: absolute;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  cursor: pointer;
-  z-index: var(--z-interactive);
-}
-.exit-door-hit[aria-disabled="true"] { cursor: default; }
 
 /* Anchored 2x3 "In Cart · Haul" Popover */
 .haul-pop {
@@ -1331,7 +1430,7 @@ html[data-reduce-motion="true"] *::after {
     padding: 12px 16px max(24px, calc(env(safe-area-inset-bottom, 0px) + 18px));
   }
   .tm-next { display: inline; font-size: calc(12px * var(--ts)); }
-  .cart-scene-wrap { height: 118px; }
+  .cart-scene-wrap { height: 48px; }
   .tray-slot { height: 124px; }
   .board-belt-wrap { min-height: 58px; padding: 6px 10px; }
   .map-inner { max-width: 600px; }
@@ -1400,7 +1499,7 @@ html[data-reduce-motion="true"] *::after {
   }
   .board-belt-wrap .belt-band { left: 10px; right: 10px; }
   .board-belt-wrap .belt-slots { gap: 12px; }
-  .cart-scene-wrap { height: 108px; }
+  .cart-scene-wrap { height: 44px; }
   .tray-slot { height: 96px; }
 }
 
@@ -1424,7 +1523,14 @@ html[data-reduce-motion="true"] *::after {
   .board-belt-wrap { padding: 4px 5px; }
   .board-belt-wrap .belt-pouch,
   .board-belt-wrap .belt-pouch-locked { width: 40px; height: 40px; }
-  .cart-scene-wrap { height: 88px; }
+  .cart-scene-wrap { height: 36px; }
+  #cartBar .rail { bottom: 7px; }
+  #cartBar .ties { bottom: 3px; }
+  #cartBar .cart { bottom: 8px; width: 28px; height: 19px; }
+  #cartBar .door { bottom: 2px; width: 28px; height: 24px; }
+  #cartBar .load { bottom: 21px; width: 28px; font-size: calc(10px * var(--ts)); }
+  #cartBar .mk, #cartBar .fly { bottom: 8px; font-size: calc(10px * var(--ts)); }
+  #cartBar .exit { right: 16px; bottom: 8px; }
   .tray-slot { height: 78px; padding: 10px 18px 2px 2px; }
   .sr-box { width: 20px; height: 20px; }
   .slot-reroll svg { width: 13px; height: 13px; }
@@ -1457,34 +1563,19 @@ html[data-reduce-motion="true"] *::after {
   .map-stats strong { font-size: 1.4rem; }
   .map-top-right { gap: 6px; }
 }
-.map-forge-btn {
-  position: relative;
-  width: var(--tap-min);
-  min-width: var(--tap-min);
-  padding: 0;
-  gap: 5px;
-}
-.map-forge-btn img { width: 20px; height: 20px; flex-shrink: 0; filter: brightness(1.38) contrast(1.12); }
 .craft-title-wrap img { width: 22px; height: 22px; flex-shrink: 0; filter: brightness(1.3) contrast(1.1); }
 .camp-tap-cue img { filter: brightness(1.15) contrast(1.12); }
-.map-forge-lbl { display: none; font-family: var(--font-ui); font-size: calc(13px * var(--ts)); font-weight: 700; color: var(--fg); }
-@media (min-width: 480px) {
-  .map-forge-btn { width: auto; padding: 0 9px; }
-  .map-forge-lbl { display: inline; }
-}
-.map-forge-btn.has-ready::after,
 .map-camp-btn.has-ready .camp-tap-cue::after {
   content: '';
   position: absolute;
-  top: 4px;
-  right: 4px;
+  top: -2px;
+  right: -2px;
   width: 8px;
   height: 8px;
   border-radius: var(--r-pill);
   background: var(--emerald);
   box-shadow: 0 0 0 1.5px var(--seam), 0 0 6px var(--emerald);
 }
-.map-camp-btn.has-ready .camp-tap-cue::after { top: -2px; right: -2px; }
 
 .map-body {
   flex: 1;
@@ -2528,7 +2619,7 @@ dialog.px-dialog::backdrop {
 
 /* ---------- FX, Drag Ghost & Toast ---------- */
 .fx-canvas { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: var(--z-fx); }
-.ghost-canvas { position: fixed; top: 0; left: 0; pointer-events: none; z-index: var(--z-ghost); will-change: transform; }
+.ghost-canvas { position: fixed; top: 0; left: 0; pointer-events: none; z-index: var(--z-ghost); will-change: transform; filter: drop-shadow(0 8px 10px rgba(0, 0, 0, 0.55)); }
 .toast {
   position: fixed;
   left: 50%;

@@ -31,7 +31,9 @@ export function createDragManager({ boardCanvas, ghostCanvas, isBlocked, onState
     const sx = active.cx - active.gw / 2;
     const sy = active.cy - active.gh / 2;
     const sc = active.k0 + (1 - active.k0) * k;
-    ghostCanvas.style.transform = `translate3d(${sx + (active.tx - sx) * k}px, ${sy + (active.ty - sy) * k}px, 0) scale(${sc})`;
+    const px = Math.round(sx + (active.tx - sx) * k);
+    const py = Math.round(sy + (active.ty - sy) * k);
+    ghostCanvas.style.transform = sc >= 0.999 ? `translate3d(${px}px, ${py}px, 0)` : `translate3d(${px}px, ${py}px, 0) scale(${sc.toFixed(4)})`;
   }
 
   function flyBack(cur) {
@@ -137,6 +139,7 @@ export function createDragManager({ boardCanvas, ghostCanvas, isBlocked, onState
     ghostCanvas.style.height = `${gh}px`;
     const gx = ghostCanvas.getContext('2d');
     gx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    gx.imageSmoothingEnabled = false;
     gx.clearRect(0, 0, gw, gh);
     drawPieceOnCtx(gx, p, metrics.cell, 0, 0, 1, metrics.bs, b.def.rock, !!G.settings.reduce);
     ghostCanvas.hidden = false;
@@ -236,7 +239,7 @@ export function createDragManager({ boardCanvas, ghostCanvas, isBlocked, onState
       }
       active.lastTargetKey = nextKey;
       active.target = nextTarget;
-      ghostCanvas.style.opacity = active.target ? '0.3' : '1';
+      ghostCanvas.style.opacity = active.target ? '0' : '1';
       onStateChange({
         hiddenSlot: active.slotIdx,
         piecePreview: active.target ? { p, r0: active.target.r0, c0: active.target.c0 } : null,

@@ -30,7 +30,6 @@ import {
 import { metrics, renderBoardFrame, renderNextBay, renderTray, sizeBoardCanvas } from './render.js';
 import { createDragManager } from './drag.js';
 import { clearToast, showToast, tipOnce } from './onboarding.js';
-import { renderCartDiorama } from './cartScene.js';
 
 const PIXEL_LOCK_SVG = '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
   + '<rect x="5" y="11" width="14" height="9" rx="2"/>'
@@ -94,13 +93,13 @@ export function createBoardController(nav) {
 
   const isDialogOpen = () => !!document.querySelector('dialog[open]');
 
-  // Aim all flying mined ores/branches/gems & open-chest loot straight into the live Mine Cart cavity!
+  // Fallback flying-item target if resource strip icon is missing
   setCartTargetProvider(() => {
-    const cv = document.getElementById('cartCanvas');
-    if (!cv) return null;
-    const r = cv.getBoundingClientRect();
+    const cartEl = document.querySelector('#cartBar .cart');
+    if (!cartEl) return null;
+    const r = cartEl.getBoundingClientRect();
     if (!r.width || !r.height) return null;
-    return [r.left + liveCartPos.x, r.top + liveCartPos.y];
+    return [r.left + r.width / 2, r.top + r.height * 0.4];
   });
 
   function setBackpackOpen() {
@@ -463,103 +462,131 @@ export function createBoardController(nav) {
     return n;
   }
 
-  function renderMineCartCanvas(now = 0) {
-    const b = G.board;
-    const cv = document.getElementById('cartCanvas');
-    if (!b || !cv) return;
-    const stars = starsFromScore(shownScore, b.def.starAt || []);
-    const mineGroan = !G.settings.reduce && !b.over && !b.reached && stars >= 1 && boardFilledCount(b) >= 46;
-    const res = renderCartDiorama({
-      canvas: cv,
-      b,
-      shownScore,
-      cartBounceT,
-      dpr: metrics.dpr || Math.max(1, Math.min(3, window.devicePixelRatio || 1)),
-      hitBtn: document.getElementById('cartHitBtn'),
-      exitBtn: document.getElementById('exitDoor'),
-      pileSprites: buildCartPileSprites(b.hand),
-      wheelOutT: wheelOutActive ? wheelOutT : 0,
-      starPopIdx,
-      starPopT,
-      mineGroan,
-      now: G.settings.reduce ? 0 : (now || mineGroanNow || performance.now()),
+  // Classic DeepCore pixel-art Mine Cart & Exit Doorway sprites
+  const CART_ROWS = [
+    '................', '................',
+    'kkkkkkkkkkkkkkkk', 'kbbbbbbbbbbbbbbk', 'kblllbbbbbbbbbdk',
+    '.kbbbbbbbbbbbdk.', '.kbbbbbbbbbbbdk.', '..kkkkkkkkkkkk..',
+    '..kwwk....kwwk..', '..kwwk....kwwk..', '...kk......kk...',
+  ];
+  const DOOR_ROWS = [
+    'tttttttttttttttt', 'tTTTTTTTTTTTTTTt', 'tttttttttttttttt',
+    '.pp..........pp.', '.pP.oooooooo.Pp.', '.pP.oooooooo.Pp.',
+    '.pP.oooooooo.Pp.', '.pP.oooooooo.Pp.', '.pP.oooooooo.Pp.',
+    '.pP.oooooooo.Pp.', '.pP.oooooooo.Pp.', '.pP.oooooooo.Pp.',
+    '.pP.oooooooo.Pp.', '.pp.oooooooo.pp.',
+  ];
+  function pixRows(cv, rows, pal) {
+    if (!cv) return;
+    const x = cv.getContext('2d');
+    x.clearRect(0, 0, cv.width, cv.height);
+    rows.forEach((r, j) => [...r].forEach((ch, i) => {
+      if (pal[ch]) {
+        x.fillStyle = pal[ch];
+        x.fillRect(i, j, 1, 1);
+      }
+    }));
+  }
+  function drawCartArt(on) {
+    const bar = document.getElementById('cartBar');
+    if (!bar) return;
+    pixRows(bar.querySelector('.cart'), CART_ROWS, {
+      k: '#140e0a', b: '#7a5a3a', l: '#a8845a', d: '#4f3a26', w: '#6e737c',
     });
-    if (res?.liveCartPos) liveCartPos = res.liveCartPos;
+    pixRows(bar.querySelector('.door'), DOOR_ROWS, {
+      t: '#5a3d20', T: '#8a6234', p: '#5a3d20', P: '#8a6234', o: on ? '#FFD257' : '#141416',
+    });
+  }
+  drawCartArt(false);
+
+  function renderMineCartCanvas() {
+    const bar = document.getElementById('cartBar');
+    if (bar) drawCartArt(bar.classList.contains('on'));
   }
 
-  function renderCartHaulPop() {
-    const b = G.board;
-    const pop = document.getElementById('cartHaulPop');
-    const itemsEl = document.getElementById('cartHaulItems');
-    const caret = document.getElementById('cartHaulCaret');
-    if (!b || !pop || !itemsEl) return;
+  function renderCartHaulPop() {}
 
-    const entries = STASH_KEYS.filter((k) => (b.hand[k] || 0) > 0).map((k) => [k, b.hand[k]]);
-    if (!entries.length) {
-      itemsEl.className = 'haul-items empty';
-      itemsEl.innerHTML = '<span class="haul-empty">Mine lines to fill your cart!</span>';
-    } else {
-      itemsEl.className = 'haul-items';
-      itemsEl.innerHTML = entries.map(([k, v]) =>
-        `<span class="haul-chip" title="${DROPS[k][0]}"><img src="${spriteUrl(k)}" alt="${DROPS[k][0]}" class="pix">${v}</span>`
-      ).join('');
-    }
-
-    // Center cleanly above the live cart in the open gap between Then (?) and Backpack (never overlapping either border!)
-    const W = liveCartPos.W || 373;
-    const popW = 172;
-    pop.style.width = `${popW}px`;
-    const leftEdgeClear = 122; // right edge of Then (?) + 8px breathing room
-    const rightEdgeClear = W - 70; // left edge of Rugged Backpack - 10px breathing room
-    const minCenter = leftEdgeClear + popW / 2;
-    const maxCenter = rightEdgeClear - popW / 2;
-    const safeCenter = minCenter <= maxCenter
-      ? Math.max(minCenter, Math.min(maxCenter, liveCartPos.x))
-      : Math.max(popW / 2 + 6, Math.min(W - popW / 2 - 6, liveCartPos.x));
-    pop.style.left = `${safeCenter.toFixed(1)}px`;
-    if (caret) {
-      const popLeft = safeCenter - popW / 2;
-      const cx = Math.max(16, Math.min(popW - 16, liveCartPos.x - popLeft));
-      caret.style.left = `${cx.toFixed(1)}px`;
-    }
-  }
-
+  let cartCueTimer = 0;
   function updateMineCartUI() {
     const b = G.board;
     if (!b) return;
-    const at = b.def.starAt;
+    const at = b.def.starAt || [];
     const track = document.getElementById('cartTrack');
-    const exitBtn = document.getElementById('exitDoor');
-    if (!track || !at.length) return;
+    const bar = document.getElementById('cartBar');
+    if (!track || !bar) return;
+    if (!at.length) {
+      bar.hidden = true;
+      return;
+    }
+    bar.hidden = false;
 
-    const stars = starsFromScore(shownScore, at);
-    if (stars !== lastCartStars) {
-      if (lastCartStars >= 0 && stars > lastCartStars && b.moves > 0 && !b.over) {
-        SND.starGain(stars);
-        if (!G.settings.reduce) {
-          starPopIdx = stars - 1;
-          starPopT = 1;
-        }
+    const k = starsFromScore(shownScore, at);
+    const on = k >= 1 && !b.over && !b.reached && G.screen === 'board';
+    bar.classList.toggle('on', on);
+    bar.classList.toggle('off', !on);
+    track.classList.toggle('exit-ready', on);
+    track.classList.toggle('three-stars', k >= 3);
+
+    const f = Math.max(0, Math.min(1, shownScore / Math.max(1, at[2])));
+    const pos = `calc(12px + (100% - 82px) * ${f.toFixed(3)})`;
+    const cartEl = bar.querySelector('.cart');
+    if (cartEl) cartEl.style.left = pos;
+
+    const loadEl = bar.querySelector('.load');
+    if (loadEl) {
+      loadEl.style.left = pos;
+      const t = '★'.repeat(k);
+      if (loadEl.textContent !== t) loadEl.textContent = t;
+    }
+
+    const prevK = lastCartStars < 0 ? k : lastCartStars;
+    if (k !== lastCartStars) {
+      if (lastCartStars >= 0 && k > lastCartStars && b.moves > 0 && !b.over) {
+        SND.starGain(k);
       }
-      lastCartStars = stars;
-      if (stars >= 1 && stars < 3 && b.moves > 0 && !b.over && !b.reached && !haulPopOpen && !backpackOpen) {
+      lastCartStars = k;
+    }
+
+    bar.querySelectorAll('.mk').forEach((m, i) => {
+      m.style.left = `calc(28px + (100% - 82px) * ${Math.min(1, at[i] / Math.max(1, at[2])).toFixed(3)})`;
+      const got = shownScore >= at[i];
+      m.textContent = got ? '☆' : '★';
+      m.classList.toggle('got', got);
+      if (got && i >= prevK && k > prevK && G.screen === 'board' && !G.settings.reduce) {
+        const fly = document.createElement('span');
+        fly.className = 'fly';
+        fly.textContent = '★';
+        fly.style.left = m.style.left;
+        bar.append(fly);
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+          fly.style.left = `calc(${pos} + 16px)`;
+          fly.classList.add('in');
+        }));
+        setTimeout(() => fly.remove(), 600);
+      }
+    });
+
+    if (k > prevK && loadEl) {
+      loadEl.classList.remove('bump');
+      void loadEl.offsetWidth;
+      loadEl.classList.add('bump');
+    }
+    if (prevK === 0 && k >= 1 && G.screen === 'board' && !b.over && !b.reached && !G.settings.reduce) {
+      bar.classList.remove('cue');
+      void bar.offsetWidth;
+      bar.classList.add('cue');
+      clearTimeout(cartCueTimer);
+      cartCueTimer = setTimeout(() => bar.classList.remove('cue'), 3600);
+    }
+    if (bar.dataset.on !== String(on)) {
+      bar.dataset.on = String(on);
+      bar.setAttribute('aria-label', on ? `Leave the board with ${k} star${k > 1 ? 's' : ''} and your haul` : 'Leave the board (earn a star first)');
+      drawCartArt(on);
+      if (on && k === 1 && b.moves > 0) {
         document.getElementById('boardBanner')?.classList.remove('show');
-        tipOnce('cart_exit', '1★ earned! Tap the glowing exit doorway anytime to bank your cart, or keep digging.');
+        tipOnce('cart_exit', 'You have a star! Tap the mine cart bar to leave with your haul, or keep mining for more.');
       }
     }
-
-    const canExit = stars >= 1 && !b.over && !b.reached;
-    track.classList.toggle('exit-ready', canExit);
-    track.classList.toggle('three-stars', stars >= 3);
-    if (exitBtn) {
-      exitBtn.classList.toggle('ready', canExit);
-      exitBtn.setAttribute('aria-disabled', String(!canExit));
-      exitBtn.title = canExit
-        ? `Wheel out with ${stars}★ and bank your haul`
-        : `Earn ${at[0].toLocaleString()} pts for 1★ to open the exit doorway`;
-    }
-    renderMineCartCanvas();
-    if (haulPopOpen) renderCartHaulPop();
   }
 
   // ---- Row 1: Compact Hybrid Center Pill (A2: Board Tag + Live Score + Streak/Grace + Next Star) ----
@@ -959,11 +986,12 @@ export function createBoardController(nav) {
       spawnFloatText(fx, fy, `+${ev.pointsGained}${b.combo > 1 ? ` · Streak ${b.combo}` : ''}`, '#FEF08A', 1.15);
       showComboWord(`${lineName(ev.lines)}! +${ev.pointsGained}`);
     } else if (ev.lines === 1) {
-      SND.clear(1, b.combo);
+      const isMilestone = b.combo === 3 || b.combo === 5 || b.combo === 8 || b.combo === 12;
+      if (isMilestone) SND.callout(b.combo);
+      else SND.clear(1, b.combo);
       buzz(18);
       const [fx, fy] = brokenCenter();
       if (b.combo >= 3) {
-        SND.callout(b.combo);
         spawnScreenRing(fx, fy, '#5EEAD4', rect.width * 0.28, 0.36);
         showComboWord(`Streak ×${b.combo}!`);
       }
@@ -1156,13 +1184,13 @@ export function createBoardController(nav) {
 
   document.getElementById('guideBtn').addEventListener('click', () => nav.openGuide('Play'));
 
-  document.getElementById('exitDoor').addEventListener('click', async () => {
+  document.getElementById('cartBar')?.addEventListener('click', async () => {
     const b = G.board;
     if (!b || b.over || b.reached || wheelOutActive) return;
     const stars = starsFromScore(b.score, b.def.starAt);
     if (stars < 1) {
       SND.noStar();
-      showToast(`Earn ${b.def.starAt[0].toLocaleString()} pts for 1★ to open the exit doorway.`, 2400);
+      showToast(`Earn ${b.def.starAt[0].toLocaleString()} pts for 1★ to leave with your haul.`, 2400);
       return;
     }
     clearThenWhisper();
@@ -1172,15 +1200,15 @@ export function createBoardController(nav) {
     shownScore = b.score;
     updateMineCartUI();
     const ok = await nav.ask(
-      `Wheel out with ${stars}★?`,
-      'Bank your stars and every ore, gem, and branch in your Mine Cart, then return to the Map.',
-      'Wheel Out',
-      'Keep Digging'
+      'Done here?',
+      `Leave with ${stars} star${stars > 1 ? 's' : ''} and everything you mined on this board.`,
+      'Yes',
+      'No'
     );
     if (!ok) return;
     if (triggerCartExit()) {
       SND.mined();
-      startWheelOut(() => openResultDialog());
+      openResultDialog();
     }
   });
 
@@ -1442,7 +1470,6 @@ export function createBoardController(nav) {
         }
         if (wheelOutActive) {
           wheelOutT = Math.min(1, wheelOutT + dt / 0.48);
-          needCartRedraw = true;
           if (wheelOutT >= 1) {
             wheelOutActive = false;
             const cb = wheelOutDoneCb;
@@ -1450,11 +1477,6 @@ export function createBoardController(nav) {
             if (cb) cb();
           }
         }
-        const curStars = starsFromScore(shownScore, G.board.def.starAt || []);
-        if (!G.board.over && !G.board.reached && curStars >= 1 && boardFilledCount(G.board) >= 46) {
-          mineGroanNow = now;
-        }
-        if (!G.board.over) needCartRedraw = true;
       }
       if (needCartRedraw) {
         updateTopMidPill();

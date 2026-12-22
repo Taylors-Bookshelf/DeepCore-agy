@@ -196,18 +196,20 @@
           </div>
         </div>
 
-        <!-- Row 5: 3-Layer Cart Sandwich + Smooth Curved Receding Exit Track + Upright Foreground Stars -->
-        <div id="cartTrack" class="cart-scene-wrap" role="region" aria-label="Mine cart haul and exit track">
-          <div class="cart-scene-frame">
-            <canvas id="cartCanvas" aria-hidden="true"></canvas>
-            <button id="cartHitBtn" type="button" class="cart-hit-btn" title="Tap Mine Cart to inspect current haul" aria-label="Inspect current mine cart haul"></button>
-            <button id="exitDoor" type="button" class="exit-door-hit" aria-disabled="true" title="Earn 1 star to wheel out with your haul" aria-label="Mine exit doorway"></button>
-          </div>
-          <div id="cartHaulPop" class="haul-pop" hidden role="dialog" aria-label="Current Haul in Mine Cart">
-            <div class="haul-title"><span>In Cart · Haul</span><button id="cartHaulClose" type="button" class="haul-x" aria-label="Close">×</button></div>
-            <div id="cartHaulItems" class="haul-items"></div>
-            <span id="cartHaulCaret" class="caret" aria-hidden="true"></span>
-          </div>
+        <!-- Row 5: Classic DeepCore Mine Cart Progress & Exit Bar -->
+        <div id="cartTrack" class="cart-scene-wrap" role="region" aria-label="Mine cart progress and exit">
+          <button id="cartBar" class="off" type="button" aria-label="Leave the board (earn a star first)">
+            <span class="ties" aria-hidden="true"></span>
+            <span class="rail" aria-hidden="true"></span>
+            <span class="glowd" aria-hidden="true"></span>
+            <span class="mk" data-i="0" aria-hidden="true">★</span>
+            <span class="mk" data-i="1" aria-hidden="true">★</span>
+            <span class="mk" data-i="2" aria-hidden="true">★</span>
+            <canvas class="door" width="16" height="14" aria-hidden="true"></canvas>
+            <span class="exit" aria-hidden="true"><svg viewBox="0 0 12 10" width="12" height="10"><path d="M1 5h7M5 1.5 8.5 5 5 8.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square"/></svg></span>
+            <canvas class="cart" width="16" height="11" aria-hidden="true"></canvas>
+            <span class="load" aria-hidden="true"></span>
+          </button>
         </div>
 
         <!-- Row 6: 3-Piece Tray with Per-Piece Top-Right Streak Re-Roll Icon -->
@@ -235,10 +237,6 @@
         <div><span>Placements</span><strong id="mapPlaced">0</strong></div>
       </div>
       <div class="map-top-right">
-        <button id="mapForgeBtn" type="button" class="top-icon-btn sys-btn map-forge-btn" title="Open Camp Forge" aria-label="Open Camp Forge">
-          <img src="assets/sprites/hud/hud_anvil.png" alt="" class="pix">
-          <span class="map-forge-lbl">Forge</span>
-        </button>
         <button id="mapGuideBtn" type="button" class="top-icon-btn sys-btn" title="Field Guide" aria-label="Field Guide">
           <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 6.5C10.2 5 7.6 4.5 4 4.5v13c3.6 0 6.2.5 8 2 1.8-1.5 4.4-2 8-2v-13c-3.6 0-6.2.5-8 2z"/><path d="M12 6.5v13"/></svg>
         </button>

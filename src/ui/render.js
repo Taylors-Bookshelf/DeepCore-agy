@@ -23,7 +23,7 @@ export function sizeBoardCanvas(canvas) {
   const isWide = window.matchMedia('(orientation: landscape) and (min-width: 820px) and (min-height: 560px)').matches;
   const isPortTablet = !isWide && window.innerWidth >= 640;
   const vh = window.innerHeight || 852;
-  const chromeBudget = isPortTablet ? 448 : (vh >= 780 ? 454 : (vh >= 700 ? 414 : 338));
+  const chromeBudget = isPortTablet ? 396 : (vh >= 780 ? 402 : (vh >= 700 ? 366 : 298));
   let maxW;
   let availH;
   if (isWide) {
