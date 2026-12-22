@@ -321,6 +321,9 @@ export function createDragManager({ boardCanvas, ghostCanvas, isBlocked, onState
     onStateChange({ hiddenSlot: -1, piecePreview: null, equipAim: null });
   }
 
+  // A piece or item drag is never a scroll. Without this the browser can read a quick release as a
+  // scroll flick and swallow the next tap, thinking it was meant to stop the scrolling.
+  window.addEventListener('touchmove', (e) => { if (active && e.cancelable) e.preventDefault(); }, { passive: false });
   window.addEventListener('pointermove', movePointer);
   window.addEventListener('pointerup', (e) => endPointer(e, false));
   window.addEventListener('pointercancel', (e) => endPointer(e, true));
