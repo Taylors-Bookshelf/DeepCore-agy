@@ -42,6 +42,7 @@ function findChromeBinary() {
     }
   }
   candidates.push('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome', '/usr/bin/chromium');
+  if (process.env.CHROME_BIN) candidates.unshift(process.env.CHROME_BIN);
   return candidates.find((p) => fs.existsSync(p)) || null;
 }
 

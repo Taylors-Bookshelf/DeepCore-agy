@@ -241,8 +241,17 @@ for (const mid of ['nothing', 'a drag', 'an open card']) {
     await page.dragTo('.tray-slot[data-slot="0"]', ...await dropPoint(page, 0, 5, 2));
     const cells = await page.evaluate(() => [2, 3, 4].map((c) => !!window.__deepcore.G.board.grid[5][c]));
     assert.deepEqual(cells, [true, true, true], 'The piece must land where the finger let go');
+    await page.evaluate(() => {
+      window.__taps = [];
+      const note = (e) => window.__taps.push(`${e.type}@${Math.round(performance.now())} on ${e.target.id || e.target.className || e.target.nodeName}`);
+      ['touchstart', 'touchend', 'touchcancel', 'pointerdown', 'pointerup', 'pointercancel', 'click'].forEach((t) => window.addEventListener(t, note, true));
+      document.getElementById('pauseDialog').addEventListener('close', note);
+    });
     await page.tapOn('#pauseBtn');
-    assert.equal(await page.evaluate(() => document.getElementById('pauseDialog').open), true);
+    const opened = () => page.evaluate(() => document.getElementById('pauseDialog').open);
+    const atOnce = await opened();
+    if (!atOnce) await page.waitForTimeout(800);
+    assert.ok(atOnce, `Pause must open on a tap. Open 0.8 s later: ${await opened()}. Events: ${await page.evaluate(() => window.__taps.join(', '))}. Chrome: ${await page.evaluate(() => navigator.userAgent)}`);
     await ctx.close();
   });
 }
