@@ -86,18 +86,18 @@ export const MATS = {
 
 export const tierOf = (d) => (d < 0.2 ? 'Easy' : d < 0.5 ? 'Medium' : d < 0.8 ? 'Hard' : 'Expert');
 
-// Recessed C (Light Airy Neutral Slate) calibrated per-layer so empty squares always read as clean
-// recessed negative space and never blend into Limestone, Slate, or any other stone block texture.
+// How the one painting is relit for each layer: washTop/wash tint the rock (above/below the board),
+// shade darkens it, glow is the light in the air, cell is the bare rock behind the board.
 export const LAYER_PALETTES = {
-  f1:     { shell: '#4E5663', well: '#303640', cell: '#454E5A', badgeBg: '#86EFAC', rock: 'grass',    secondary: 'log' },
-  forest: { shell: '#4E5663', well: '#303640', cell: '#454E5A', badgeBg: '#FDBA74', rock: 'dirt',     secondary: 'log' },
-  lime:   { shell: '#4B525E', well: '#2A2F38', cell: '#3E4551', badgeBg: '#E2E8F0', rock: 'stone',    secondary: 'dirt' },
-  slate:  { shell: '#4B525E', well: '#272D36', cell: '#3B424D', badgeBg: '#93C5FD', rock: 'deep',     secondary: 'stone' },
-  gran:   { shell: '#4E5663', well: '#303640', cell: '#454E5A', badgeBg: '#F9A8D4', rock: 'granite',  secondary: 'deep' },
-  basalt: { shell: '#4E5663', well: '#303640', cell: '#454E5A', badgeBg: '#C4B5FD', rock: 'obsidian', secondary: 'granite' },
-  magma:  { shell: '#4E5663', well: '#303640', cell: '#454E5A', badgeBg: '#FB923C', rock: 'ember',    secondary: 'obsidian' },
-  crust:  { shell: '#4E5663', well: '#303640', cell: '#454E5A', badgeBg: '#E879F9', rock: 'crust',    secondary: 'ember' },
-  core:   { shell: '#4E5663', well: '#2E3240', cell: '#434959', badgeBg: '#E879F9', rock: 'crust',    secondary: 'crust' },
+  f1:     { washTop: '#62803AB8', wash: '#7B6238B8', shade: '#1E1A0805', glow: '#FFDE786B', cell: '#3D3524', badgeBg: '#86EFAC', rock: 'grass', secondary: 'log' },
+  forest: { washTop: '#62803AB8', wash: '#7B6238B8', shade: '#1E1A0805', glow: '#FFDE786B', cell: '#3D3524', badgeBg: '#FDBA74', rock: 'dirt', secondary: 'log' },
+  lime:   { washTop: '#7A6A5000', wash: '#7A6A5000', shade: '#00000000', glow: '#FFBE5A38', cell: '#37302A', badgeBg: '#E2E8F0', rock: 'stone', secondary: 'dirt' },
+  slate:  { washTop: '#4A6C82D1', wash: '#4A6C82D1', shade: '#06121E1F', glow: '#78C8F03D', cell: '#26313A', badgeBg: '#93C5FD', rock: 'deep', secondary: 'stone' },
+  gran:   { washTop: '#7D6260CC', wash: '#7D6260CC', shade: '#280E0E1A', glow: '#FFB49647', cell: '#3A292B', badgeBg: '#F9A8D4', rock: 'granite', secondary: 'deep' },
+  basalt: { washTop: '#4F5284CC', wash: '#4F5284CC', shade: '#0808203D', glow: '#9696FF33', cell: '#1C1C2E', badgeBg: '#C4B5FD', rock: 'obsidian', secondary: 'granite' },
+  magma:  { washTop: '#8F4020C7', wash: '#8F4020C7', shade: '#14020038', glow: '#FF601480', cell: '#291512', badgeBg: '#FB923C', rock: 'ember', secondary: 'obsidian' },
+  crust:  { washTop: '#6F4A96CC', wash: '#6F4A96CC', shade: '#12042233', glow: '#D678FF57', cell: '#22162E', badgeBg: '#E879F9', rock: 'crust', secondary: 'ember' },
+  core:   { washTop: '#4A34B4D6', wash: '#4A34B4D6', shade: '#0A02186B', glow: '#9AB8FF80', cell: '#1A1630', badgeBg: '#E879F9', rock: 'crust', secondary: 'crust' },
 };
 
 // 7 layers x 8 boards + Ancient Core (57 boards total)
@@ -253,49 +253,57 @@ export const RECIPES = [
   {
     m: 'drill', kind: 'equip',
     cost: { coal: 9, copper: 3 },
+    short: 'Mines a row or column',
     desc: 'Mines one full row or column.',
   },
   {
     m: 'blast', kind: 'equip',
     cost: { coal: 14, copper: 4, iron: 3 },
+    short: 'Mines a 3×3 patch',
     desc: 'Mines a 3×3 patch and collects every find inside it.',
   },
   {
     m: 'sledgehammer', kind: 'equip',
     cost: { wood: 6, coal: 14, copper: 10, iron: 4, ruby: 3 },
+    short: 'Drops 3 columns',
     desc: 'Drops 3 columns to the bottom, then clears any full rows.',
   },
   {
     m: 'extractor', kind: 'equip',
     cost: { coal: 18, copper: 8, iron: 4, ruby: 4, emerald: 1 },
-    desc: 'Pulls a connected cluster of ore, gems, and finds into your haul.',
+    short: 'Pulls in a cluster of finds',
+    desc: 'Pulls a connected cluster of ore, gems and finds into your cart.',
   },
   {
     m: 'rescue', kind: 'potion',
     cost: { bone: 6, ruby: 8, emerald: 1 },
-    desc: 'Guards against 1 cave-in for the entire board, undoing your last move, shattering the fullest line, and dealing fresh pieces.',
+    short: 'Stops one cave-in',
+    desc: 'Stops one cave-in on this board: it clears the fullest line and deals you fresh pieces.',
   },
   {
     m: 'luck', kind: 'potion',
     cost: { bone: 5, ruby: 5, gold: 2 },
-    desc: `Friendlier pieces and twice as many finds for ${POTION_MOVES} placements.`,
+    short: 'Twice as many finds',
+    desc: `Friendlier pieces and twice as many finds. Lasts ${POTION_MOVES} placements.`,
   },
   {
     m: 'sight', kind: 'potion',
     cost: { bone: 5, coal: 8, copper: 6, ruby: 3 },
-    desc: `Shows the next 2 pieces in the NEXT bay for ${POTION_MOVES} placements.`,
+    short: 'See 2 pieces ahead',
+    desc: `See the next 2 pieces before they arrive. Lasts ${POTION_MOVES} placements.`,
   },
   {
     m: 'gravity', kind: 'potion',
     cost: { bone: 6, coal: 16, gold: 2, ruby: 5, emerald: 2 },
-    desc: `Each placement has a 25% chance to mine itself and touching blocks for ${POTION_MOVES} placements.`,
+    short: 'Blocks mine themselves',
+    desc: `Each piece has a 1 in 4 chance to mine itself and the blocks it touches. Lasts ${POTION_MOVES} placements.`,
   },
 ];
 
 export const BELT_MAX = 3;
 export const WORKSHOP = {
-  bench: { id: 'bench', name: 'Workbench',     sprite: 'icon_workbench', cost: { wood: 8, coal: 20 }, desc: 'Unlocks mining equipment.' },
-  table: { id: 'table', name: 'Brewing Table', sprite: 'icon_brewing',   cost: { wood: 8, bone: 4, copper: 8, iron: 4, ruby: 8 }, desc: 'Unlocks potions.' },
+  bench: { id: 'bench', name: 'Workbench',     sprite: 'icon_workbench', cost: { wood: 8, coal: 20 }, desc: 'Build it once to unlock your gear.' },
+  table: { id: 'table', name: 'Brewing Table', sprite: 'icon_brewing',   cost: { wood: 8, bone: 4, copper: 8, iron: 4, ruby: 8 }, desc: 'Build it once to unlock your potions.' },
   belt2: { id: 'belt2', name: 'Belt Slot 2',   sprite: 'hud_satchel',    cost: {}, stars: 22, desc: 'Carry a second item on your belt.' },
   belt3: { id: 'belt3', name: 'Belt Slot 3',   sprite: 'hud_satchel',    cost: {}, stars: 52, desc: 'Carry a third item on your belt.', needs: 'belt2' },
 };

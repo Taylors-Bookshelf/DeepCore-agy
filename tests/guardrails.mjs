@@ -48,9 +48,7 @@ async function openViewport(viewport, { pwaInsets = false } = {}) {
       const st = document.createElement('style');
       st.id = '__pwaSim';
       st.textContent = `
-        .screen { padding-top: 59px !important; padding-bottom: 34px !important; }
-        .screen-board, .screen-core { padding-bottom: 0 !important; }
-        .board-layout { padding-bottom: 38px !important; }
+        :root { --safe-top: 59px !important; --safe-bottom: 34px !important; }
       `;
       document.head.appendChild(st);
     });
@@ -80,8 +78,8 @@ try {
         const bodyBg = getComputedStyle(document.body).backgroundColor;
         const boardRender = getComputedStyle(document.getElementById('boardCanvas')).imageRendering;
         const fontsOk = [
-          document.fonts.check('20px "Jersey 10"'),
-          document.fonts.check('600 16px "Chakra Petch"'),
+          document.fonts.check('20px "Deepcore Text"'),
+          document.fonts.check('20px "Deepcore Sign"'),
         ];
         const homeVer = document.getElementById('homeVer')?.textContent || '';
         const setVer = document.getElementById('settingsVer')?.textContent || '';
@@ -123,9 +121,9 @@ try {
         return { bodyBg, boardRender, fontsOk, homeVer, setVer, hOverflow, smallBtns, islandHits, widths: [w1, w2, w3] };
       });
 
-      assert.equal(info.bodyBg, 'rgb(85, 93, 105)', `Expected Choice D #555D69 ground, got ${info.bodyBg}`);
+      assert.equal(info.bodyBg, 'rgb(23, 16, 10)', `Expected #17100A ground, got ${info.bodyBg}`);
       assert.ok(info.boardRender === 'pixelated' || info.boardRender === 'crisp-edges', `Expected pixelated/crisp-edges rendering on #boardCanvas, got ${info.boardRender}`);
-      assert.ok(info.fontsOk.every(Boolean), 'Bundled Jersey 10 and Chakra Petch fonts must be loaded');
+      assert.ok(info.fontsOk.every(Boolean), 'Our own lettering must be loaded');
       assert.equal(info.hOverflow, false, `Horizontal scroll overflow detected on ${vp.name}`);
       assert.deepEqual(info.islandHits, [], `Dynamic Island collision on ${vp.name}: ${info.islandHits.join(', ')}`);
       assert.ok(info.homeVer.startsWith('Deepcore Blocks v') && info.setVer.startsWith('Deepcore Blocks v'), 'Player-facing version strings must use Deepcore Blocks prefix');

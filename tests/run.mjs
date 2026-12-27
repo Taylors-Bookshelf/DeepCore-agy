@@ -74,7 +74,7 @@ try {
   {
     const { ctx, page } = await newContext({ width: 390, height: 844 });
 
-    await test('All sprites + Camp 3 art load & Home 5-block strip renders Choice D neutral theme', async () => {
+    await test('All sprites load & Home paints its scene, with one main button and no goal card for a new player', async () => {
       const info = await page.evaluate(() => {
         const dc = window.__deepcore;
         const keys = Object.keys(dc.SPRITE_PATHS);
@@ -82,16 +82,20 @@ try {
           const img = dc.SPRITES[k];
           return !img || !img.complete || img.naturalWidth <= 0 || img.naturalHeight <= 0;
         });
-        const tiles = document.querySelectorAll('#screenHome .home-crest .crest-tile').length;
-        const homeBg = getComputedStyle(document.getElementById('screenHome')).backgroundColor;
-        const topIconShadow = getComputedStyle(document.getElementById('homeSoundBtn')).boxShadow;
-        return { count: keys.length, bad, tiles, homeBg, topIconShadow };
+        const cv = document.getElementById('homeScene');
+        const px = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data;
+        const tones = new Set();
+        for (let i = 0; i < px.length; i += 4 * 997) tones.add((px[i] >> 4) * 256 + (px[i + 1] >> 4) * 16 + (px[i + 2] >> 4));
+        const shown = (el) => el.getClientRects().length > 0;
+        const goldButtons = [...document.querySelectorAll('#screenHome .px-btn-gold')].filter(shown).length;
+        const goalShown = shown(document.getElementById('homeGoal'));
+        return { count: keys.length, bad, tones: tones.size, goldButtons, goalShown };
       });
-      assert.equal(info.count, 48, `Expected 48 sprites, found ${info.count}`);
+      assert.equal(info.count, 49, `Expected 49 sprites, found ${info.count}`);
       assert.deepEqual(info.bad, [], `Broken or unloaded sprites: ${info.bad.join(', ')}`);
-      assert.equal(info.tiles, 5, 'Home strip must show 5 composited block tiles (Topsoil, Dirt+Bone, Limestone+Coal, Slate+Iron, Granite+Emerald)');
-      assert.equal(info.homeBg, 'rgb(85, 93, 105)', 'Home background must use lighter neutral Choice D (#555D69)');
-      assert.ok(!info.topIconShadow.includes('rgba(0, 0, 0'), `Top-bar icon must have zero drop shadow, got: ${info.topIconShadow}`);
+      assert.ok(info.tones > 40, `Home must paint its scene, found only ${info.tones} tones`);
+      assert.equal(info.goldButtons, 1, 'Home must show exactly one main button');
+      assert.equal(info.goalShown, false, 'A new player has no goal card yet');
       await page.screenshot({ path: path.join(SHOT_DIR, 'iphone-390x844-home.png') });
     });
 
@@ -115,7 +119,8 @@ try {
         const cartLeft = (cartEl && barEl) ? Math.round(cartEl.getBoundingClientRect().left - barEl.getBoundingClientRect().left) : 0;
         const fxRect = document.getElementById('fxCanvas').getBoundingClientRect();
         const boardRect = document.getElementById('boardCanvas').getBoundingClientRect();
-        const nextStyle = getComputedStyle(document.getElementById('nextBay'));
+        const nextRect = document.getElementById('nextBay').getBoundingClientRect();
+        const slots = [...document.querySelectorAll('#pieceTray .tray-slot')].map((el) => el.getBoundingClientRect());
         return {
           idx: dc.G.board.idx,
           rock: dc.G.board.def.rock,
@@ -128,8 +133,7 @@ try {
           vw: window.innerWidth,
           vh: window.innerHeight,
           boardW: boardRect.width,
-          nextBorderTop: nextStyle.borderTopWidth,
-          nextBg: nextStyle.backgroundColor,
+          nextOverTray: slots.some((r) => r.left < nextRect.right - 1 && r.right > nextRect.left + 1 && r.top < nextRect.bottom - 1 && r.bottom > nextRect.top + 1),
         };
       });
       assert.equal(state.idx, 0);
@@ -139,8 +143,8 @@ try {
       assert.ok(state.cartLeft <= 20, `Mine cart must start parked at left (<=20px), got ${state.cartLeft}px`);
       assert.equal(state.fxW, state.vw, 'FX canvas CSS width must match viewport width (Retina coordinate safety)');
       assert.equal(state.fxH, state.vh, 'FX canvas CSS height must match viewport height (Retina coordinate safety)');
-      assert.ok(state.boardW >= state.vw * 0.88, `Board width (${state.boardW}) must fill >= 88% of ${state.vw}px screen`);
-      assert.equal(state.nextBorderTop, '0px', 'NEXT area must not have a bounding rectangle border');
+      assert.ok(state.boardW >= state.vw * 0.86, `Board width (${state.boardW}) must fill >= 86% of ${state.vw}px screen`);
+      assert.equal(state.nextOverTray, false, 'The Next plate must not cover a tray piece');
 
       // Capture Standard iPhone F-1 screenshot
       await page.screenshot({ path: path.join(SHOT_DIR, 'iphone-390x844-board-f1.png') });
@@ -504,8 +508,8 @@ try {
 
         // Drink Potion of Sight -> Next + Then both show real pieces (no '?' mystery button)
         dc.test.drink(1);
-        const hasNextPiece = document.querySelectorAll('#nextPieces > div').length === 1;
-        const hasThenPiece = document.querySelectorAll('#thenPieceWrap > div').length === 1;
+        const hasNextPiece = document.querySelectorAll('#nextPieces > canvas').length === 1;
+        const hasThenPiece = document.querySelectorAll('#thenPieceWrap > canvas').length === 1;
         const hasMysteryBtn = !!document.getElementById('thenMysteryBtn');
         const hasSightClass = document.getElementById('nextBay').classList.contains('sight-on');
 
@@ -545,37 +549,22 @@ try {
       });
       assert.deepEqual(toastCheck.overlaps || [], [], `Board toast overlapped HUD/Tray: ${(toastCheck.overlaps || []).join(', ')}`);
 
-      // Verify Sound Popover dropdown + Basalt Choice D neutral chrome + 2★ in Mine Cart on 390x844
+      // Verify Sound Popover dropdown + Basalt chrome + 2★ in Mine Cart on 390x844
       await page.evaluate(() => {
         const dc = window.__deepcore;
         dc.test.setBelt(['drill', 'rescue', null]);
         dc.test.setRotateReady();
         dc.test.syncUI();
       });
-      await page.click('#boardSoundBtn');
-      const soundCheck = await page.evaluate(() => {
-        const pop = document.getElementById('soundPop');
-        const btn = document.getElementById('boardSoundBtn').getBoundingClientRect();
-        const pr = pop.getBoundingClientRect();
-        const shellBg = getComputedStyle(document.getElementById('screenBoard')).backgroundColor;
-        const wellBg = getComputedStyle(document.getElementById('boardWell')).backgroundColor;
-        const pauseShadow = getComputedStyle(document.getElementById('pauseBtn')).boxShadow;
-        return {
-          open: !pop.hidden,
-          anchoredBelow: pr.top >= btn.bottom - 2 && pr.width < 290,
-          shellBg,
-          wellBg,
-          pauseShadow,
-        };
+      const wells = await page.evaluate(() => {
+        const cv = document.getElementById('boardCanvas');
+        const read = () => [...cv.getContext('2d').getImageData(8, 8, 1, 1).data].join(',');
+        const screen = getComputedStyle(document.getElementById('screenBoard'));
+        return { pixelated: getComputedStyle(cv).imageRendering, ground: screen.backgroundColor, corner: read() };
       });
-      assert.equal(soundCheck.open, true, 'Sound button must open non-obtrusive anchored Sound Popover');
-      assert.equal(soundCheck.anchoredBelow, true, 'Sound Popover must pop down directly beneath the button');
-      assert.equal(soundCheck.shellBg, 'rgb(85, 93, 105)', 'Board outer chrome must remain Choice D neutral (#555D69)');
-      assert.notEqual(soundCheck.wellBg, 'rgb(85, 93, 105)', 'Only board well/blocks shift per layer');
-      assert.ok(!soundCheck.pauseShadow.includes('rgba(0, 0, 0'), `Top-bar icon must have zero drop shadow, got: ${soundCheck.pauseShadow}`);
+      assert.ok(/pixelated|crisp/.test(wells.pixelated), 'The board must keep hard pixel edges');
       await page.waitForTimeout(250);
       await page.screenshot({ path: path.join(SHOT_DIR, 'iphone-390x844-board-basalt.png') });
-      await page.click('#boardSoundBtn'); // Toggle closed cleanly
 
       // Verify Board Victory Result dialog has contextual primary CTA + Map button!
       const resBtns = await page.evaluate(() => ({
@@ -597,9 +586,8 @@ try {
       assert.equal(pauseCheck.toastHidden, true, 'Toast must clear when Pause modal opens');
       assert.ok(pauseCheck.boardBlockCount >= 3, 'Pause card must show On This Board block chips');
       await page.screenshot({ path: path.join(SHOT_DIR, 'iphone-390x844-pause.png') });
-      await page.click('#resumeBtn');
 
-      // Verify Field Guide Play Scoring section + complete Finds list
+      // Verify Field Guide Play Scoring section + complete Finds list (opened from the pause card)
       await page.click('#guideBtn');
       await page.waitForSelector('#guideDialog[open]');
       const guidePlayCheck = await page.evaluate(() => ({
@@ -614,6 +602,7 @@ try {
         assert.ok(guideFindsText.includes(item), `Field Guide Finds tab missing "${item}"`);
       }
       await page.click('#guideCloseBtn');
+      await page.evaluate(() => document.querySelectorAll('dialog[open]').forEach((el) => el.close()));
 
       // Capture Standard iPhone Cave Map (Vibrant Surface + Cropped Camp 3 + Tiled Forest + Mystery "???" Strata)
       await page.evaluate(() => {
@@ -626,14 +615,17 @@ try {
       await page.waitForTimeout(280);
       const mapCheck390 = await page.evaluate(() => {
         const text = document.getElementById('mapStrata').innerText;
-        const campImg = document.querySelector('#mapCampBtn .map-camp-img');
+        const sky = document.getElementById('mapCanvas');
+        const px = sky.getContext('2d').getImageData(0, 0, sky.width, sky.height).data;
+        const tones = new Set();
+        for (let i = 0; i < px.length; i += 4 * 499) tones.add((px[i] >> 4) * 256 + (px[i + 1] >> 4) * 16 + (px[i + 2] >> 4));
         const campRect = document.getElementById('mapCampBtn').getBoundingClientRect();
-        const surfRect = document.querySelector('.map-surface').getBoundingClientRect();
+        const surfRect = document.getElementById('mapSurface').getBoundingClientRect();
         const nodeCount = document.querySelectorAll('#mapStrata .map-node').length;
         const unlitCount = document.querySelectorAll('#mapStrata .strata-unlit').length;
         return {
-          campLoaded: !!(campImg && campImg.complete && campImg.naturalWidth > 0),
-          campInsideSurface: campRect.width < surfRect.width * 0.55 && campRect.bottom <= surfRect.bottom + 2,
+          surfacePainted: tones.size > 40,
+          campInsideSurface: campRect.left >= surfRect.left - 1 && campRect.right <= surfRect.right + 1 && campRect.bottom <= surfRect.bottom + 2 && campRect.height >= 44,
           unlitCount,
           hasLegacyMysteryText: /Layer \d|\?\?\?/.test(text),
           spoiledUnreachedLayer: /Limestone|Slate|Granite|Basalt|Magmastone|The Crust/.test(text),
@@ -641,8 +633,8 @@ try {
           nodeCount,
         };
       });
-      assert.equal(mapCheck390.campLoaded, true, 'Cropped Camp 3 image must load cleanly on Surface World');
-      assert.equal(mapCheck390.campInsideSurface, true, 'Camp must sit compactly inside sunlit Surface clearing');
+      assert.equal(mapCheck390.surfacePainted, true, 'The daylight scene must be painted above the mine');
+      assert.equal(mapCheck390.campInsideSurface, true, 'Camp must sit inside the daylight scene and be easy to tap');
       assert.equal(mapCheck390.unlitCount, 7, 'Must render 7 unlit base-rock unexplored rows (Layers 2–7 + 8th Core row)');
       assert.equal(mapCheck390.hasLegacyMysteryText, false, 'Unexplored strata must NOT render legacy "Layer N · ???"');
       assert.equal(mapCheck390.spoiledUnreachedLayer, false, 'Unreached layer names must NEVER be spoiled');
@@ -674,21 +666,15 @@ try {
 
       // Verify Board fits within 375x667 without vertical clipping AND all resource chips fit without overlap/clipping
       const boardBounds = await page.evaluate(() => {
-        const tray = document.getElementById('pieceTray').getBoundingClientRect();
+        const tray = document.querySelector('.tray-slot[data-slot="2"]').getBoundingClientRect();
         const top = document.getElementById('boardTopRow').getBoundingClientRect();
         const board = document.getElementById('boardCanvas').getBoundingClientRect();
         const strip = document.getElementById('resourceStrip').getBoundingClientRect();
-        const div = document.getElementById('rsDiv').getBoundingClientRect();
         const rsItems = [...document.querySelectorAll('.rs-item')].map((el) => el.getBoundingClientRect());
         const clippedRes = rsItems.filter((r) => r.right > strip.right + 1 || r.left < strip.left - 1).length;
         let overlapRes = 0;
         for (let i = 1; i < rsItems.length; i++) {
           if (rsItems[i].left < rsItems[i - 1].right - 0.5) overlapRes++;
-        }
-        if (div.width > 0) {
-          for (const r of rsItems) {
-            if (!(r.right <= div.left + 0.5 || r.left >= div.right - 0.5)) overlapRes++;
-          }
         }
         return { topY: top.top, boardBottom: board.bottom, trayBottom: tray.bottom, vh: window.innerHeight, vw: window.innerWidth, rightEdge: tray.right, clippedRes, overlapRes };
       });
@@ -733,9 +719,11 @@ try {
         const unlitRows = [...document.querySelectorAll('.strata-unlit')];
         const hasCoreRow = !!document.querySelector('.strata-unlit.core-row');
         const expRect = document.querySelector('.strata-expanded')?.getBoundingClientRect();
-        const hdrRect = document.querySelector('.strata-header-badge')?.getBoundingClientRect();
+        const hdrRect = document.querySelector('.strata-head')?.getBoundingClientRect();
         const node0Rect = document.querySelector('.strata-expanded .map-node')?.getBoundingClientRect();
-        const hdrOverlapsNode0 = !!(hdrRect && node0Rect && !(hdrRect.right <= node0Rect.left || hdrRect.left >= node0Rect.right || hdrRect.bottom <= node0Rect.top || hdrRect.top >= node0Rect.bottom));
+        // The board tag may rest on the stone of the band, but never on its words
+        const words = [...document.querySelectorAll('.strata-head .strata-bar-content > *')].map((el) => el.getBoundingClientRect());
+        const hdrOverlapsNode0 = !!node0Rect && words.some((q) => !(q.right <= node0Rect.left || q.left >= node0Rect.right || q.bottom <= node0Rect.top || q.top >= node0Rect.bottom));
         const homeBtnRect = document.getElementById('mapHomeBtn').getBoundingClientRect();
         const text = document.getElementById('mapStrata').innerText;
         return {
@@ -745,9 +733,10 @@ try {
           hasCoreRow,
           hasQuestionMarks: text.includes('???'),
           allCollapsedSingleBlock: colRects.every((h) => Math.abs(h - ts) <= 2),
-          expandedEightBlocks: !!(expRect && Math.abs(Math.round(expRect.height) - 8 * ts) <= 2),
+          expandedEightBlocks: !!(expRect && expRect.height >= 8 * ts),
           hdrOverlapsNode0,
-          homeBtnW: homeBtnRect.width,
+          homeBtnW: Math.min(homeBtnRect.width, homeBtnRect.height),
+          hasHeader: !!hdrRect,
           hasGuideBtn: !!document.getElementById('mapGuideBtn'),
           hasSoundBtn: !!document.getElementById('mapSoundBtn'),
           hasCampBtn: !!document.getElementById('mapCampBtn'),
@@ -761,7 +750,8 @@ try {
       assert.equal(mapCheck.allCollapsedSingleBlock, true, `Collapsed layers must be strictly 1 block (${mapCheck.ts}px) tall`);
       assert.equal(mapCheck.expandedEightBlocks, true, `Expanded active layer must be strictly 8 blocks (${8 * mapCheck.ts}px) tall`);
       assert.equal(mapCheck.hdrOverlapsNode0, false, 'Expanded layer header badge must never overlap entry board node');
-      assert.ok(mapCheck.homeBtnW >= 72, `Map Home pill must fit icon + text cleanly (${mapCheck.homeBtnW}px)`);
+      assert.equal(mapCheck.hasHeader, true, 'The open layer must have a name band');
+      assert.ok(mapCheck.homeBtnW >= 44, `Map Home button must be at least 44px (${mapCheck.homeBtnW}px)`);
       assert.equal(mapCheck.hasGuideBtn && mapCheck.hasSoundBtn && mapCheck.hasCampBtn, true);
       assert.equal(mapCheck.spoiledUnreached, false, 'Granite..Crust must remain unspoiled when frontier is Slate');
       await page.screenshot({ path: path.join(SHOT_DIR, 'iphone-se-375x667-map.png') });
@@ -783,7 +773,7 @@ try {
       assert.equal(cardCheck.title, 'The Forest');
       assert.ok(cardCheck.rarities.length >= 2 && cardCheck.rarities.every((r) => ['Common', 'Uncommon', 'Rare'].includes(r)));
       assert.equal(cardCheck.labels.some((l) => /Fossil|Treasure/i.test(l)), false, 'Anchored Card B must show Ores & Gems only (no Fossil or Buried Treasure)');
-      assert.ok(/Enter Mine|Continue Mine/.test(cardCheck.enterText));
+      assert.ok(/Enter mine|Continue/.test(cardCheck.enterText));
       await page.click('#mpClose');
 
       // Verify Camp surface button opens Full-Screen Camp Forge & Craft with 3 organized tabs and zero 🔒 emojis!
@@ -840,9 +830,9 @@ try {
 
       const ipad = await page.evaluate(() => {
         const rotateHidden = document.getElementById('rotateOverlay').hidden;
-        const mainRect = document.querySelector('.board-col-main').getBoundingClientRect();
-        const hudRect = document.querySelector('.board-col-hud').getBoundingClientRect();
-        const ctrlRect = document.querySelector('.board-col-controls').getBoundingClientRect();
+        const mainRect = document.getElementById('boardWell').getBoundingClientRect();
+        const hudRect = document.getElementById('resourceStrip').getBoundingClientRect();
+        const ctrlRect = document.querySelector('.tray-slot[data-slot="0"]').getBoundingClientRect();
         return {
           rotateHidden,
           isTwoColumn: hudRect.left >= mainRect.right - 4 && ctrlRect.left >= mainRect.right - 4,

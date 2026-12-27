@@ -5,6 +5,21 @@ import { N } from '../core.js';
 import { spriteImg } from '../assets.js';
 import { G } from '../state.js';
 
+// Stepped, square-edged light: three flat discs instead of a blur
+function pixelGlow(ctx, x, y, r, col, a) {
+  const s = Math.max(2, r / 7);
+  ctx.fillStyle = col;
+  for (const [k, f] of [[1, 0.16], [0.72, 0.24], [0.46, 0.34]]) {
+    ctx.globalAlpha = a * f;
+    for (let j = -Math.floor((r * k) / s); j <= (r * k) / s; j++) {
+      const w = Math.round(Math.sqrt(Math.max(0, r * r * k * k - j * j * s * s)) / s) * s;
+      ctx.fillRect(x - w, y + j * s - s / 2, w * 2, s);
+    }
+  }
+  ctx.globalAlpha = 1;
+}
+const unit = () => Number(document.documentElement.dataset.u) || 4 / 3;
+
 const particles = [];
 const flashes = [];
 const settles = [];
@@ -328,9 +343,9 @@ export function drawBoardFx(ctx, cell, bs, dt) {
     const t = s.age / s.dur;
     const a = (1 - t) * 0.55;
     ctx.save();
-    ctx.strokeStyle = `rgba(255, 248, 220, ${a.toFixed(3)})`;
-    ctx.lineWidth = 2;
-    ctx.strokeRect(s.c * cell + 1, s.r * cell + 1, bs - 2, bs - 2);
+    ctx.strokeStyle = `rgba(255, 246, 218, ${a.toFixed(3)})`;
+    ctx.lineWidth = bs / 16;
+    ctx.strokeRect(s.c * cell + bs / 32, s.r * cell + bs / 32, bs * 15 / 16, bs * 15 / 16);
     ctx.restore();
   }
 
@@ -416,10 +431,8 @@ function drawGemPop(ctx, f, t) {
   const s = f.startSize + (f.popSize * 1.55 - f.startSize) * grow;
   ctx.save();
   ctx.imageSmoothingEnabled = false;
-  ctx.shadowColor = f.glow;
-  ctx.shadowBlur = 8 + 18 * grow;
+  pixelGlow(ctx, f.x0, f.y0, s * 0.72, f.glow, grow);
   ctx.drawImage(f.img, Math.round(f.x0 - s / 2), Math.round(f.y0 - s / 2), Math.round(s), Math.round(s));
-  ctx.shadowBlur = 6;
   for (const [dx, dy, at] of SPARKLES) {
     const k = (t - at) / 0.3;
     if (k <= 0 || k >= 1) continue;
@@ -455,12 +468,14 @@ export function drawOverlayFx(fxCanvas, dpr, dt) {
     const a = t < 0.1 ? t / 0.1 : t > 0.72 ? (1 - t) / 0.28 : 1;
     const B = cb.rect;
     ctx.save();
+    const px = unit();
     ctx.strokeStyle = cb.col;
-    ctx.globalAlpha = Math.max(0, Math.min(1, 0.85 * a));
-    ctx.lineWidth = 4 + cb.lines * 1.2;
-    ctx.shadowColor = cb.col;
-    ctx.shadowBlur = 16 + cb.lines * 4;
-    ctx.strokeRect(B.left - 5, B.top - 5, B.width + 10, B.height + 10);
+    ctx.lineWidth = px * 2;
+    for (let q = 0; q < 2 + cb.lines; q++) {
+      const o = px * (1 + q * 2);
+      ctx.globalAlpha = Math.max(0, Math.min(1, a * (q === 0 ? 1 : 0.6 / q)));
+      ctx.strokeRect(B.left - o, B.top - o, B.width + o * 2, B.height + o * 2);
+    }
     ctx.restore();
   }
 
@@ -497,12 +512,13 @@ export function drawOverlayFx(fxCanvas, dpr, dt) {
     const t = Math.max(0, Math.min(1, r.age / r.dur));
     const rad = Math.max(0.5, r.maxR * easeOut(t));
     ctx.save();
-    ctx.strokeStyle = r.col;
+    ctx.fillStyle = r.col;
     ctx.globalAlpha = 1 - t;
-    ctx.lineWidth = 3 * (1 - t) + 1;
-    ctx.beginPath();
-    ctx.arc(r.x, r.y, rad, 0, Math.PI * 2);
-    ctx.stroke();
+    const px = unit() * 2, n = Math.max(12, Math.round((rad * 4) / px));
+    for (let q = 0; q < n; q++) {
+      const an = (q / n) * Math.PI * 2;
+      ctx.fillRect(Math.round((r.x + Math.cos(an) * rad) / px) * px, Math.round((r.y + Math.sin(an) * rad) / px) * px, px, px);
+    }
     ctx.restore();
   }
 
@@ -539,8 +555,6 @@ export function drawOverlayFx(fxCanvas, dpr, dt) {
     const s = s0 + (s1 - s0) * u;
     ctx.save();
     ctx.imageSmoothingEnabled = false;
-    ctx.shadowColor = f.glow;
-    ctx.shadowBlur = 10;
     ctx.drawImage(f.img, Math.round(x - s / 2), Math.round(y - s / 2), Math.round(s), Math.round(s));
     ctx.restore();
   }
@@ -555,19 +569,21 @@ export function drawOverlayFx(fxCanvas, dpr, dt) {
     const yy = bn.y - 34 * easeOut(t);
     ctx.save();
     ctx.globalAlpha = Math.max(0, alpha);
-    ctx.font = '400 22px "Jersey 10", "Courier New", monospace';
+    const px = unit();
+    ctx.font = `${px * 10}px "Deepcore Sign"`;
     ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    const tw = ctx.measureText(bn.text).width + 20;
-    const th = 28;
+    ctx.textBaseline = 'alphabetic';
+    const tw = Math.ceil((ctx.measureText(bn.text).width + px * 12) / px) * px;
+    const th = px * 22;
     const bx = Math.max(tw / 2 + 8, Math.min(w - tw / 2 - 8, bn.x));
-    ctx.fillStyle = 'rgba(18, 16, 26, 0.92)';
+    ctx.fillStyle = '#160a09';
     ctx.fillRect(bx - tw / 2, yy - th / 2, tw, th);
-    ctx.strokeStyle = bn.col;
-    ctx.lineWidth = 2;
-    ctx.strokeRect(bx - tw / 2, yy - th / 2, tw, th);
-    ctx.fillStyle = bn.col;
-    ctx.fillText(bn.text, bx, yy + 1);
+    ctx.fillStyle = '#ffd460';
+    ctx.fillRect(bx - tw / 2 + px, yy - th / 2 + px, tw - px * 2, th - px * 2);
+    ctx.fillStyle = '#2a1512';
+    ctx.fillRect(bx - tw / 2 + px * 2, yy - th / 2 + px * 2, tw - px * 4, th - px * 4);
+    ctx.fillStyle = '#fff6da';
+    ctx.fillText(bn.text, bx, yy + px * 6);
     ctx.restore();
   }
 }

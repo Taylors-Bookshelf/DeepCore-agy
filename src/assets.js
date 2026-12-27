@@ -2,6 +2,7 @@
 export const SPRITE_PATHS = {
   // Blocks
   block_topsoil: 'assets/sprites/blocks/block_topsoil.png',
+  camp: 'assets/sprites/camp_scene.png',
   block_dirt: 'assets/sprites/blocks/block_dirt.png',
   block_limestone: 'assets/sprites/blocks/block_limestone.png',
   block_slate: 'assets/sprites/blocks/block_slate.png',
@@ -61,6 +62,7 @@ export const SPRITE_PATHS = {
   hud_star: 'assets/sprites/hud/hud_star.png',
   hud_satchel: 'assets/sprites/hud/hud_satchel.png',
   hud_cart: 'assets/sprites/hud/hud_cart.png',
+
 };
 
 // Map internal material/resource/item ids to finalized sprite keys

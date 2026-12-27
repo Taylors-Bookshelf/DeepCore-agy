@@ -1,12 +1,10 @@
-const CACHE_NAME = 'deepcore-agy-v3-3-0';
+const CACHE_NAME = 'deepcore-agy-v3-4-0';
 const CORE_ASSETS = [
   './',
   './index.html',
   './manifest.webmanifest',
-  './fonts/jersey-10-latin-400-normal.woff2',
-  './fonts/chakra-petch-latin-500-normal.woff2',
-  './fonts/chakra-petch-latin-600-normal.woff2',
-  './fonts/chakra-petch-latin-700-normal.woff2',
+  './fonts/deepcore-text.woff',
+  './fonts/deepcore-sign.woff',
   './assets/sprites/camp_scene.png',
   './icons/apple-touch-icon.png',
   './icons/icon-192.png',
@@ -27,6 +25,16 @@ const CORE_ASSETS = [
   './src/state.js',
   './src/ui/effects.js',
   './src/ui/render.js',
+  './src/ui/px/engine.js',
+  './src/ui/px/parts.js',
+  './src/ui/px/camp.js',
+  './src/ui/px/view.js',
+  './src/ui/px/skins.js',
+  './src/ui/px/home.js',
+  './src/ui/px/board.js',
+  './src/ui/px/map.js',
+  './src/ui/px/forge.js',
+  './src/ui/px/cards.js',
   './src/ui/drag.js',
   './src/ui/board.js',
   './src/ui/map.js',
@@ -120,7 +128,7 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Cache-first for immutable static PNG sprites & WOFF2 fonts
+  // Cache-first for immutable static PNG sprites & fonts
   event.respondWith(
     caches.match(request).then((cached) => {
       const network = fetch(request).then((res) => {

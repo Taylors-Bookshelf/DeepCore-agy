@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import {
   PRISM_KEY, TOOLS, WORKSHOP, ZONES, boostMultipliers, modifierFor,
 } from '../src/data.js';
-import { simulateLayer } from './sim.mjs';
+import { simulateLayers } from './sim-pool.mjs';
 
 console.log('=== Deepcore-agy Honest Economy & Pacing Verification ===\n');
 
@@ -41,12 +41,9 @@ console.log('=== Deepcore-agy Honest Economy & Pacing Verification ===\n');
 }
 
 // Helper: simulate full 7-layer straight-down descent and measure replays needed at each gate
-function runDescentCheck(profile, diff, runs = 4) {
-  const layerData = [];
-  for (let zi = 0; zi < 7; zi++) {
-    layerData.push(simulateLayer({ zi, profile, diff, runs, seedBase: 4000 + zi * 100 }));
-  }
+const descentJobs = (profile, diff, runs) => Array.from({ length: 7 }, (_, zi) => ({ zi, profile, diff, runs, seedBase: 4000 + zi * 100 }));
 
+function runDescentCheck(layerData) {
   // Straight-down 8-board supply per layer + cumulative stash tracking
   const stash = {};
   let totalStars = 0;
@@ -108,24 +105,30 @@ function runDescentCheck(profile, diff, runs = 4) {
   return { layerData, gateResults, totalStars: Math.round(totalStars) };
 }
 
+// Every layer is simulated on its own, so all of them run side by side
+const [cautLime, cautBasalt, chForest, chSlate, chBasalt, ...layers] = await simulateLayers([
+  { zi: 1, profile: 'cautious1', diff: 'casual', runs: 2, seedBase: 7100 },
+  { zi: 4, profile: 'cautious1', diff: 'casual', runs: 2, seedBase: 7400 },
+  { zi: 0, profile: 'typical', diff: 'challenging', runs: 2, seedBase: 8000 },
+  { zi: 2, profile: 'typical', diff: 'challenging', runs: 2, seedBase: 8200 },
+  { zi: 4, profile: 'typical', diff: 'challenging', runs: 2, seedBase: 8400 },
+  ...descentJobs('typical', 'casual', 4),
+  ...descentJobs('skilled3', 'casual', 3),
+]);
+
 console.log('Running Typical (1★–2★) Casual descent simulation (4 runs × 56 boards = 224 boards)...');
-const typ = runDescentCheck('typical', 'casual', 4);
+const typ = runDescentCheck(layers.slice(0, 7));
 console.table(typ.gateResults);
 
 console.log('\nRunning Skilled (3★) Casual descent simulation (3 runs × 56 boards = 168 boards)...');
-const sk3 = runDescentCheck('skilled3', 'casual', 3);
+const sk3 = runDescentCheck(layers.slice(7));
 console.table(sk3.gateResults);
 
 console.log('\nRunning Cautious (1★) Casual spot check (Limestone & Basalt, 2 runs)...');
-const cautLime = simulateLayer({ zi: 1, profile: 'cautious1', diff: 'casual', runs: 2, seedBase: 7100 });
-const cautBasalt = simulateLayer({ zi: 4, profile: 'cautious1', diff: 'casual', runs: 2, seedBase: 7400 });
 console.log(`  Cautious 1★ Limestone: clearRate=${(cautLime.clearRate * 100).toFixed(0)}% avgStars=${cautLime.avgStars.toFixed(2)} copper=${(cautLime.avgPerBoard.copper || 0).toFixed(2)}/bd`);
 console.log(`  Cautious 1★ Basalt:    clearRate=${(cautBasalt.clearRate * 100).toFixed(0)}% avgStars=${cautBasalt.avgStars.toFixed(2)} prismore=${(cautBasalt.avgPerBoard.prismore || 0).toFixed(2)}/bd`);
 
 console.log('\nRunning Challenging Mode descent spot check (Forest, Slate, Basalt, 2 runs)...');
-const chForest = simulateLayer({ zi: 0, profile: 'typical', diff: 'challenging', runs: 2, seedBase: 8000 });
-const chSlate = simulateLayer({ zi: 2, profile: 'typical', diff: 'challenging', runs: 2, seedBase: 8200 });
-const chBasalt = simulateLayer({ zi: 4, profile: 'typical', diff: 'challenging', runs: 2, seedBase: 8400 });
 console.log(`  Challenging Forest: clearRate=${(chForest.clearRate * 100).toFixed(0)}% avgStars=${chForest.avgStars.toFixed(2)} bone=${(chForest.avgPerBoard.bone || 0).toFixed(2)}/bd`);
 console.log(`  Challenging Slate:  clearRate=${(chSlate.clearRate * 100).toFixed(0)}% avgStars=${chSlate.avgStars.toFixed(2)} iron=${(chSlate.avgPerBoard.iron || 0).toFixed(2)}/bd`);
 console.log(`  Challenging Basalt: clearRate=${(chBasalt.clearRate * 100).toFixed(0)}% avgStars=${chBasalt.avgStars.toFixed(2)} meteorite=${(chBasalt.avgPerBoard.meteorite || 0).toFixed(2)}/bd`);

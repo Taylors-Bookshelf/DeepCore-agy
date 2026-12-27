@@ -1,13 +1,13 @@
 {
   "name": "Deepcore Blocks",
   "short_name": "Deepcore Blocks",
-  "description": "A cozy pixel-craft mining block puzzle. Place pieces, clear veins, and dig from the Forest to the Ancient Core.",
+  "description": "A cozy pixel-craft mining block puzzle. Place pieces, clear lines, and dig from the Forest to the Ancient Core.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#555D69",
-  "theme_color": "#555D69",
+  "background_color": "#17100A",
+  "theme_color": "#17100A",
   "icons": [
     {
       "src": "icons/icon-192.png",

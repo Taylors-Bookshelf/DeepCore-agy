@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#555D69">
+  <meta name="theme-color" content="#17100A">
   <meta name="description" content="Deepcore Blocks: a cozy pixel-craft mining block puzzle. Place pieces, clear veins, and dig from the Forest to the Ancient Core.">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
@@ -14,8 +14,8 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
   <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png">
-  <link rel="preload" href="fonts/jersey-10-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="preload" href="fonts/chakra-petch-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/deepcore-text.woff" as="font" type="font/woff" crossorigin>
+  <link rel="preload" href="fonts/deepcore-sign.woff" as="font" type="font/woff" crossorigin>
   <link rel="stylesheet" href="src/styles/tokens.css">
   <link rel="stylesheet" href="src/styles.css">
 </head>
@@ -24,336 +24,206 @@
     <p class="noscript-msg">Deepcore Blocks needs JavaScript to run.</p>
   </noscript>
 
-  <!-- Loading Veil (clears once the sprites load) -->
+  <!-- Loading (clears once the sprites load) -->
   <div id="bootVeil" class="boot-veil" aria-live="polite">
-    <div class="ui-card boot-card">
+    <div class="boot-card">
       <div class="boot-title">Deepcore Blocks</div>
       <div id="bootStatus" class="boot-sub">Warming the lanterns...</div>
-      <button id="bootRetryBtn" type="button" class="px-btn-gold btn-md" hidden>Reload</button>
+      <button id="bootRetryBtn" type="button" class="boot-retry" hidden>Reload</button>
     </div>
   </div>
 
-  <!-- Portrait Lock Prompt (compact landscape phones only) -->
+  <!-- Phones play upright -->
   <div id="rotateOverlay" class="rotate-overlay" role="status" aria-live="polite" hidden>
-    <div class="ui-card rotate-card">
-      <img src="assets/sprites/hud/hud_cart.png" alt="" class="pix rotate-icon">
-      <h2>Rotate upright to keep digging</h2>
-      <p>Deepcore Blocks plays best in portrait on phones so every tile stays crisp and roomy.</p>
+    <div class="rotate-card">
+      <img src="assets/sprites/hud/hud_cart.png" alt="" class="pix p64">
+      <h2 class="sign-t">Rotate upright to keep digging</h2>
+      <p>The mine needs the whole height of your phone.</p>
     </div>
   </div>
 
-  <!-- ==================== HOME SCREEN (Choice D Neutral Theme) ==================== -->
+  <!-- ==================== HOME ==================== -->
   <section id="screenHome" class="screen screen-home" hidden>
-    <div class="home-shell">
-      <header class="home-top">
-        <div id="homeFrags" class="frag-bar" role="group" aria-label="Core Fragments"></div>
-        <div class="home-actions">
-          <button id="homeLogBtn" type="button" class="top-icon-btn" title="Discovery Log &amp; Stats" aria-label="Discovery Log and Stats">
-            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M9 20V8h6v12M3 20v-7h6M15 20v-9h6v9M2 20h20"/></svg>
-          </button>
-          <button id="homeSettingsBtn" type="button" class="top-icon-btn" title="Settings" aria-label="Settings">
-            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-          </button>
-          <button id="homeSoundBtn" type="button" class="top-icon-btn sound-trigger" title="Sound" aria-label="Sound">
-            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9z"/><path class="wv" d="M16 9.5a3.5 3.5 0 0 1 0 5M18.5 7a7 7 0 0 1 0 10"/><path class="mx" d="M16.5 9.5l5 5M21.5 9.5l-5 5"/></svg>
-          </button>
-        </div>
-      </header>
-
-      <div class="home-hero">
-        <div class="home-crest ui-well" aria-hidden="true">
-          <div class="crest-tile"><img src="assets/sprites/blocks/block_topsoil.png" alt="" class="pix"></div>
-          <div class="crest-tile"><img src="assets/sprites/blocks/block_dirt.png" alt="" class="pix"><img src="assets/sprites/ores/ore_bone.png" alt="" class="pix crest-ov"></div>
-          <div class="crest-tile"><img src="assets/sprites/blocks/block_limestone.png" alt="" class="pix"><img src="assets/sprites/ores/ore_coal.png" alt="" class="pix crest-ov"></div>
-          <div class="crest-tile"><img src="assets/sprites/blocks/block_slate.png" alt="" class="pix"><img src="assets/sprites/ores/ore_iron.png" alt="" class="pix crest-ov"></div>
-          <div class="crest-tile"><img src="assets/sprites/blocks/block_granite.png" alt="" class="pix"><img src="assets/sprites/gems/gem_emerald.png" alt="" class="pix crest-ov glow-emerald"></div>
-        </div>
-        <h1 class="game-title">Deepcore<br><span>Blocks</span></h1>
-        <div class="home-divider" aria-hidden="true"><span></span><i>◆</i><span></span></div>
-        <p id="homeDepthLine" class="home-depth">Ready at the edge of The Forest</p>
-      </div>
-
-      <div id="homeBoostBanner" class="ui-well boost-banner" hidden>
-        <img id="homeBoostIcon" src="assets/sprites/ores/ore_gold.png" alt="" class="pix">
-        <div>
-          <strong id="homeBoostTitle">Weekend Boost</strong>
-          <p id="homeBoostDesc"></p>
-        </div>
-      </div>
-
-      <div class="home-menu">
-        <button id="homeContinueBtn" type="button" class="px-btn-gold btn-lg" hidden>Continue Digging</button>
-        <button id="homePlayBtn" type="button" class="px-btn-gold btn-lg">Start Digging</button>
-        <button id="homeMapBtn" type="button" class="px-btn btn-md" hidden>
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6.5 9 4l6 2.5L21 4v13.5L15 20l-6-2.5L3 20z"/><path d="M9 4v13.5M15 6.5V20"/></svg>
-          <span>Open Mine Map</span>
-        </button>
-      </div>
-
-      <footer class="home-footer">
-        <span id="homeStreakText" class="home-meta"></span>
-        <span id="homeVer" class="home-ver">Deepcore Blocks v3.3.0</span>
-      </footer>
-    </div>
-  </section>
-
-  <!-- ==================== BOARD SCREEN (Choice D Chrome + Layer-Themed Board Only!) ==================== -->
-  <section id="screenBoard" class="screen screen-board" hidden>
-    <div id="boardLayout" class="board-layout">
-      <div class="board-col-hud">
-        <!-- Row 1: Zero-Shadow Choice D System Icons (Dynamic Island Safe-Area Cleared!) -->
-        <header class="board-top-row" id="boardTopRow">
-          <button id="pauseBtn" type="button" class="top-icon-btn sys-btn" title="Pause" aria-label="Pause">
-            <svg viewBox="0 0 24 24" width="19" height="19" fill="currentColor" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>
-          </button>
-
-          <div id="boardMidPill" class="top-mid-pill" aria-label="Board status">
-            <span id="topBoardTag" class="tm-tag">F-1</span>
-            <strong id="topBoardScore" class="tm-score">0</strong>
-            <span id="topStreakChip" class="tm-streak" hidden>×2</span>
-            <span id="topNextStar" class="tm-next"></span>
-            <span id="topPotionsInline" class="tm-potions" hidden></span>
-          </div>
-
-          <div class="sys-btn-group">
-            <button id="hintBtn" type="button" class="top-icon-btn top-pill sys-btn" title="Hint" aria-label="Show a good move">
-              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.1 1 1.9v.2h5v-.2c0-.8.4-1.4 1-1.9A6 6 0 0 0 12 3z"/></svg>
-              <span class="hint-word">Hint</span><span id="hintCostLbl" class="hint-cost">5</span>
-            </button>
-            <button id="guideBtn" type="button" class="top-icon-btn sys-btn" title="Field Guide" aria-label="Field Guide">
-              <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 6.5C10.2 5 7.6 4.5 4 4.5v13c3.6 0 6.2.5 8 2 1.8-1.5 4.4-2 8-2v-13c-3.6 0-6.2.5-8 2z"/><path d="M12 6.5v13"/></svg>
-            </button>
-            <button id="boardSoundBtn" type="button" class="top-icon-btn sys-btn sound-trigger" title="Sound" aria-label="Sound">
-              <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9z"/><path class="wv" d="M16 9.5a3.5 3.5 0 0 1 0 5M18.5 7a7 7 0 0 1 0 10"/><path class="mx" d="M16.5 9.5l5 5M21.5 9.5l-5 5"/></svg>
-            </button>
-          </div>
-        </header>
-
-        <!-- Row 2: Fixed 11-Slot Static Camp Resource Strip (NO +x green deltas; dark silhouettes for 0!) -->
-        <div id="resourceStrip" class="ui-well resource-strip" aria-label="Resources stored at Camp">
-          <div id="rsOres" class="rs-group"></div>
-          <div id="rsDiv" class="rs-div" aria-hidden="true"></div>
-          <div id="rsGems" class="rs-group"></div>
-        </div>
-      </div>
-
-      <!-- 8x8 Board Column (ONLY boardWell & cells shift by layer) -->
-      <div class="board-col-main">
-        <div class="board-stage">
-          <div id="boardWell" class="board-well">
-            <canvas id="boardCanvas" width="328" height="328" aria-label="8 by 8 mining board"></canvas>
-            <div id="comboBanner" class="combo-banner" aria-live="polite"></div>
-            <div id="warmupPill" class="warmup-pill" hidden>Drag this piece into the glowing gap</div>
-            <div id="boardBanner" class="board-banner" aria-live="polite">
-              <span id="bbTag" class="bb-tag">F-1</span>
-              <strong id="bbName">The Forest</strong>
-              <span id="bbSub">Topsoil · 1,350 pts for 1★</span>
-              <span id="bbFlavor" class="bb-flavor" hidden></span>
-            </div>
-
-            <!-- Cave-In Overlay inside board -->
-            <div id="caveInOverlay" class="cave-in-overlay" hidden>
-              <div class="ui-card cave-in-card">
-                <h2>Cave-in!</h2>
-                <p id="caveInWhy" class="cave-in-why"></p>
-                <div id="caveInScore" class="cave-in-score">0</div>
-                <p id="caveInNote" class="cave-in-note"></p>
-                <button id="luckyDodgeBtn" type="button" class="px-btn-gold btn-md" hidden>
-                  <strong>Lucky Dodge</strong>
-                  <span id="luckyDodgeSub" class="btn-sub"></span>
-                </button>
-                <div class="btn-row-2">
-                  <button id="caveInRetryBtn" type="button" class="px-btn-gold btn-md">Retry Board</button>
-                  <button id="caveInMapBtn" type="button" class="px-btn btn-md">Return to Map</button>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- Lower / Right Controls: Unboxed Next/Then + Inline Active Potions + Rugged Backpack, Cart Sandwich Track, 3-Piece Tray -->
-      <div class="board-col-controls">
-        <!-- Row 4: Unboxed Next + Then, Inline Active Potions & Partial-Width Rugged Miner's Backpack Drawer -->
-        <div id="nextPackRow" class="next-pack-row">
-          <div id="nextBay" class="upcoming-pair" aria-label="Upcoming piece previews">
-            <div class="up-col next-col">
-              <span id="nextLbl" class="up-lbl">Next</span>
-              <div id="nextPieces" class="up-piece-wrap"></div>
-            </div>
-            <div class="up-col then-col">
-              <span class="up-lbl">Then</span>
-              <div id="thenPieceWrap" class="up-piece-wrap"></div>
-            </div>
-          </div>
-
-          <div id="activePotions" class="active-potions" hidden></div>
-
-          <div id="thenWhisper" class="then-whisper" hidden>Perhaps the right potion will reveal more</div>
-
-          <div id="boardBeltWrap" class="board-belt-wrap" aria-label="Your belt specials">
-            <div class="belt-band" aria-hidden="true"></div>
-            <div id="boardBeltSlots" class="belt-slots"></div>
-          </div>
-        </div>
-
-        <!-- Row 5: Classic DeepCore Mine Cart Progress & Exit Bar -->
-        <div id="cartTrack" class="cart-scene-wrap" role="region" aria-label="Mine cart progress and exit">
-          <button id="cartBar" class="off" type="button" aria-haspopup="dialog" aria-expanded="false" aria-label="Mine cart. Open to see your haul">
-            <span class="ties" aria-hidden="true"></span>
-            <span class="rail" aria-hidden="true"></span>
-            <span class="glowd" aria-hidden="true"></span>
-            <span class="mk" data-i="0" aria-hidden="true">★</span>
-            <span class="mk" data-i="1" aria-hidden="true">★</span>
-            <span class="mk" data-i="2" aria-hidden="true">★</span>
-            <canvas class="door" width="16" height="14" aria-hidden="true"></canvas>
-            <span class="exit" aria-hidden="true"><svg viewBox="0 0 12 10" width="12" height="10"><path d="M1 5h7M5 1.5 8.5 5 5 8.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square"/></svg></span>
-            <canvas class="cart" width="16" height="11" aria-hidden="true"></canvas>
-            <span class="load" aria-hidden="true"></span>
-          </button>
-        </div>
-
-        <!-- Row 6: 3-Piece Tray with a Rotate button on each piece -->
-        <div id="pieceTray" class="piece-tray" aria-label="Your three pieces">
-          <div class="ui-well tray-slot" data-slot="0"><canvas></canvas><button type="button" class="slot-rotate" data-rotate-slot="0" aria-disabled="true" aria-label="Rotate piece 1 clockwise"><span class="sr-box"><span class="sr-fill"></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 12a8.5 8.5 0 1 1-2.5-6"/><path d="M20.5 3v5h-5"/></svg></span></button></div>
-          <div class="ui-well tray-slot" data-slot="1"><canvas></canvas><button type="button" class="slot-rotate" data-rotate-slot="1" aria-disabled="true" aria-label="Rotate piece 2 clockwise"><span class="sr-box"><span class="sr-fill"></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 12a8.5 8.5 0 1 1-2.5-6"/><path d="M20.5 3v5h-5"/></svg></span></button></div>
-          <div class="ui-well tray-slot" data-slot="2"><canvas></canvas><button type="button" class="slot-rotate" data-rotate-slot="2" aria-disabled="true" aria-label="Rotate piece 3 clockwise"><span class="sr-box"><span class="sr-fill"></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 12a8.5 8.5 0 1 1-2.5-6"/><path d="M20.5 3v5h-5"/></svg></span></button></div>
-        </div>
-      </div>
-    </div>
-
-    <!-- Small card for a tapped belt item or the Mine Cart -->
-    <div id="boardCard" class="board-card" role="dialog" hidden></div>
-
-    <!-- Center-Stage Fossil & Open Buried Treasure Discovery Overlay -->
-    <div id="specialRevealOverlay" class="special-reveal-ov" hidden aria-live="polite"></div>
-  </section>
-
-  <!-- ==================== MAP & CAMP SCREEN (Map 1 · Tiled Strata Accordion + Surface Camp 3) ==================== -->
-  <section id="screenMap" class="screen screen-map" hidden>
-    <header class="map-top">
-      <button id="mapHomeBtn" type="button" class="top-icon-btn top-pill map-home-btn" title="Home" aria-label="Home">
-        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5.5 9.5V20h13V9.5"/><path d="M9.5 20v-6h5v6"/></svg>
-        <span>Home</span>
-      </button>
-      <div class="map-stats">
-        <div><span>Stars</span><strong id="mapStars">0/168</strong></div>
-        <div><span>Placements</span><strong id="mapPlaced">0</strong></div>
-      </div>
-      <div class="map-top-right">
-        <button id="mapGuideBtn" type="button" class="top-icon-btn sys-btn" title="Field Guide" aria-label="Field Guide">
-          <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 6.5C10.2 5 7.6 4.5 4 4.5v13c3.6 0 6.2.5 8 2 1.8-1.5 4.4-2 8-2v-13c-3.6 0-6.2.5-8 2z"/><path d="M12 6.5v13"/></svg>
-        </button>
-        <button id="mapSoundBtn" type="button" class="top-icon-btn sys-btn sound-trigger" title="Sound" aria-label="Sound">
-          <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9z"/><path class="wv" d="M16 9.5a3.5 3.5 0 0 1 0 5M18.5 7a7 7 0 0 1 0 10"/><path class="mx" d="M16.5 9.5l5 5M21.5 9.5l-5 5"/></svg>
-        </button>
-      </div>
+    <canvas id="homeScene" class="scene" aria-hidden="true"></canvas>
+    <h1 class="sr-only">Deepcore Blocks</h1>
+    <header class="home-top">
+      <div id="homeFrags" class="frag-bar" role="group" aria-label="Core Fragments"></div>
+      <button id="homeLogBtn" type="button" class="top-icon-btn" title="Miner's log" aria-label="Miner's log"><i class="ic ic-log" aria-hidden="true"></i></button>
+      <button id="homeSettingsBtn" type="button" class="top-icon-btn" title="Settings" aria-label="Settings"><i class="ic ic-gear" aria-hidden="true"></i></button>
+      <button id="homeSoundBtn" type="button" class="top-icon-btn sound-trigger" title="Sound" aria-label="Sound"><i class="ic ic-sound" aria-hidden="true"></i></button>
     </header>
 
-    <div id="mapBoostBar" class="map-boost-bar" hidden></div>
+    <div id="homeMenu" class="home-menu">
+      <div id="homeBoostBanner" class="boost-banner" data-skin="well" hidden>
+        <img id="homeBoostIcon" src="assets/sprites/ores/ore_gold.png" alt="" class="pix p20">
+        <p><strong id="homeBoostTitle"></strong> <span id="homeBoostDesc"></span></p>
+      </div>
+      <button id="homeGoal" type="button" class="goal-card" data-skin="sign">
+        <span class="goal-pic" data-skin="well"><img id="homeGoalImg" src="assets/sprites/tools/tool_bone.png" alt="" class="pix p32"></span>
+        <span class="goal-mid">
+          <span class="goal-line"><strong id="homeGoalName"></strong><b id="homeGoalNum"></b></span>
+          <span class="goal-line"><img id="homeGoalOre" src="assets/sprites/ores/ore_bone.png" alt="" class="pix p20"><span id="homeGoalWhat"></span><span class="bar" aria-hidden="true"><i id="homeGoalFill"></i></span></span>
+        </span>
+      </button>
+      <button id="homeContinueBtn" type="button" class="px-btn-gold btn-lg" hidden><b>Continue</b><small></small></button>
+      <button id="homePlayBtn" type="button" class="px-btn-gold btn-lg"><b>Start digging</b><small></small></button>
+      <button id="homeMapBtn" type="button" class="px-btn btn-md" hidden><i class="ic ic-map" aria-hidden="true"></i><span>Mine map</span></button>
+    </div>
+
+    <footer class="home-footer">
+      <span class="home-meta"><canvas id="homeFlame" class="px" width="9" height="11" aria-hidden="true"></canvas><span id="homeStreakText"></span></span>
+      <span id="homeVer" class="home-ver">Deepcore Blocks v3.4.0</span>
+    </footer>
+    <span class="home-glint glow-emerald" aria-hidden="true"></span>
+  </section>
+
+  <!-- ==================== BOARD: one lit mine. board.js puts every part in its place ==================== -->
+  <section id="screenBoard" class="screen screen-board" hidden>
+    <canvas id="boardScene" class="scene" aria-hidden="true"></canvas>
+    <canvas id="tunnelScene" class="scene" aria-hidden="true"></canvas>
+    <div id="boardLayout" class="board-layout">
+      <button id="pauseBtn" type="button" class="top-icon-btn" title="Pause" aria-label="Pause"><i class="ic ic-pause" aria-hidden="true"></i></button>
+      <header id="boardTopRow" class="board-sign">
+        <strong id="topLayerName" class="sign-t">The Forest</strong>
+        <span id="topBoardTag">Board 1</span>
+      </header>
+      <button id="hintBtn" type="button" class="top-icon-btn" title="Hint" aria-label="Show a good move"><img src="assets/sprites/hud/hud_hint.png" alt="" class="pix p32"></button>
+
+      <div id="resourceStrip" class="resource-strip" role="group" aria-label="Stored at camp">
+        <div id="rsOres" class="rs-group"></div>
+        <div id="rsGems" class="rs-group"></div>
+      </div>
+      <div id="boardBeltSlots" class="belt-slots" role="group" aria-label="Your belt"></div>
+      <div id="nextBay" class="next-bay" aria-label="Pieces coming up">
+        <span id="nextLbl" class="up-lbl">Next</span>
+        <div id="nextPieces" class="up-piece"></div>
+        <span id="thenLbl" class="up-lbl then">Then</span>
+        <div id="thenPieceWrap" class="up-piece then"></div>
+      </div>
+
+      <div id="boardWell" class="board-well">
+        <canvas id="boardCanvas" width="256" height="256" aria-label="8 by 8 mining board"></canvas>
+        <div id="comboBanner" class="combo-banner" aria-live="polite"></div>
+        <div id="warmupPill" class="warmup-pill" data-skin="sign" hidden>Drag this piece into the glowing gap</div>
+        <div id="boardBanner" class="board-banner" data-skin="panel" aria-live="polite">
+          <strong id="bbName" class="sign-t">The Forest</strong>
+          <span id="bbTag" class="bb-tag">Board 1 of 8</span>
+          <span id="bbSub"></span>
+          <span id="bbFlavor" class="bb-flavor" hidden></span>
+        </div>
+        <div id="thenWhisper" class="then-whisper" data-skin="sign" hidden>Perhaps the right potion will reveal more</div>
+      </div>
+      <div id="activePotions" class="active-potions" hidden></div>
+
+      <!-- Bench with the pieces -->
+      <div id="pieceTray" class="piece-tray" aria-label="Your three pieces">
+        <div class="tray-slot" data-slot="0"><canvas class="piece"></canvas><button type="button" class="slot-rotate" data-rotate-slot="0" aria-disabled="true" aria-label="Rotate piece 1 clockwise"><span class="sr-box"><span class="sr-fill"></span><i class="ic ic-turn" aria-hidden="true"></i></span></button></div>
+        <div class="tray-slot" data-slot="1"><canvas class="piece"></canvas><button type="button" class="slot-rotate" data-rotate-slot="1" aria-disabled="true" aria-label="Rotate piece 2 clockwise"><span class="sr-box"><span class="sr-fill"></span><i class="ic ic-turn" aria-hidden="true"></i></span></button></div>
+        <div class="tray-slot" data-slot="2"><canvas class="piece"></canvas><button type="button" class="slot-rotate" data-rotate-slot="2" aria-disabled="true" aria-label="Rotate piece 3 clockwise"><span class="sr-box"><span class="sr-fill"></span><i class="ic ic-turn" aria-hidden="true"></i></span></button></div>
+      </div>
+
+      <!-- Score on the beam; star lamps, cart and gate below it -->
+      <strong id="topBoardScore" class="score sign-t">0</strong>
+      <span id="topNextStar" class="next-star"></span>
+      <div id="topStreakChip" class="streak dim"><canvas class="px" width="9" height="11" aria-hidden="true"></canvas><strong id="streakNum" class="sign-t">×1</strong></div>
+      <div id="cartTrack" class="cart-track" role="region" aria-label="Mine cart and exit">
+        <button id="cartBar" class="off" type="button" aria-haspopup="dialog" aria-expanded="false" aria-label="Mine cart. Open to see your haul">
+          <canvas class="cart px" width="58" height="52" aria-hidden="true"></canvas>
+        </button>
+      </div>
+    </div>
+
+    <!-- What a belt item is, or what is in the cart -->
+    <div id="boardCard" class="ui-card board-card" data-skin="panel" role="dialog" hidden></div>
+
+    <!-- Rare find -->
+    <div id="specialRevealOverlay" class="special-reveal-ov" hidden aria-live="polite"></div>
+
+    <!-- Cave-in -->
+    <div id="caveInOverlay" class="cave-in-overlay" role="dialog" aria-labelledby="caveInTitle" hidden>
+      <canvas id="caveInScene" class="scene" aria-hidden="true"></canvas>
+      <div class="ui-card cave-in-card" data-skin="panel">
+        <h2 id="caveInTitle" class="sign-t hot">Cave-in!</h2>
+        <p id="caveInWhy" class="cave-in-why"></p>
+        <div id="caveInScore" class="sign-t">0</div>
+        <p id="caveInNote" class="cave-in-note"></p>
+        <button id="luckyDodgeBtn" type="button" class="px-btn-gold btn-lg" hidden><b>Lucky Dodge</b><small id="luckyDodgeSub"></small></button>
+        <button id="caveInRetryBtn" type="button" class="px-btn-gold btn-md">Try again</button>
+        <button id="caveInMapBtn" type="button" class="px-btn btn-md"><i class="ic ic-map" aria-hidden="true"></i><span>Back to the map</span></button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== MAP: the camp above, your diggings below ==================== -->
+  <section id="screenMap" class="screen screen-map" hidden>
+    <header class="map-top" id="mapTop">
+      <button id="mapHomeBtn" type="button" class="top-icon-btn" title="Home" aria-label="Home"><i class="ic ic-home" aria-hidden="true"></i></button>
+      <div class="map-stats" data-skin="sign">
+        <span class="ms-item"><img src="assets/sprites/hud/hud_star.png" alt="Stars" class="pix p25"><b id="mapStars" class="sign-t">0</b></span>
+        <button type="button" class="ms-item" id="mapGoal"></button>
+      </div>
+      <button id="mapGuideBtn" type="button" class="top-icon-btn" title="Field guide" aria-label="Field guide"><i class="ic ic-book" aria-hidden="true"></i></button>
+      <button id="mapSoundBtn" type="button" class="top-icon-btn sound-trigger" title="Sound" aria-label="Sound"><i class="ic ic-sound" aria-hidden="true"></i></button>
+      <div id="mapBoostBar" class="map-boost-bar" data-skin="well" hidden></div>
+    </header>
 
     <div class="map-body">
       <div id="mapScroll" class="map-scroll">
         <div id="mapInner" class="map-inner">
-          <!-- Sunlit Forest Surface + Compact Interactive Camp 3 (Zero Box, Zero "Camp" label!) -->
-          <div class="map-surface">
-            <canvas id="mapSurfaceCanvas"></canvas>
-            <button id="mapCampBtn" type="button" class="map-camp-btn" title="Tap Camp stations to forge tools and brew potions" aria-label="Open Mining Camp Forge and Brewing Table">
-              <span class="camp-glow" aria-hidden="true"></span>
-              <img src="assets/sprites/camp_scene.png" alt="" class="map-camp-img">
-              <span class="camp-tap-cue" aria-hidden="true">
-                <img src="assets/sprites/hud/hud_anvil.png" alt="" class="pix">
-              </span>
-            </button>
+          <canvas id="mapCanvas" class="px" aria-hidden="true"></canvas>
+          <div class="map-surface" id="mapSurface">
+            <button id="mapCampBtn" type="button" class="map-camp-btn" aria-label="Open camp: forge tools, craft gear and brew potions"><span class="camp-tag" data-skin="timber">Camp</span></button>
           </div>
-
-          <!-- Collapsible 7-Layer Real Tiled Rock Strata Accordion + 8th Core Row -->
+          <!-- One band per layer; the current one is open. Filled in by map.js -->
           <div id="mapStrata" class="map-strata"></div>
 
-          <!-- Non-Modal Anchored Board Info Popover Card (Card B) -->
-          <div id="mapBoardPop" class="map-pop-card" hidden role="dialog" aria-label="Board details">
+          <div id="mapBoardPop" class="ui-card map-pop-card" data-skin="panel" hidden role="dialog" aria-label="Board details">
             <div class="mp-head">
-              <div class="mp-title-wrap">
-                <span id="mpCode" class="mp-code">F-1</span>
-                <span id="mpTitle" class="mp-title">The Forest</span>
-              </div>
-              <button id="mpClose" type="button" class="mp-x" aria-label="Close">×</button>
+              <strong id="mpCode" class="sign-t">F-1</strong>
+              <span id="mpTitle" class="mp-title">The Forest</span>
+              <button id="mpClose" type="button" class="card-x" aria-label="Close"><i class="ic ic-close" aria-hidden="true"></i></button>
             </div>
             <div id="mpStars" class="mp-stars"></div>
+            <div class="rule" data-skin="rule" aria-hidden="true"></div>
             <div id="mpRows" class="mp-rows"></div>
-            <button id="mpEnter" type="button" class="mp-enter">Enter Mine</button>
-            <span id="mpCaret" class="caret" aria-hidden="true"></span>
+            <button id="mpEnter" type="button" class="px-btn-gold btn-md mp-enter">Enter mine</button>
+            <span id="mpCaret" class="caret" data-skin="up" aria-hidden="true"></span>
           </div>
         </div>
       </div>
-
-      <!-- Tablet Landscape Expedition Scout Desk (2-Column Atlas) -->
-      <aside id="mapScoutDesk" class="map-scout-desk" aria-label="Expedition Scout Desk"></aside>
+      <!-- Beside the map on a tablet held sideways -->
+      <aside id="mapScoutDesk" class="map-scout-desk" aria-label="Chosen board and next tool"></aside>
     </div>
   </section>
 
-  <!-- ==================== FULL-SCREEN FORGE & CRAFT ==================== -->
+  <!-- ==================== CAMP: the Forge, the Bench and Potions ==================== -->
   <section id="screenCraft" class="screen screen-craft" hidden>
-    <header class="craft-top">
-      <button id="craftBackBtn" type="button" class="px-btn btn-sm">← Map</button>
-      <div class="craft-title-wrap">
-        <img src="assets/sprites/hud/hud_anvil.png" alt="" class="pix">
-        <h1>Camp Forge</h1>
+    <canvas id="craftCanvas" class="scene" aria-hidden="true"></canvas>
+    <div id="craftCol" class="craft-col">
+      <button id="craftBackBtn" type="button" class="top-icon-btn" title="Back to the map" aria-label="Back to the map"><i class="ic ic-back" aria-hidden="true"></i></button>
+      <header id="craftSign" class="board-sign"><h1 id="craftTitle" class="sign-t">The Forge</h1><span id="craftSub"></span></header>
+      <div id="craftStash" class="resource-strip" role="group" aria-label="Stored at camp">
+        <div id="craftOres" class="rs-group"></div>
+        <div id="craftGems" class="rs-group"></div>
       </div>
-      <span id="craftLayerTag" class="layer-pill">Camp</span>
-    </header>
 
-    <div class="craft-dock">
-      <div class="craft-dock-inner">
-        <div class="craft-sec-head">
-          <h2>Your Belt</h2>
-          <span id="craftBeltHint" class="craft-hint">Tap an item to move or drop</span>
-        </div>
-        <div class="belt-wrap craft-belt-wrap">
-          <div class="belt-band" aria-hidden="true"></div>
-          <div class="belt-inner craft-belt-inner">
-            <div id="craftBeltSlots" class="belt-slots"></div>
-          </div>
-        </div>
-        <div id="craftBeltActions" class="craft-belt-actions" hidden></div>
-        <div class="ui-well craft-stash" id="craftStash" aria-label="Your stash totals"></div>
-        <div id="craftTabs" class="craft-tabs" role="tablist" aria-label="Camp crafting categories">
-          <button id="craftTabTools" type="button" class="px-btn craft-tab active" role="tab" aria-selected="true" data-tab="tools">Tools</button>
-          <button id="craftTabEquip" type="button" class="px-btn craft-tab" role="tab" aria-selected="false" data-tab="equip">Equipment</button>
-          <button id="craftTabPotions" type="button" class="px-btn craft-tab" role="tab" aria-selected="false" data-tab="potions">Potions</button>
-        </div>
+      <div id="craftBelt" class="craft-belt" hidden>
+        <div id="craftBeltSlots" class="belt-slots" role="group" aria-label="Your belt"></div>
+        <p id="craftBeltNote" class="belt-note"><span>Your belt</span><span id="craftBeltFree"></span></p>
+        <div id="craftBeltActions" class="belt-actions" hidden></div>
       </div>
-    </div>
 
-    <div class="craft-scroll">
-      <div class="craft-container">
-        <div id="craftPanelTools" class="craft-tab-panel">
-          <div class="craft-section">
-            <div class="craft-sec-head">
-              <h2>Hammer &amp; Chisel</h2>
-              <span id="craftToolSub" class="craft-hint"></span>
-            </div>
-            <div id="craftToolBar" class="tool-bar"></div>
-            <div id="craftNextToolCard" class="ui-well next-tool-card"></div>
-          </div>
+      <div id="craftPanelTools" class="craft-panel" role="tabpanel" aria-labelledby="craftTabTools">
+        <div id="craftNextToolCard" class="forge-goal"></div>
+        <div id="craftToolBar" class="forge-steps" role="group" aria-label="Your tools"></div>
+      </div>
+      <div id="craftPanelEquip" class="craft-panel craft-list" role="tabpanel" aria-labelledby="craftTabEquip" hidden></div>
+      <div id="craftPanelPotions" class="craft-panel craft-list" role="tabpanel" aria-labelledby="craftTabPotions" hidden></div>
 
-          <div class="craft-section" id="craftPrismKeySection">
-            <div class="craft-sec-head">
-              <h2>Ancient Core Access</h2>
-            </div>
-            <div id="craftPrismKeyCard" class="ui-well craft-card"></div>
-          </div>
-        </div>
-
-        <div id="craftPanelEquip" class="craft-tab-panel" hidden>
-          <div id="craftBenchSlot" class="craft-section"></div>
-          <div id="craftEquipList" class="craft-list"></div>
-        </div>
-
-        <div id="craftPanelPotions" class="craft-tab-panel" hidden>
-          <div id="craftTableSlot" class="craft-section"></div>
-          <div id="craftPotionList" class="craft-list"></div>
-        </div>
+      <div id="craftTabs" class="craft-tabs" role="tablist" aria-label="Camp">
+        <button id="craftTabTools" type="button" class="craft-tab active" role="tab" aria-selected="true" aria-controls="craftPanelTools" data-tab="tools"><img src="assets/sprites/hud/hud_anvil.png" alt="" class="pix p32"><span>Forge</span></button>
+        <button id="craftTabEquip" type="button" class="craft-tab" role="tab" aria-selected="false" aria-controls="craftPanelEquip" data-tab="equip"><img src="assets/sprites/specials/icon_workbench.png" alt="" class="pix p32"><span>Bench</span></button>
+        <button id="craftTabPotions" type="button" class="craft-tab" role="tab" aria-selected="false" aria-controls="craftPanelPotions" data-tab="potions"><img src="assets/sprites/specials/icon_brewing.png" alt="" class="pix p32"><span>Potions</span></button>
       </div>
     </div>
   </section>
@@ -361,205 +231,164 @@
   <!-- ==================== ANCIENT CORE FINALE ==================== -->
   <section id="screenCore" class="screen screen-core" hidden>
     <canvas id="coreCanvas" class="core-canvas"></canvas>
-    <button id="coreBackBtn" type="button" class="px-btn btn-sm core-back">← Map</button>
-    <div id="coreHint" class="core-hint">Drag the Portal into the heart of the temple</div>
+    <button id="coreBackBtn" type="button" class="top-icon-btn core-back" title="Back to the map" aria-label="Back to the map"><i class="ic ic-back" aria-hidden="true"></i></button>
+    <div id="coreHint" class="core-hint">Drag the portal into the heart of the temple</div>
     <div id="corePortalPiece" class="core-portal-piece" role="button" tabindex="0" aria-label="Drag the Core Portal to the socket">
       <img src="assets/sprites/specials/icon_portal.png" alt="" class="pix">
     </div>
 
     <div id="coreTallyModal" class="core-modal" hidden>
-      <div class="ui-card core-tally-card">
-        <h2>The Ancient Core</h2>
+      <div class="ui-card core-tally-card" data-skin="panel">
+        <h2 class="sign-t">The Ancient Core</h2>
         <p id="coreTallyLine" class="core-tally-line"></p>
         <div id="coreTallyRows" class="core-tally-rows"></div>
-        <div class="core-tally-total"><span>Total Score</span><strong id="coreTallyTotal">0</strong></div>
+        <div class="core-tally-total"><span>Total score</span><strong id="coreTallyTotal">0</strong></div>
         <div class="core-frag-award">
-          <span class="frag-star">✦</span>
+          <img src="assets/sprites/ores/ore_prism.png" alt="" class="pix p20">
           <span id="coreFragText">Core Fragment earned (+3% ore &amp; gems on future runs)</span>
         </div>
-        <label class="field-label" for="coreNameInput">Miner Name for Your Log</label>
-        <input id="coreNameInput" class="ui-well text-input" maxlength="18" autocomplete="off" placeholder="Miner">
-        <button id="coreFinishBtn" type="button" class="px-btn-gold btn-lg">Begin Next Descent</button>
+        <label class="field-label" for="coreNameInput">Miner name for your log</label>
+        <input id="coreNameInput" class="text-input" maxlength="18" autocomplete="off" placeholder="Miner">
+        <button id="coreFinishBtn" type="button" class="px-btn-gold btn-lg">Begin the next descent</button>
       </div>
     </div>
   </section>
 
-  <!-- ==================== NON-OBTRUSIVE ANCHORED SOUND POPOVER ==================== -->
-  <div id="soundPop" class="ui-card sound-pop" role="dialog" aria-label="Sound" hidden>
-    <span id="soundPopCaret" class="caret" aria-hidden="true"></span>
-    <div class="sound-row">
-      <label class="toggle-row">
-        <span>Music</span>
-        <input id="musicToggle" type="checkbox" role="switch" aria-label="Toggle music">
-      </label>
-      <input id="musicSlider" type="range" min="0" max="100" step="5" value="50" aria-label="Music volume">
-    </div>
-    <div class="sound-div" aria-hidden="true"></div>
-    <div class="sound-row">
-      <label class="toggle-row">
-        <span>Effects</span>
-        <input id="sfxToggle" type="checkbox" role="switch" aria-label="Toggle sound effects" checked>
-      </label>
-      <input id="sfxSlider" type="range" min="0" max="100" step="5" value="70" aria-label="Sound effects volume">
-    </div>
+
+  <!-- ==================== SOUND ==================== -->
+  <div id="soundPop" class="ui-card sound-pop" data-skin="panel" role="dialog" aria-label="Sound" hidden>
+    <label class="toggle-row"><span>Music</span><input id="musicToggle" type="checkbox" role="switch" aria-label="Music"><span class="lever" data-skin="off" aria-hidden="true"></span></label>
+    <span class="slider"><input id="musicSlider" type="range" min="0" max="100" step="5" value="50" aria-label="Music volume"></span>
+    <label class="toggle-row"><span>Effects</span><input id="sfxToggle" type="checkbox" role="switch" aria-label="Sound effects" checked><span class="lever" data-skin="off" aria-hidden="true"></span></label>
+    <span class="slider"><input id="sfxSlider" type="range" min="0" max="100" step="5" value="70" aria-label="Sound effects volume"></span>
+    <span id="soundPopCaret" class="caret" data-skin="up" aria-hidden="true"></span>
   </div>
 
-  <!-- ==================== NATIVE <dialog> MODALS ==================== -->
-
-  <!-- Pause Dialog -->
+  <!-- ==================== DIALOGS ==================== -->
   <dialog id="pauseDialog" class="px-dialog" closedby="any" aria-labelledby="pLayer">
-    <div class="ui-card pause-card" tabindex="-1">
-      <div class="pause-header">
-        <span id="pTag" class="pause-tag">F-1</span>
-        <h1 id="pLayer" class="pause-layer">The Forest</h1>
-        <p id="pSub" class="pause-sub">Board 1 of 8 · Casual · 0 placements · 0 pts</p>
-      </div>
-      <div id="pNextStar" class="pause-next-star"></div>
-      <div id="pBoardBlocksWrap" class="ui-well pause-blocks-wrap">
-        <div class="pause-blocks-lbl">On This Board</div>
+    <span class="hang" data-skin="chains" aria-hidden="true"></span>
+    <div class="ui-card pause-card" data-skin="panel" tabindex="-1">
+      <h1 id="pLayer" class="sign-t">The Forest</h1>
+      <p id="pSub" class="pause-sub"></p>
+      <p id="pPoints" class="dim-t"></p>
+      <p id="pNextStar" class="pause-next-star"></p>
+      <div class="rule" data-skin="rule" aria-hidden="true"></div>
+      <div id="pBoardBlocksWrap">
+        <h2 class="lbl">On this board</h2>
         <div id="pBoardBlocks" class="pause-blocks"></div>
       </div>
-      <div class="pause-actions">
-        <button id="resumeBtn" type="button" class="px-btn-gold btn-lg" autofocus>Resume Digging</button>
-        <button id="pauseMapBtn" type="button" class="px-btn btn-md">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6.5 9 4l6 2.5L21 4v13.5L15 20l-6-2.5L3 20z"/><path d="M9 4v13.5M15 6.5V20"/></svg>
-          <span>Return to Map</span>
-        </button>
-        <div class="btn-row-2">
-          <button id="pauseRestartBtn" type="button" class="px-btn btn-md">Restart Board</button>
-          <button id="pauseSettingsBtn" type="button" class="px-btn btn-md">
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-            <span>Settings</span>
-          </button>
-        </div>
+      <button id="resumeBtn" type="button" class="px-btn-gold btn-lg" autofocus>Keep digging</button>
+      <button id="pauseMapBtn" type="button" class="px-btn btn-md"><i class="ic ic-map" aria-hidden="true"></i><span>Back to the map</span></button>
+      <div class="btn-row-2">
+        <button id="pauseRestartBtn" type="button" class="px-btn btn-md"><i class="ic ic-turn" aria-hidden="true"></i><span>Restart</span></button>
+        <button id="guideBtn" type="button" class="px-btn btn-md"><i class="ic ic-book" aria-hidden="true"></i><span>Field guide</span></button>
+      </div>
+      <div class="btn-row-2">
+        <button id="pauseSoundBtn" type="button" class="px-btn btn-md sound-trigger"><i class="ic ic-sound" aria-hidden="true"></i><span id="pauseSoundLbl">Sound on</span></button>
+        <button id="pauseSettingsBtn" type="button" class="px-btn btn-md"><i class="ic ic-gear" aria-hidden="true"></i><span>Settings</span></button>
       </div>
     </div>
   </dialog>
 
-  <!-- Board Victory Dialog (Contextual Next/Forge CTA + Map!) -->
   <dialog id="resultDialog" class="px-dialog" aria-labelledby="resTitle">
-    <div class="ui-card result-card" tabindex="-1">
-      <div class="res-kicker" id="resKicker">CAVE MINED</div>
-      <h1 id="resTitle" class="res-title"></h1>
-      <div id="resStarsVisual" class="res-stars-visual"></div>
-      <p id="resBody" class="res-body"></p>
+    <canvas id="resStars" class="px res-stars" aria-hidden="true"></canvas>
+    <div class="ui-card result-card" data-skin="panel" tabindex="-1">
+      <p id="resKicker" class="dim-t">Board cleared</p>
+      <h1 id="resTitle" class="sign-t"></h1>
+      <p id="resBody"></p>
       <div id="resThresholds" class="res-thresholds"></div>
-      <div id="resBonus" class="res-bonus"></div>
-      <div id="resHaul" class="res-haul"></div>
-      <div class="res-actions">
-        <button id="resPrimaryBtn" type="button" class="px-btn-gold btn-lg">Next Board</button>
-        <button id="resMapBtn" type="button" class="px-btn btn-md">Map</button>
-      </div>
+      <div class="rule" data-skin="rule" aria-hidden="true"></div>
+      <div id="resHaulWrap"><h2 class="lbl">Safe at camp</h2><div id="resHaul" class="haul"></div></div>
+      <p id="resBonus" class="dim-t res-bonus"></p>
+      <button id="resPrimaryBtn" type="button" class="px-btn-gold btn-lg">Next board</button>
+      <button id="resMapBtn" type="button" class="px-btn btn-md"><i class="ic ic-map" aria-hidden="true"></i><span>Back to the map</span></button>
     </div>
   </dialog>
 
-  <!-- Settings Dialog -->
   <dialog id="settingsDialog" class="px-dialog" closedby="any" aria-labelledby="setTitle">
-    <div class="ui-card sheet-card" tabindex="-1">
+    <div class="ui-card sheet-card" data-skin="panel" tabindex="-1">
       <div class="modal-top">
-        <h1 id="setTitle" class="modal-h1">Settings</h1>
-        <button id="setCloseBtn" type="button" class="px-btn close-x" aria-label="Close settings">✕</button>
+        <h1 id="setTitle" class="sign-t">Settings</h1>
+        <button id="setCloseBtn" type="button" class="top-icon-btn" aria-label="Close settings"><i class="ic ic-close" aria-hidden="true"></i></button>
       </div>
       <div class="sheet-body">
         <div class="setting-block">
-          <div class="setting-label">Difficulty</div>
-          <div class="seg-group" role="radiogroup" aria-label="Difficulty">
-            <button id="diffCasualBtn" type="button" class="px-btn seg-btn" role="radio" data-diff="casual">Casual</button>
-            <button id="diffChallengingBtn" type="button" class="px-btn seg-btn" role="radio" data-diff="challenging">Challenging</button>
+          <h2 class="lbl">Difficulty</h2>
+          <div class="btn-row-2" role="radiogroup" aria-label="Difficulty">
+            <button id="diffCasualBtn" type="button" class="seg-btn" role="radio" data-diff="casual">Casual</button>
+            <button id="diffChallengingBtn" type="button" class="seg-btn" role="radio" data-diff="challenging">Challenging</button>
           </div>
           <p id="diffNote" class="setting-help"></p>
         </div>
-
-        <div class="setting-block">
-          <div class="setting-label">Landscape Board Side</div>
-          <div class="seg-group" role="radiogroup" aria-label="Landscape Board Side">
-            <button id="sideLeftBtn" type="button" class="px-btn seg-btn" role="radio" data-side="left">Left</button>
-            <button id="sideRightBtn" type="button" class="px-btn seg-btn" role="radio" data-side="right">Right</button>
+        <div class="setting-block" id="sideBlock">
+          <h2 class="lbl">Board side when held sideways</h2>
+          <div class="btn-row-2" role="radiogroup" aria-label="Board side when held sideways">
+            <button id="sideLeftBtn" type="button" class="seg-btn" role="radio" data-side="left">Left</button>
+            <button id="sideRightBtn" type="button" class="seg-btn" role="radio" data-side="right">Right</button>
           </div>
-          <p class="setting-help">Moves the 8×8 board to the left or right in tablet landscape.</p>
         </div>
-
-        <label class="toggle-row">
-          <span>Reduce Motion</span>
-          <input id="reduceMotionToggle" type="checkbox" role="switch" aria-label="Reduce Motion">
-        </label>
-
-        <label class="toggle-row">
-          <span>Larger Text</span>
-          <input id="largeTextToggle" type="checkbox" role="switch" aria-label="Larger Text">
-        </label>
-
-        <label class="toggle-row" id="analyticsRow">
-          <span>Share Anonymous Play Data</span>
-          <input id="analyticsToggle" type="checkbox" role="switch" aria-label="Share Anonymous Play Data" checked>
-        </label>
-
+        <div class="rule" data-skin="rule" aria-hidden="true"></div>
+        <label class="toggle-row"><span>Reduce motion</span><input id="reduceMotionToggle" type="checkbox" role="switch" aria-label="Reduce motion"><span class="lever" data-skin="off" aria-hidden="true"></span></label>
+        <label class="toggle-row"><span>Larger text</span><input id="largeTextToggle" type="checkbox" role="switch" aria-label="Larger text"><span class="lever" data-skin="off" aria-hidden="true"></span></label>
+        <label class="toggle-row" id="analyticsRow"><span>Share anonymous play data</span><input id="analyticsToggle" type="checkbox" role="switch" aria-label="Share anonymous play data" checked><span class="lever" data-skin="off" aria-hidden="true"></span></label>
+        <div class="rule" data-skin="rule" aria-hidden="true"></div>
         <div class="setting-block">
-          <div class="setting-label">Save Backup</div>
+          <h2 class="lbl">Save backup</h2>
           <div class="btn-row-2">
-            <button id="backupCodeBtn" type="button" class="px-btn btn-sm">Export Save</button>
-            <button id="restoreCodeBtn" type="button" class="px-btn btn-sm">Import Save</button>
+            <button id="backupCodeBtn" type="button" class="px-btn btn-md">Copy my save</button>
+            <button id="restoreCodeBtn" type="button" class="px-btn btn-md">Restore a save</button>
           </div>
           <div id="saveCodeBox" class="save-code-box" hidden>
-            <textarea id="saveCodeText" class="ui-well code-textarea" rows="3" spellcheck="false" aria-label="Save backup code"></textarea>
-            <div class="btn-row-2">
-              <button id="copySaveCodeBtn" type="button" class="px-btn btn-sm">Copy Code</button>
-              <button id="applySaveCodeBtn" type="button" class="px-btn-gold btn-sm" hidden>Restore Now</button>
-            </div>
+            <div class="field" data-skin="well"><textarea id="saveCodeText" rows="3" spellcheck="false" aria-label="Save backup code"></textarea></div>
+            <button id="copySaveCodeBtn" type="button" class="px-btn btn-md">Copy code</button>
+            <button id="applySaveCodeBtn" type="button" class="px-btn-gold btn-md" hidden>Restore now</button>
             <p id="saveCodeMsg" class="setting-help"></p>
           </div>
         </div>
-
-        <div class="setting-block">
-          <button id="resetProgressBtn" type="button" class="px-btn btn-danger btn-md">Reset All Progress</button>
-        </div>
-        <p id="settingsVer" class="setting-ver">Deepcore Blocks v3.3.0 · Local offline-first save</p>
+        <div class="rule" data-skin="rule" aria-hidden="true"></div>
+        <button id="resetProgressBtn" type="button" class="px-btn btn-md erase">Erase all progress</button>
+        <p id="settingsVer" class="setting-ver">Deepcore Blocks v3.4.0</p>
       </div>
     </div>
   </dialog>
-
-  <!-- Field Guide Dialog -->
   <dialog id="guideDialog" class="px-dialog" closedby="any" aria-labelledby="guideTitle">
-    <div class="ui-card sheet-card sheet-tall" tabindex="-1">
+    <div class="ui-card sheet-card sheet-tall" data-skin="panel" tabindex="-1">
       <div class="modal-top">
-        <h1 id="guideTitle" class="modal-h1">Field Guide</h1>
-        <button id="guideCloseBtn" type="button" class="px-btn close-x" aria-label="Close guide">✕</button>
+        <h1 id="guideTitle" class="sign-t">Field guide</h1>
+        <button id="guideCloseBtn" type="button" class="top-icon-btn" aria-label="Close guide"><i class="ic ic-close" aria-hidden="true"></i></button>
       </div>
       <div id="guideTabs" class="tab-bar" role="tablist"></div>
       <div id="guideBody" class="sheet-body"></div>
     </div>
   </dialog>
-
-  <!-- Discovery Log & Stats Dialog -->
   <dialog id="logDialog" class="px-dialog" closedby="any" aria-labelledby="logTitle">
-    <div class="ui-card sheet-card sheet-tall" tabindex="-1">
+    <div class="ui-card sheet-card sheet-tall" data-skin="panel" tabindex="-1">
       <div class="modal-top">
-        <h1 id="logTitle" class="modal-h1">Miner's Log</h1>
-        <button id="logCloseBtn" type="button" class="px-btn close-x" aria-label="Close log">✕</button>
+        <h1 id="logTitle" class="sign-t">Miner's log</h1>
+        <button id="logCloseBtn" type="button" class="top-icon-btn" aria-label="Close log"><i class="ic ic-close" aria-hidden="true"></i></button>
       </div>
       <div id="logTabs" class="tab-bar" role="tablist"></div>
       <div id="logBody" class="sheet-body"></div>
     </div>
   </dialog>
 
-  <!-- Forge Moment Celebration Dialog -->
-  <dialog id="forgeDialog" class="px-dialog" closedby="any" aria-labelledby="fmTitle">
-    <div class="ui-card forge-card" tabindex="-1">
-      <div class="forge-sprite-stage">
-        <div id="forgeSparks" class="forge-sparks" aria-hidden="true"><span></span><span></span><span></span></div>
-        <img id="fmSprite" src="assets/sprites/tools/tool_bone.png" alt="" class="pix fm-sprite">
+  <!-- A new tool, fresh off the anvil -->
+  <dialog id="forgeDialog" class="px-dialog forge-moment" closedby="any" aria-labelledby="fmTitle">
+    <canvas id="fmScene" class="scene" aria-hidden="true"></canvas>
+    <div class="forge-card" tabindex="-1">
+      <h1 id="fmTitle" class="sign-t">Bone Tools forged!</h1>
+      <div class="ui-card" data-skin="panel">
+        <p id="fmSub">Limestone Caves is now open.</p>
+        <div id="fmRock" class="fm-rock" aria-hidden="true"></div>
+        <button id="fmDoneBtn" type="button" class="px-btn-gold btn-md">Dig down</button>
       </div>
-      <h1 id="fmTitle" class="fm-title">Bone Tools Forged!</h1>
-      <p id="fmSub" class="fm-sub">Limestone Caves is now open.</p>
-      <button id="fmDoneBtn" type="button" class="px-btn-gold btn-lg">Dig Down</button>
     </div>
   </dialog>
 
-  <!-- Generic Confirmation / Notice Dialog -->
   <dialog id="askDialog" class="px-dialog" aria-labelledby="askTitle">
-    <div class="ui-card ask-card">
-      <h1 id="askTitle" class="modal-h1"></h1>
-      <p id="askText" class="modal-note"></p>
+    <div class="ui-card ask-card" data-skin="panel">
+      <h1 id="askTitle" class="sign-t"></h1>
+      <p id="askText"></p>
       <div class="btn-row-2">
         <button id="askNoBtn" type="button" class="px-btn btn-md" autofocus>Cancel</button>
         <button id="askYesBtn" type="button" class="px-btn-gold btn-md">Confirm</button>
@@ -567,10 +396,10 @@
     </div>
   </dialog>
 
-  <!-- Full-Viewport Effects & Drag Ghost Overlay -->
+  <!-- Effects and the dragged piece, over everything -->
   <canvas id="fxCanvas" class="fx-canvas" aria-hidden="true"></canvas>
   <canvas id="ghostCanvas" class="ghost-canvas" hidden aria-hidden="true"></canvas>
-  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  <div id="toast" class="toast" data-skin="sign" role="status" aria-live="polite" hidden></div>
 
   <script type="module" src="src/main.js"></script>
 </body>
