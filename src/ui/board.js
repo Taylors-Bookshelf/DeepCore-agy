@@ -6,7 +6,7 @@ import {
   STASH_KEYS, TOOLS, WORKSHOP, ZONES, Z_START, boardTag, jOfIdx, lineName,
   modifierFor, starBonus, starsFromScore, toolCost, toolNeeded, zoneOfIdx,
 } from '../data.js';
-import { spriteUrl } from '../assets.js';
+import { spriteKeyFor } from '../assets.js';
 import {
   G, abandonBoard, bankCurrentBoard, beltCap, canLuckyDodge, canRotate, computeHint,
   drinkPotion, isDone, nextHintCost, placePiece, rotatePiece, runStarsEarned, startBoard,
@@ -19,17 +19,17 @@ import {
   spawnAllClearWave, spawnBlastWave, spawnBlockBreak, spawnComboBorder, spawnFloatText,
   spawnLineSweep, spawnOreArc, spawnPlaceSettle, spawnProtectionShield, spawnScreenRing, triggerShake,
 } from './effects.js';
-import { metrics, renderBoardFrame, renderNextBay, renderTray, sizeBoardCanvas } from './render.js';
+import {
+  STORE_GEMS, STORE_ORES, metrics, pic, renderBoardFrame, renderNextBay, renderTray, setTrayRoom, sizeBoardCanvas,
+  storeItemsHtml,
+} from './render.js';
+import { boardScene, lampSpots, paintCart, paintFlame, plateSpots, tunnelScene } from './px/board.js';
+import { picUrl, room } from './px/engine.js';
+import { paintDusk, paintResultStars } from './px/cards.js';
+import { boardLayout, fitCanvas, put, setUnit } from './px/view.js';
+import { redress } from './px/skins.js';
 import { createDragManager } from './drag.js';
 import { clearToast, showToast, tipOnce } from './onboarding.js';
-
-const PIXEL_LOCK_SVG = '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
-  + '<rect x="5" y="11" width="14" height="9" rx="2"/>'
-  + '<path d="M8 11V7a4 4 0 0 1 8 0v4"/>'
-  + '</svg>';
-
-const ALL_ORE_KEYS = ['wood', 'bone', 'coal', 'copper', 'iron', 'gold', 'meteorite', 'prismore'];
-const ALL_GEM_KEYS = ['ruby', 'emerald', 'diamond'];
 
 const IDLE_FRAME_MS = 100;
 
@@ -58,6 +58,8 @@ export function createBoardController(nav) {
   let boardTapStart = null;
   let dirty = true;
   let lastDraw = 0;
+  let z = null; // where everything is, in art pixels
+  let stage = '';
   let flowTimers = [];
 
   const isDialogOpen = () => !!document.querySelector('dialog[open]');
@@ -86,8 +88,8 @@ export function createBoardController(nav) {
     cardAnchor = null;
   }
 
-  // Opens above the thing that was tapped. Tapping it again, anywhere else, or Escape closes it.
-  function openCard(anchor, { kind, icon, title, body, foot = '', action = null }) {
+  // Opens above the thing that was tapped, or below it when there is no room, so it never covers it. Tapping it again, anywhere else, or Escape closes it.
+  function openCard(anchor, { kind, title, body, foot = '', action = null }) {
     const again = cardAnchor === anchor;
     closeCard();
     if (again) return;
@@ -97,13 +99,13 @@ export function createBoardController(nav) {
     cardEl.dataset.kind = kind;
     cardEl.setAttribute('aria-label', title);
     cardEl.innerHTML = `
-      <div class="bc-head">${icon ? `<img src="${icon}" alt="" class="pix">` : ''}<strong>${title}</strong>
-        <button type="button" class="bc-x" aria-label="Close">×</button></div>
+      <div class="bc-head"><strong class="sign-t">${title}</strong>
+        <button type="button" class="card-x" aria-label="Close"><i class="ic ic-close" aria-hidden="true"></i></button></div>
       <div class="bc-body">${body}</div>
       ${foot ? `<p class="bc-foot">${foot}</p>` : ''}
-      ${action ? `<button type="button" class="${action.disabled ? 'px-btn' : 'px-btn-gold'} btn-md bc-act"${action.disabled ? ' disabled' : ''}>${action.label}</button>` : ''}
-      <span class="bc-caret" aria-hidden="true"></span>`;
-    cardEl.querySelector('.bc-x').onclick = closeCard;
+      ${action ? `<button type="button" class="px-btn-gold btn-md bc-act${action.plain ? ' plain' : ''}"${action.disabled ? ' disabled' : ''}>${action.label}</button>` : ''}
+      <span class="caret" data-skin="down" aria-hidden="true"></span>`;
+    cardEl.querySelector('.card-x').onclick = closeCard;
     if (action) cardEl.querySelector('.bc-act').onclick = () => { closeCard(); action.run(); };
     cardEl.hidden = false;
     cardAnchor = anchor;
@@ -112,11 +114,17 @@ export function createBoardController(nav) {
     const a = anchor.getBoundingClientRect();
     const w = cardEl.offsetWidth;
     const h = cardEl.offsetHeight;
-    const mid = a.left - host.left + Math.min(a.width / 2, kind === 'cart' ? cartCenterX(a) : Infinity);
+    const mid = a.left - host.left + (kind === 'cart' ? cartCenterX(a) : a.width / 2);
+    const gap = 9 * z.u;
     const left = Math.max(10, Math.min(host.width - w - 10, mid - w / 2));
     cardEl.style.left = `${Math.round(left)}px`;
-    cardEl.style.top = `${Math.round(Math.max(10, a.top - host.top - h - 12))}px`;
-    cardEl.querySelector('.bc-caret').style.left = `${Math.round(Math.max(16, Math.min(w - 16, mid - left)))}px`;
+    const above = a.top - host.top - h - gap;
+    const below = above < 10;
+    cardEl.classList.toggle('below', below);
+    cardEl.style.top = `${Math.round(below ? a.bottom - host.top + gap : above)}px`;
+    const caret = cardEl.querySelector('.caret');
+    caret.dataset.skin = below ? 'up' : 'down';
+    caret.style.left = `${Math.round(Math.max(18 * z.u, Math.min(w - 18 * z.u, mid - left)))}px`;
   }
 
   function cartCenterX(barRect) {
@@ -134,10 +142,8 @@ export function createBoardController(nav) {
     const left = G.potions[m] || 0;
     openCard(anchor, {
       kind: 'item',
-      icon: spriteUrl(m),
       title: M.name,
-      body: `<p>${RECIPES.find((rc) => rc.m === m)?.desc || ''}</p>`,
-      foot: isPotion ? '' : 'Drag it onto the board to use it.',
+      body: `<div class="bc-item">${pic(m, 64)}<div><p>${RECIPES.find((rc) => rc.m === m)?.desc || ''}</p>${isPotion ? '' : '<p class="dim-t">Drag it onto the board to use it.</p>'}</div></div>`,
       action: isPotion
         ? { label: left > 0 ? 'Already working' : 'Drink!', disabled: left > 0, run: () => handleDrinkPotion(slotIdx) }
         : null,
@@ -147,7 +153,7 @@ export function createBoardController(nav) {
 
   function haulChips(hand) {
     return STASH_KEYS.filter((k) => (hand?.[k] || 0) > 0)
-      .map((k) => `<span class="bc-chip"><img src="${spriteUrl(k)}" alt="" class="pix"><b>${hand[k]}</b> ${DROPS[k][0]}</span>`)
+      .map((k) => `<span class="haul-item">${pic(k, 25)}<b>${hand[k]}</b><span>${DROPS[k][0]}</span></span>`)
       .join('');
   }
 
@@ -160,12 +166,12 @@ export function createBoardController(nav) {
       kind: 'cart',
       title: 'In your cart',
       body: chips
-        ? `<div class="bc-chips">${chips}</div>`
+        ? `<div class="haul">${chips}</div>`
         : '<p>Nothing yet. Clear a line to mine what is in it.</p>',
       foot: stars < 1
         ? `Reach ${b.def.starAt[0].toLocaleString()} points for your first ★ to take it to camp.`
         : 'If the mine caves in, this cart and these stars are lost.',
-      action: stars < 1 ? null : { label: `Head to camp with ${'★'.repeat(stars)}`, run: leaveWithCart },
+      action: stars < 1 ? null : { label: `Head to camp with ${'★'.repeat(stars)}`, plain: true, run: leaveWithCart },
     });
     analytics.track('cart_opened', { stars, haul_n: Object.values(b.hand || {}).reduce((x, v) => x + v, 0) });
   }
@@ -298,7 +304,7 @@ export function createBoardController(nav) {
   });
 
   function spinPiece(slotIdx) {
-    const cv = document.querySelector(`#pieceTray .tray-slot[data-slot="${slotIdx}"] canvas`);
+    const cv = document.querySelector(`#pieceTray .tray-slot[data-slot="${slotIdx}"] canvas.piece`);
     if (!cv || G.settings.reduce || !cv.animate) return;
     cv.animate(
       [{ transform: 'rotate(-90deg)' }, { transform: 'rotate(6deg)', offset: 0.78 }, { transform: 'rotate(0deg)' }],
@@ -325,7 +331,7 @@ export function createBoardController(nav) {
     const nextTier = (G.run.tool || 0) + 1;
     const targetCost = nextTier < TOOLS.length ? (toolCost(nextTier) || {}) : (!G.run.prismKey ? (PRISM_KEY.cost || {}) : {});
     const need = targetCost[k] || 0;
-    showToast(`${DROPS[k][0]}: ${bankVal} at Camp${inCart ? ` (+${inCart} in cart)` : ''}${need ? ` · Next gate needs ${need}` : ''}`, 2400);
+    showToast(`${DROPS[k][0]}: ${bankVal} at camp${inCart ? `, ${inCart} in the cart` : ''}${need ? `. Next tools need ${need}` : ''}`, 2400);
   });
 
   // Quick tap (<10px) on the board names the block
@@ -374,7 +380,7 @@ export function createBoardController(nav) {
     } else if (key === 'g') {
       nav.openGuide('Play');
     } else if (key === 'm') {
-      document.getElementById('boardSoundBtn')?.click();
+      nav.toggleSound();
     } else if (key === '1' || key === '2' || key === '3') {
       const slot = Number(key) - 1;
       if (slot < beltCap()) openItemCard(slot);
@@ -395,10 +401,9 @@ export function createBoardController(nav) {
     const el = document.getElementById('boardBanner');
     if (!b || !el) return;
     if (b.warmup?.active) { el.classList.remove('show'); return; }
-    document.getElementById('bbTag').textContent = b.def.tag;
+    document.getElementById('bbTag').textContent = `Board ${b.def.j + 1} of 8${b.def.ironRich ? ' · Iron-rich' : ''}`;
     document.getElementById('bbName').textContent = b.def.zoneName;
-    const extra = b.def.ironRich ? ' · Iron-Rich Vein' : '';
-    document.getElementById('bbSub').textContent = `Board ${b.def.j + 1} of 8${extra} · ${b.def.target.toLocaleString()} pts (1★)`;
+    document.getElementById('bbSub').textContent = `${b.def.target.toLocaleString()} points for your first ★`;
     const flavorEl = document.getElementById('bbFlavor');
     if (flavorEl) {
       const mod = modifierFor(b.day);
@@ -413,19 +418,6 @@ export function createBoardController(nav) {
     boardBannerTimer = setTimeout(() => el.classList.remove('show'), G.settings.reduce ? 1100 : 2100);
   }
 
-  function applyLayerTheme() {
-    const b = G.board;
-    if (!b) return;
-    const pal = b.def.palette;
-    const root = document.documentElement.style;
-    root.setProperty('--shell', '#555D69');
-    root.setProperty('--well', pal.well);
-    root.setProperty('--cell', pal.cell);
-    root.setProperty('--badge', pal.badgeBg);
-    const metaTheme = document.querySelector('meta[name="theme-color"]');
-    if (metaTheme) metaTheme.setAttribute('content', '#555D69');
-  }
-
   function clearHint() {
     activeHint = null;
     clearTimeout(hintTimer);
@@ -437,65 +429,17 @@ export function createBoardController(nav) {
     return [rect.left + (c + 0.5) * metrics.cell, rect.top + (r + 0.5) * metrics.cell];
   }
 
-  // Classic DeepCore pixel-art Mine Cart & Exit Doorway sprites
-  const CART_ROWS = [
-    '................', '................',
-    'kkkkkkkkkkkkkkkk', 'kbbbbbbbbbbbbbbk', 'kblllbbbbbbbbbdk',
-    '.kbbbbbbbbbbbdk.', '.kbbbbbbbbbbbdk.', '..kkkkkkkkkkkk..',
-    '..kwwk....kwwk..', '..kwwk....kwwk..', '...kk......kk...',
-  ];
-  const DOOR_ROWS = [
-    'tttttttttttttttt', 'tTTTTTTTTTTTTTTt', 'tttttttttttttttt',
-    '.pp..........pp.', '.pP.oooooooo.Pp.', '.pP.oooooooo.Pp.',
-    '.pP.oooooooo.Pp.', '.pP.oooooooo.Pp.', '.pP.oooooooo.Pp.',
-    '.pP.oooooooo.Pp.', '.pP.oooooooo.Pp.', '.pP.oooooooo.Pp.',
-    '.pP.oooooooo.Pp.', '.pp.oooooooo.pp.',
-  ];
-  function pixRows(cv, rows, pal) {
-    if (!cv) return;
-    const x = cv.getContext('2d');
-    x.clearRect(0, 0, cv.width, cv.height);
-    rows.forEach((r, j) => [...r].forEach((ch, i) => {
-      if (pal[ch]) {
-        x.fillStyle = pal[ch];
-        x.fillRect(i, j, 1, 1);
-      }
-    }));
-  }
-  function drawCartArt(on) {
-    const bar = document.getElementById('cartBar');
-    if (!bar) return;
-    pixRows(bar.querySelector('.cart'), CART_ROWS, {
-      k: '#140e0a', b: '#7a5a3a', l: '#a8845a', d: '#4f3a26', w: '#6e737c',
-    });
-    drawCartPile(bar.querySelector('.cart'));
-    pixRows(bar.querySelector('.door'), DOOR_ROWS, {
-      t: '#5a3d20', T: '#8a6234', p: '#5a3d20', P: '#8a6234', o: on ? '#FFD257' : '#141416',
-    });
-  }
-  drawCartArt(false);
-
-  // Two rows of coloured ore above the rim: more ore, fuller cart.
-  const PILE = [[1, 6], [1, 9], [1, 4], [1, 11], [1, 7], [1, 8], [1, 5], [1, 10], [1, 3], [1, 12], [1, 2], [1, 13],
-    [0, 7], [0, 9], [0, 5], [0, 8], [0, 6], [0, 10], [0, 4], [0, 11]];
-  function drawCartPile(cv) {
-    const hand = G.board?.hand;
-    if (!cv || !hand) return;
-    const kinds = STASH_KEYS.filter((k) => (hand[k] || 0) > 0);
-    const total = kinds.reduce((a, k) => a + hand[k], 0) - cartInFlight;
-    if (total <= 0) return;
-    const colorOf = (k) => (Object.values(MATS).find((M) => M.drop === k)?.fx || ['#94A3B8'])[0];
-    const bag = kinds.flatMap((k) => Array(Math.max(1, Math.ceil((hand[k] / total) * 8))).fill(colorOf(k)));
-    const x = cv.getContext('2d');
-    PILE.slice(0, Math.max(3, Math.ceil(total * 0.6))).forEach(([r, c], i) => {
-      x.fillStyle = bag[(i * 5) % bag.length];
-      x.fillRect(c, r, 1, 1);
-    });
-  }
-
+  // More ore, fuller cart. Only what has already landed shows
   function renderMineCartCanvas() {
-    const bar = document.getElementById('cartBar');
-    if (bar) drawCartArt(bar.classList.contains('on'));
+    const cv = document.querySelector('#cartBar .cart');
+    const hand = G.board?.hand || {};
+    const kinds = STASH_KEYS.filter((k) => (hand[k] || 0) > 0).sort((a, c) => hand[c] - hand[a]);
+    const total = kinds.reduce((a, k) => a + hand[k], 0) - cartInFlight;
+    const fill = total > 0 ? Math.min(1, Math.max(1, Math.ceil(total / 3)) / 8) : 0;
+    const id = `${kinds}/${fill}`;
+    if (cv.dataset.id === id) return;
+    cv.dataset.id = id;
+    paintCart(cv, kinds.map(spriteKeyFor), fill);
   }
 
   // Send mined ore from its block to the cart. `delayOf` says when each block breaks.
@@ -546,11 +490,8 @@ export function createBoardController(nav) {
     const track = document.getElementById('cartTrack');
     const bar = document.getElementById('cartBar');
     if (!track || !bar) return;
-    if (!at.length) {
-      bar.hidden = true;
-      return;
-    }
-    bar.hidden = false;
+    bar.hidden = !at.length;
+    if (!at.length) return;
 
     const k = starsFromScore(shownScore, at);
     const on = k >= 1 && !b.over && !b.reached && G.screen === 'board';
@@ -560,49 +501,21 @@ export function createBoardController(nav) {
     track.classList.toggle('three-stars', k >= 3);
 
     const f = Math.max(0, Math.min(1, shownScore / Math.max(1, at[2])));
-    const pos = `calc(12px + (100% - 82px) * ${f.toFixed(3)})`;
-    const cartEl = bar.querySelector('.cart');
-    if (cartEl) cartEl.style.left = pos;
-
-    const loadEl = bar.querySelector('.load');
-    if (loadEl) {
-      loadEl.style.left = pos;
-      const t = '★'.repeat(k);
-      if (loadEl.textContent !== t) loadEl.textContent = t;
-    }
+    // The cart rolls from the left edge to the gate; a lamp lights over the track for each star
+    bar.querySelector('.cart').style.left = `${(3 + f * (z.W - 109)) * z.u}px`;
 
     const prevK = lastCartStars < 0 ? k : lastCartStars;
     if (k !== lastCartStars) {
-      if (lastCartStars >= 0 && k > lastCartStars && b.moves > 0 && !b.over) {
-        SND.starGain(k);
-      }
+      const gained = lastCartStars >= 0 && k > lastCartStars && b.moves > 0 && !b.over;
       lastCartStars = k;
-    }
-
-    bar.querySelectorAll('.mk').forEach((m, i) => {
-      m.style.left = `calc(28px + (100% - 82px) * ${Math.min(1, at[i] / Math.max(1, at[2])).toFixed(3)})`;
-      const got = shownScore >= at[i];
-      m.textContent = got ? '★' : '☆';
-      m.classList.toggle('got', got);
-      if (got && i >= prevK && k > prevK && G.screen === 'board' && !G.settings.reduce) {
-        const fly = document.createElement('span');
-        fly.className = 'fly';
-        fly.textContent = '★';
-        fly.style.left = m.style.left;
-        bar.append(fly);
-        requestAnimationFrame(() => requestAnimationFrame(() => {
-          fly.style.left = `calc(${pos} + 16px)`;
-          fly.classList.add('in');
-        }));
-        setTimeout(() => fly.remove(), 600);
+      paintTunnel();
+      if (gained) {
+        SND.starGain(k);
+        const host = document.getElementById('screenBoard').getBoundingClientRect();
+        for (let i = prevK; i < k; i++) spawnScreenRing(host.left + lampSpots(z.W)[i] * z.u, host.top + (z.T + 23 + z.sr) * z.u, '#FFD460', z.sr * 2.4 * z.u, 0.5);
       }
-    });
-
-    if (k > prevK && loadEl) {
-      loadEl.classList.remove('bump');
-      void loadEl.offsetWidth;
-      loadEl.classList.add('bump');
     }
+
     if (prevK === 0 && k >= 1 && G.screen === 'board' && !b.over && !b.reached && !G.settings.reduce) {
       bar.classList.remove('cue');
       void bar.offsetWidth;
@@ -613,7 +526,6 @@ export function createBoardController(nav) {
     if (bar.dataset.on !== String(on)) {
       bar.dataset.on = String(on);
       bar.setAttribute('aria-label', on ? `Mine cart, ${k} star${k > 1 ? 's' : ''}. Open to see your haul or head to camp` : 'Mine cart. Open to see your haul');
-      drawCartArt(on);
       if (on && k === 1 && b.moves > 0) {
         document.getElementById('boardBanner')?.classList.remove('show');
         tipOnce('cart_exit', 'First star! Tap the cart to head to camp, or keep mining for more.');
@@ -621,91 +533,38 @@ export function createBoardController(nav) {
     }
   }
 
-  // ---- Row 1: Compact Hybrid Center Pill (A2: Board Tag + Live Score + Streak/Grace + Next Star) ----
+  // ---- Location plate, score and streak ----
   function updateTopMidPill() {
     const b = G.board;
     if (!b) return;
-    const tagEl = document.getElementById('topBoardTag');
-    const scoreEl = document.getElementById('topBoardScore');
-    const streakEl = document.getElementById('topStreakChip');
-    const nextEl = document.getElementById('topNextStar');
-    const potEl = document.getElementById('topPotionsInline');
+    document.getElementById('topBoardTag').textContent = `Board ${b.def.j + 1}`;
+    document.getElementById('topLayerName').textContent = b.def.zoneName;
 
-    if (tagEl) {
-      tagEl.textContent = b.def.tag;
-      tagEl.style.backgroundColor = b.def.palette.badgeBg;
-    }
-    if (scoreEl) {
-      scoreEl.textContent = Math.round(shownScore).toLocaleString();
-    }
-    if (streakEl) {
-      const showStreak = (b.combo || 0) >= 2;
-      streakEl.hidden = !showStreak;
-      if (showStreak) {
-        streakEl.textContent = `×${b.combo}`;
-        streakEl.classList.toggle('dim', !!b.streakDim);
-        streakEl.title = b.streakDim
-          ? 'Streak grace! Clear a line next move to keep your streak.'
-          : `Active clear streak ×${b.combo}`;
-      }
-    }
-    if (nextEl) {
-      const at = b.def.starAt || [];
-      const stars = starsFromScore(shownScore, at);
-      if (at.length && stars < 3) {
-        nextEl.textContent = `→ ${stars + 1}★ ${at[stars].toLocaleString()}`;
-      } else if (at.length && stars >= 3) {
-        nextEl.textContent = '★★★';
-      } else {
-        nextEl.textContent = '';
-      }
-    }
-    if (potEl) {
-      const active = Object.entries(G.potions).filter(([, left]) => left > 0);
-      potEl.hidden = active.length === 0;
-      potEl.innerHTML = active.map(([k, left]) => {
-        if (k === 'rescue') {
-          return `<span class="tm-pot" title="Potion of Protection: active for this entire board"><img src="${spriteUrl(k)}" alt="" class="pix"></span>`;
-        }
-        return `<span class="tm-pot" title="${MATS[k]?.name || k}: ${left} moves left"><img src="${spriteUrl(k)}" alt="" class="pix">${left}</span>`;
-      }).join('');
-    }
+    document.getElementById('topBoardScore').textContent = Math.round(shownScore).toLocaleString();
+    const at = b.def.starAt || [];
+    const stars = starsFromScore(shownScore, at);
+    document.getElementById('topNextStar').textContent = !at.length ? ''
+      : stars < 3 ? `${stars ? 'Next' : 'First'} star ${at[stars].toLocaleString()}` : 'All 3 stars';
+
+    const streakEl = document.getElementById('topStreakChip');
+    const n = b.combo || 0;
+    const live = n >= 2 && !b.streakDim;
+    document.getElementById('streakNum').textContent = `×${Math.max(1, n)}`;
+    streakEl.classList.toggle('dim', !live);
+    paintFlame(streakEl.querySelector('canvas'), live);
+    streakEl.title = b.streakDim && n >= 2 ? 'Clear a line on the next move to keep your streak.'
+      : live ? `Clear streak ×${n}` : 'Clear lines on moves in a row to build a streak.';
   }
 
-  // ---- Row 2: Fixed 11-Slot Static Camp Resource Strip (A3: brighter 0 silhouettes + gate-target gold underline) ----
+  // ---- Everything stored at camp: a dash and a dark shape for what you have none of ----
   function updateResourceStrip(bumped = []) {
     const oresEl = document.getElementById('rsOres');
     const gemsEl = document.getElementById('rsGems');
-    const divEl = document.getElementById('rsDiv');
-    if (!oresEl || !gemsEl) return;
-
-    const nextTier = (G.run.tool || 0) + 1;
-    let targetCost = {};
-    if (nextTier < TOOLS.length) targetCost = toolCost(nextTier) || {};
-    else if (!G.run.prismKey) targetCost = PRISM_KEY.cost || {};
-    const targetKeys = new Set(Object.keys(targetCost));
-
-    const makeChips = (keys) => keys.map((k) => {
-      const bankVal = G.bank[k] || 0;
-      const isZero = bankVal === 0;
-      const bumpCls = bumped.includes(k) ? ' bump' : '';
-      const gateCls = targetKeys.has(k) ? ' gate-target' : '';
-      const prismStyle = k === 'prismore' && !isZero ? ' style="color:#E9D5FF"' : '';
-      return `<div class="rs-item${isZero ? ' zero' : ''}${bumpCls}${gateCls}" data-k="${k}" title="${DROPS[k][0]} at Camp: ${bankVal}${targetKeys.has(k) ? ` (Next gate needs ${targetCost[k]})` : ''}">`
-        + `<img src="${spriteUrl(k)}" alt="${DROPS[k][0]}" class="pix">`
-        + `<span class="rs-val"${prismStyle}>${isZero ? '·' : bankVal}</span>`
-        + `</div>`;
-    }).join('');
-
-    oresEl.innerHTML = makeChips(ALL_ORE_KEYS);
-    gemsEl.innerHTML = makeChips(ALL_GEM_KEYS);
-    oresEl.style.flexGrow = '8';
-    gemsEl.style.flexGrow = '3';
-    gemsEl.hidden = false;
-    if (divEl) divEl.hidden = false;
+    oresEl.innerHTML = storeItemsHtml(STORE_ORES, G.bank, bumped);
+    gemsEl.innerHTML = storeItemsHtml(STORE_GEMS, G.bank, bumped);
   }
 
-  // ---- Row 4 & 6: Always-Visible Inline 3-Slot Belt (A4) + Rotate buttons ----
+  // ---- Belt and Rotate buttons ----
   function updateBeltUI() {
     if (cardEl.dataset.kind === 'item') closeCard();
     const b = G.board;
@@ -720,11 +579,11 @@ export function createBoardController(nav) {
           const needStars = lockThresholds[i] || 22;
           const locked = document.createElement('button');
           locked.type = 'button';
-          locked.className = 'belt-pouch-locked';
-          locked.setAttribute('aria-label', `Locked Belt Slot ${i + 1}, unlocks at ${needStars} stars`);
-          locked.title = `Unlock at ${needStars}★ at Camp Forge`;
-          locked.innerHTML = `${PIXEL_LOCK_SVG}<span class="belt-lock-star">${needStars}★</span>`;
-          locked.onclick = () => showToast(`Belt slot ${i + 1} unlocks at ${needStars}★ at Camp Forge on the Map.`);
+          locked.className = 'belt-pouch locked';
+          locked.setAttribute('aria-label', `Belt slot ${i + 1}, locked until ${needStars} stars`);
+          locked.title = `Opens at camp with ${needStars}★`;
+          locked.innerHTML = `<span class="loop" data-loop="sewn"><span class="belt-lock-star">${pic('hud_star', 12)}${needStars}</span></span>`;
+          locked.onclick = () => showToast(`This belt slot opens at camp once you have ${needStars}★.`);
           box.append(locked);
           continue;
         }
@@ -733,6 +592,7 @@ export function createBoardController(nav) {
           const empty = document.createElement('div');
           empty.className = 'belt-pouch empty';
           empty.setAttribute('aria-label', `Empty belt slot ${i + 1}`);
+          empty.innerHTML = '<span class="loop" data-loop="empty"></span>';
           box.append(empty);
           continue;
         }
@@ -746,7 +606,7 @@ export function createBoardController(nav) {
         btn.setAttribute('aria-haspopup', 'dialog');
         btn.setAttribute('aria-expanded', 'false');
         btn.setAttribute('aria-label', M.kind === 'potion' ? M.name : `${M.name}. Drag onto the board to use`);
-        btn.innerHTML = `<img src="${spriteUrl(m)}" alt="" class="pix">`;
+        btn.innerHTML = `<span class="loop" data-loop="loaded">${pic(m, 32)}</span>`;
 
         if (M.kind === 'potion') {
           btn.addEventListener('click', () => openItemCard(i));
@@ -777,20 +637,15 @@ export function createBoardController(nav) {
     }
   }
 
+  // Potions at work show on the belt with the moves they have left
   function updateActivePotionsUI() {
     const wrap = document.getElementById('activePotions');
-    if (!wrap) return;
-    const labels = {
-      rescue: 'Protected',
-      luck: 'Fortune',
-      sight: 'Sight',
-      gravity: 'Gravity',
-    };
     const active = Object.entries(G.potions).filter(([, left]) => left > 0);
     wrap.hidden = active.length === 0;
-    wrap.innerHTML = active.map(([k, left]) =>
-      `<span class="pot-pill" data-potion="${k}"><img src="${spriteUrl(k)}" alt="" class="pix">${k === 'rescue' ? labels[k] : `${labels[k]} · ${left}`}</span>`
-    ).join('');
+    wrap.innerHTML = active.map(([k, left]) => {
+      const note = k === 'rescue' ? `${MATS[k].name}: for this whole board` : `${MATS[k].name}: ${left} moves left`;
+      return `<span class="pot-pill" data-potion="${k}" role="img" aria-label="${note}" title="${note}">${pic(k, 16)}${k === 'rescue' ? 'On' : left}</span>`;
+    }).join('');
   }
 
   function updateHintButton() {
@@ -801,11 +656,6 @@ export function createBoardController(nav) {
     const can = !!cost && (G.bank.coal || 0) >= cost && !b.over && !b.reached;
     btn.setAttribute('aria-disabled', String(!can));
     btn.classList.toggle('is-disabled', !can);
-    const costEl = document.getElementById('hintCostLbl');
-    if (costEl) {
-      costEl.textContent = cost ? String(cost) : '';
-      costEl.hidden = !cost;
-    }
     btn.setAttribute('aria-label', cost ? `Hint (${cost} coal)` : 'No hints left');
     btn.title = cost ? `Hint (${cost} coal)` : 'No hints left on this board';
   }
@@ -817,7 +667,6 @@ export function createBoardController(nav) {
 
   function syncAllBoardUI(bumped = []) {
     dirty = true;
-    applyLayerTheme();
     updateTopMidPill();
     updateMineCartUI();
     updateResourceStrip(bumped);
@@ -840,27 +689,22 @@ export function createBoardController(nav) {
     const resKey = sp.res || (isTreasure ? 'iron' : 'bone');
     const count = Math.max(1, sp.n || 1);
     const resLabel = DROPS[resKey]?.[0] || resKey;
-    const isGem = GEM_KEYS.includes(resKey);
 
     clearTimeout(revealTimer);
     ov.hidden = false;
     ov.className = `special-reveal-ov show ${isTreasure ? 'is-treasure' : 'is-fossil'}`;
     ov.innerHTML = `
-      <div class="sr-kicker">${isTreasure ? 'BURIED TREASURE!' : 'FOSSIL UNEARTHED!'}</div>
-      <div class="sr-pills">
-        <span class="sr-pill${isGem ? ' gem' : ''}">+${count} ${resLabel}</span>
-      </div>
+      <strong class="sr-title sign-t">${isTreasure ? 'Buried treasure!' : 'Fossil found!'}</strong>
       <div class="sr-stage" id="srStage">
-        <div class="sr-aura"></div>
-        <img id="srMainImg" src="${spriteUrl(isTreasure ? 'icon_treasure' : 'icon_fossil')}" alt="" class="pix sr-hero">
-        <div id="srCavityGlow" class="sr-cavity-glow" hidden></div>
+        <img id="srMainImg" src="${picUrl(isTreasure ? 'icon_treasure' : 'icon_fossil', 64)}" alt="" class="pix sr-hero">
         <div id="srLootWrap" class="sr-loot-wrap" hidden>
-          ${count >= 3 ? `<img src="${spriteUrl(resKey)}" alt="" class="pix sr-loot-sub sr-loot-l">` : ''}
-          <img src="${spriteUrl(resKey)}" alt="" class="pix sr-loot-main">
-          ${count >= 2 ? `<img src="${spriteUrl(resKey)}" alt="" class="pix sr-loot-sub${count >= 3 ? ' sr-loot-r' : ''}">` : ''}
+          ${count >= 3 ? `<img src="${picUrl(spriteKeyFor(resKey), 32)}" alt="" class="pix sr-loot-sub sr-loot-l">` : ''}
+          <img src="${picUrl(spriteKeyFor(resKey), 32)}" alt="" class="pix sr-loot-main">
+          ${count >= 2 ? `<img src="${picUrl(spriteKeyFor(resKey), 32)}" alt="" class="pix sr-loot-sub${count >= 3 ? ' sr-loot-r' : ''}">` : ''}
         </div>
-        <img id="srFrontWall" src="${spriteUrl('icon_treasure_open_front')}" alt="" class="pix sr-front-wall" hidden>
+        <img id="srFrontWall" src="${picUrl('icon_treasure_open_front', 64)}" alt="" class="pix sr-front-wall" hidden>
       </div>
+      <span class="sr-gain">+${count} ${resLabel}</span>
     `;
 
     SND.find();
@@ -881,11 +725,9 @@ export function createBoardController(nav) {
           if (ov.hidden || G.screen !== 'board') return;
           SND.chestOpen();
           const mainImg = document.getElementById('srMainImg');
-          const cavGlow = document.getElementById('srCavityGlow');
           const lootWrap = document.getElementById('srLootWrap');
           const frontWall = document.getElementById('srFrontWall');
-          if (mainImg) mainImg.src = spriteUrl('icon_treasure_open');
-          if (cavGlow) cavGlow.hidden = false;
+          if (mainImg) mainImg.src = picUrl('icon_treasure_open', 64);
           if (lootWrap) lootWrap.hidden = false;
           if (frontWall) frontWall.hidden = false;
         }, reduce ? 40 : 110);
@@ -1164,13 +1006,13 @@ export function createBoardController(nav) {
       return;
     }
     if ((G.bank.coal || 0) < cost) {
-      showToast(`Hint needs ${cost} coal (you have ${G.bank.coal || 0} at Camp).`, 2400);
+      showToast(`A hint costs ${cost} coal. You have ${G.bank.coal || 0} at camp.`, 2400);
       return;
     }
     const ok = await nav.ask(
       `Use a hint for ${cost} coal?`,
       `You have ${(G.bank.coal || 0).toLocaleString()} coal. The best placement will glow on the board.`,
-      'Use Hint',
+      'Use hint',
       'Cancel'
     );
     if (!ok) return;
@@ -1183,7 +1025,10 @@ export function createBoardController(nav) {
     hintTimer = setTimeout(clearHint, 4500);
   });
 
-  document.getElementById('guideBtn').addEventListener('click', () => nav.openGuide('Play'));
+  document.getElementById('guideBtn').addEventListener('click', () => {
+    document.getElementById('pauseDialog').close();
+    nav.openGuide('Play');
+  });
 
   document.getElementById('cartBar')?.addEventListener('click', openCartCard);
 
@@ -1194,18 +1039,16 @@ export function createBoardController(nav) {
     clearThenWhisper();
     closeCard();
     const dlg = document.getElementById('pauseDialog');
-    const tagEl = document.getElementById('pTag');
-    tagEl.textContent = b.def.tag;
-    tagEl.style.backgroundColor = b.def.palette.badgeBg;
     document.getElementById('pLayer').textContent = b.def.zoneName;
     const diffLabel = b.diff === 'challenging' ? 'Challenging' : 'Casual';
-    document.getElementById('pSub').textContent = `Board ${b.def.j + 1} of 8 · ${diffLabel} · ${b.moves} placement${b.moves === 1 ? '' : 's'} · ${b.score.toLocaleString()} pts`;
+    document.getElementById('pSub').textContent = `Board ${b.def.j + 1} of 8 · ${diffLabel}`;
+    document.getElementById('pPoints').textContent = `${b.score.toLocaleString()} points · ${b.moves} move${b.moves === 1 ? '' : 's'}`;
     const stars = starsFromScore(b.score, b.def.starAt);
     const nextEl = document.getElementById('pNextStar');
     if (b.def.starAt.length && stars < 3) {
-      nextEl.textContent = `Next star (${stars + 1}★) at ${b.def.starAt[stars].toLocaleString()} pts`;
+      nextEl.innerHTML = `${pic('hud_star', 16)}Next star at ${b.def.starAt[stars].toLocaleString()} points`;
     } else {
-      nextEl.textContent = '3★ reached!';
+      nextEl.textContent = 'All 3 stars earned';
     }
     const blocksEl = document.getElementById('pBoardBlocks');
     if (blocksEl) {
@@ -1216,7 +1059,7 @@ export function createBoardController(nav) {
         ...Object.keys(b.def.gems || {}),
       ];
       blocksEl.innerHTML = mats.map((m) =>
-        `<span class="pause-block-chip"><img src="${spriteUrl(m)}" alt="" class="pix">${MATS[m]?.name || m}</span>`
+        `<span class="pause-block-chip">${pic(m, 32)}<span>${DROPS[m]?.[0] || MATS[m]?.short || MATS[m]?.name || m}</span></span>`
       ).join('');
     }
     if (!dlg.open) dlg.showModal();
@@ -1279,38 +1122,32 @@ export function createBoardController(nav) {
     const dlg = document.getElementById('resultDialog');
     const at = b.def.starAt;
     const stars = starsFromScore(b.score, at);
-    document.getElementById('resKicker').textContent = stars >= 3 ? 'BOARD MASTERED' : 'CAVE MINED';
+    document.getElementById('resKicker').textContent = stars >= 3 ? 'All three stars!' : 'Board cleared';
     document.getElementById('resTitle').textContent = `${b.score.toLocaleString()} points`;
 
-    document.getElementById('resStarsVisual').innerHTML = [1, 2, 3].map((n) =>
-      `<img src="${spriteUrl('hud_star')}" alt="" class="pix${n <= stars ? '' : ' off'}">`
-    ).join('');
+    paintResultStars(document.getElementById('resStars'), stars);
 
     const prevStars = (G.run.stars || {})[b.idx] || 0;
-    const keptNote = prevStars > stars ? ` Your previous ${prevStars}★ record stays saved on the Map.` : '';
-    document.getElementById('resBody').textContent = `${b.moves} placement${b.moves === 1 ? '' : 's'} on ${b.def.tag}. Your stars and mined haul are banked.${keptNote}`;
+    const keptNote = prevStars > stars ? ` Your best of ${prevStars}★ stays on the map.` : '';
+    document.getElementById('resBody').textContent = `${b.def.tag} in ${b.moves} move${b.moves === 1 ? '' : 's'}.${keptNote}`;
 
     document.getElementById('resThresholds').innerHTML = at.map((val, idx) =>
-      `<div class="res-th${b.score >= val ? ' got' : ''}"><strong>${'★'.repeat(idx + 1)}</strong><span>${val.toLocaleString()}</span></div>`
+      `<span class="res-th${b.score >= val ? ' got' : ''}">${pic('hud_star', 16).repeat(idx + 1)}<b>${val.toLocaleString()}</b></span>`
     ).join('');
 
     const bonusEl = document.getElementById('resBonus');
     if (bonusEl) {
       const clearBonus = 150 + 100 * zoneOfIdx(b.idx);
       const sb = starBonus(stars, b.def.target);
-      bonusEl.textContent = `Clear +${clearBonus.toLocaleString()}${sb > 0 ? ` · Star Bonus +${sb.toLocaleString()}` : ''}`;
+      bonusEl.textContent = `Clear bonus +${clearBonus.toLocaleString()}${sb > 0 ? ` · Star bonus +${sb.toLocaleString()}` : ''}`;
     }
 
     const haulEntries = STASH_KEYS.filter((k) => (b.hand[k] || 0) > 0).map((k) => [k, b.hand[k]]);
     const haulEl = document.getElementById('resHaul');
-    if (haulEntries.length) {
-      haulEl.hidden = false;
-      haulEl.innerHTML = haulEntries.map(([k, v]) =>
-        `<span class="res-haul-item"><img src="${spriteUrl(k)}" alt="" class="pix">+${v} ${DROPS[k][0]}</span>`
-      ).join('');
-    } else {
-      haulEl.hidden = true;
-    }
+    document.getElementById('resHaulWrap').hidden = !haulEntries.length;
+    haulEl.innerHTML = haulEntries.map(([k, v]) =>
+      `<span class="haul-item">${pic(k, 25)}<b>+${v}</b><span>${DROPS[k][0]}</span></span>`
+    ).join('');
 
     // Contextual primary CTA (saves 3 taps per board!)
     const primaryBtn = document.getElementById('resPrimaryBtn');
@@ -1318,11 +1155,11 @@ export function createBoardController(nav) {
     const nextIdx = b.idx + 1;
     if (projectedCampReady(b, stars, prevStars)) {
       resultAction = { type: 'craft', nextIdx: zoneOfIdx(b.idx) };
-      if (primaryBtn) primaryBtn.textContent = 'Visit Camp Forge!';
+      if (primaryBtn) primaryBtn.textContent = 'Visit camp';
       if (mapBtn) mapBtn.hidden = false;
     } else if (nextIdx === CORE_IDX && G.run.prismKey) {
       resultAction = { type: 'core', nextIdx: CORE_IDX };
-      if (primaryBtn) primaryBtn.textContent = 'Enter Ancient Core';
+      if (primaryBtn) primaryBtn.textContent = 'Enter the Ancient Core';
       if (mapBtn) mapBtn.hidden = false;
     } else if (nextIdx < CORE_IDX && (jOfIdx(nextIdx) > 0 || (G.run.tool || 0) >= toolNeeded(zoneOfIdx(nextIdx)))) {
       resultAction = { type: 'next', nextIdx };
@@ -1330,7 +1167,7 @@ export function createBoardController(nav) {
       if (mapBtn) mapBtn.hidden = false;
     } else {
       resultAction = { type: 'map', nextIdx: b.idx };
-      if (primaryBtn) primaryBtn.textContent = 'Return to Map';
+      if (primaryBtn) primaryBtn.textContent = 'Back to the map';
       if (mapBtn) mapBtn.hidden = true;
     }
 
@@ -1346,7 +1183,7 @@ export function createBoardController(nav) {
     if (resultDlg.open) resultDlg.close();
     if (!res) return;
     analytics.track('result_choice', { idx: res.idx, choice: act.type });
-    if (act.type === 'craft') nav.openCraft(zoneOfIdx(res.idx));
+    if (act.type === 'craft') nav.openCraft();
     else if (act.type === 'core') nav.openCore();
     else if (act.type === 'next' && act.nextIdx >= 0) nav.playBoard(act.nextIdx, true);
     else nav.openMap({ justDone: res.idx });
@@ -1367,28 +1204,27 @@ export function createBoardController(nav) {
   function showCaveInOverlay() {
     const b = G.board;
     if (!b) return;
+    clearToast();
     clearThenWhisper();
     const ov = document.getElementById('caveInOverlay');
-    document.getElementById('caveInWhy').textContent = `No space left after ${b.moves} placement${b.moves === 1 ? '' : 's'}.`;
-    document.getElementById('caveInScore').textContent = `${b.score.toLocaleString()} pts`;
+    document.getElementById('caveInWhy').textContent = `No room for another piece after ${b.moves} move${b.moves === 1 ? '' : 's'}.`;
+    document.getElementById('caveInScore').textContent = `${b.score.toLocaleString()} points`;
     const canDodge = canLuckyDodge(b);
-    document.getElementById('caveInNote').textContent = canDodge
-      ? `${lostText(b)} Lucky Dodge can still save this board.`
-      : (lostText(b) || 'Nothing was lost. Try again!');
+    document.getElementById('caveInNote').textContent = lostText(b) || 'Nothing was lost. Try again!';
     const dodgeBtn = document.getElementById('luckyDodgeBtn');
     const retryBtn = document.getElementById('caveInRetryBtn');
     dodgeBtn.hidden = !canDodge;
     if (retryBtn) {
-      retryBtn.classList.toggle('px-btn-gold', !canDodge);
-      retryBtn.classList.toggle('px-btn', canDodge);
+      retryBtn.className = `btn-md ${canDodge ? 'px-btn' : 'px-btn-gold'}`;
     }
     if (canDodge) {
       // The dodge rewinds one move, then takes half of what the cart held at that point.
       const held = Object.values(b.undo?.hand || {});
       const give = held.reduce((a, v) => a + Math.floor((v || 0) / 2), 0) || (held.some((v) => v > 0) ? 1 : 0);
-      document.getElementById('luckyDodgeSub').textContent = `${give ? `Give up ${give} ore to undo` : 'Undo'} that move and get new pieces`;
+      document.getElementById('luckyDodgeSub').textContent = `${give ? `Give up ${give} ore to undo` : 'Undo'} that move`;
     }
     ov.hidden = false;
+    paintDusk(document.getElementById('caveInScene'), z, b.def.zone);
   }
 
   document.getElementById('luckyDodgeBtn').addEventListener('click', () => {
@@ -1473,13 +1309,78 @@ export function createBoardController(nav) {
     }
   }
 
+  // Star lamps, track and gate: painted again only when a star is earned or the screen changes
+  function paintTunnel() {
+    const cv = document.getElementById('tunnelScene');
+    const { zone } = G.board.def, at = Math.max(0, lastCartStars), { W, th, sr } = z;
+    const lit = (n) => room(['tunnel', W, th, sr, zone, n], () => tunnelScene(W, th, sr, zone, n));
+    const art = lit(at);
+    // Have the next star's light ready, so earning it never holds up play
+    if (at < 3) setTimeout(() => lit(at + 1), 600);
+    cv.width = art.width; cv.height = art.height;
+    cv.getContext('2d').drawImage(art, 0, 0);
+    fitCanvas(cv, z.u);
+    put(cv, z.u, 0, z.T - 4);
+  }
+
+  // Paint the mine for this layer and screen, and put every part in its place
+  function layOut() {
+    const screen = document.getElementById('screenBoard');
+    const el = (id) => document.getElementById(id);
+    z = boardLayout(G.settings.boardSide);
+    const { u } = z;
+    const id = JSON.stringify([z, G.board.def.zone]);
+    if (id === stage) return;
+    const resized = screen.dataset.u !== String(u);
+    stage = id;
+    setUnit(screen, u);
+    sizeBoardCanvas(boardCanvas, u);
+    const cv = el('boardScene'), art = room(['board', z, G.board.def.zone], () => boardScene(z, G.board.def.zone));
+    cv.width = art.width; cv.height = art.height;
+    cv.getContext('2d').drawImage(art, 0, 0);
+    fitCanvas(cv, u);
+    put(cv, u, 0, 0);
+
+    put(el('pauseBtn'), u, ...z.pause);
+    put(el('hintBtn'), u, ...z.hint);
+    el('boardTopRow').hidden = !z.sign;
+    if (z.sign) put(el('boardTopRow'), u, ...z.sign, 33);
+    put(el('resourceStrip'), u, ...z.shelf, 34);
+    const [ax, ay, , pitch] = z.belt;
+    put(el('boardBeltSlots'), u, ax + (z.belt[4] ? 9 : 1) - (pitch - 34) / 2, ay - 9, pitch * 3, 39);
+    const [nx, ny, nw, a, b, c, dz] = z.next;
+    put(el('nextBay'), u, nx, ny - 1, nw, 28);
+    put(el('nextLbl'), u, 4, 9); put(el('thenLbl'), u, b, 9);
+    put(el('nextPieces'), u, a - 20, 0, 40, 28); put(el('thenPieceWrap'), u, c - 17, -4, 34, 36);
+    put(el('boardWell'), u, ...z.board, 256, 256);
+    put(el('activePotions'), u, z.board[0] + 2, z.board[1] + 249);
+
+    // Tray: three equal places on the bench, with Rotate on its front edge
+    const [bx, , bt, cell, cx] = z.bench, top = z.wide ? z.belt[1] + 40 : z.board[1] + 268, half = Math.min(cx[0] - bx, (cx[1] - cx[0]) / 2) - 1;
+    put(el('pieceTray'), u, 0, 0, 0, 0);
+    document.querySelectorAll('#pieceTray .tray-slot').forEach((slot, i) => put(slot, u, cx[i] - half, top, half * 2, bt + 28 - top));
+    setTrayRoom({ cell, w: half * 2, h: bt + 21 - top });
+
+    const [p0, p1] = plateSpots(z.W);
+    put(el('topBoardScore'), u, 0, z.T, p0 - 7, 20);
+    put(el('topNextStar'), u, p0 + 7, z.T + 3, p1 - p0 - 14, 12);
+    put(el('topStreakChip'), u, p1 + 8, z.T, z.W - p1 - 8, 20);
+    put(el('cartTrack'), u, 0, z.T + 20, z.W, z.th - 19);
+    renderNextBay(dz);
+    paintTunnel();
+    if (resized) redress();
+  }
+
   function relayout() {
     if (G.screen !== 'board' || !G.board) return;
     dirty = true;
     closeCard();
-    sizeBoardCanvas(boardCanvas);
+    layOut();
+    updateMineCartUI();
+    renderNextBay();
     renderTray(dragOverlay.hiddenSlot, activeHint ? activeHint.i : -1);
     renderMineCartCanvas();
+    if (!document.getElementById('caveInOverlay').hidden) paintDusk(document.getElementById('caveInScene'), z, G.board.def.zone);
   }
 
   window.addEventListener('resize', relayout);
@@ -1511,8 +1412,9 @@ export function createBoardController(nav) {
     shownScore = G.board.score;
     lastCartStars = -1;
     nav.showScreen('board');
-    sizeBoardCanvas(boardCanvas);
+    layOut();
     syncAllBoardUI();
+    renderMineCartCanvas();
     if (withIntro) showBoardIntroBanner();
     ensureLoop();
     if (G.board.reached && !G.board.decided) later(openResultDialog, 250);

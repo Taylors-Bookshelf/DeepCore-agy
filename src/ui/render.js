@@ -1,393 +1,275 @@
-// Canvas renderers for the board, the tray and the Next/Then previews.
-import { BASE_MATS } from '../data.js';
+// Canvas renderers for the board, the tray and the Next/Then previews. One art pixel is metrics.u CSS pixels.
+import { BASE_MATS, DROPS } from '../data.js';
 import { N } from '../core.js';
-import { spriteImg, spriteUrl } from '../assets.js';
+import { spriteKeyFor } from '../assets.js';
 import { G, canPlaceAnywhere, hammerBand, extractorCluster, previewLines } from '../state.js';
 import { drawBoardFx, drawCracks } from './effects.js';
+import { picUrl, stamp } from './px/engine.js';
+import { pieceCanvas, pitFloor } from './px/board.js';
 
-export const SEAM = 2;
+export { isWideLayout } from './px/view.js';
 
-export const metrics = {
-  cell: 44,
-  bs: 42,
-  trayCell: 22,
-  dpr: Math.max(1, Math.min(3, window.devicePixelRatio || 1)),
-};
+const CELL = 32; // art pixels
+export const metrics = { u: 4 / 3, cell: 128 / 3, bs: 128 / 3, trayCell: 64 / 3, dpr: 3 };
 
-export function sizeBoardCanvas(canvas) {
-  const col = canvas.closest('.board-col-main');
-  const stage = canvas.closest('.board-stage');
-  const isWide = window.matchMedia('(orientation: landscape) and (min-width: 820px) and (min-height: 560px)').matches;
-  const isPortTablet = !isWide && window.innerWidth >= 640;
-  const vh = window.innerHeight || 852;
-  const chromeBudget = isPortTablet ? 396 : (vh >= 780 ? 402 : (vh >= 700 ? 366 : 298));
-  let maxW;
-  let availH;
-  if (isWide) {
-    const colW = (col && col.clientWidth > 200) ? col.clientWidth : (stage ? stage.clientWidth : window.innerWidth * 0.56);
-    const colH = (col && col.clientHeight > 200) ? col.clientHeight : (vh - 80);
-    maxW = Math.min(colW - 24, 580);
-    availH = Math.min(colH - 20, vh - 64, 580);
-  } else {
-    maxW = isPortTablet ? Math.min(window.innerWidth - 48, 560) : Math.min(window.innerWidth - 24, 420);
-    availH = Math.min(maxW, Math.max(232, vh - chromeBudget));
-  }
-  const size = Math.max(224, Math.min(maxW, availH));
-  let cell = Math.max(28, Math.min(72, Math.floor((size + SEAM) / N)));
-  // Snap wide tablet cells to exact 2x integer pixel scale (64px sprite tile -> 66px pitch -> 526px board)
-  if ((isWide || isPortTablet) && cell >= 66 && cell <= 71) cell = 66;
-  else cell = Math.min(cell, 66);
-  metrics.cell = cell;
-  metrics.bs = metrics.cell - SEAM;
-  const px = metrics.cell * N - SEAM;
-  metrics.dpr = Math.max(1, Math.min(3, window.devicePixelRatio || 1));
-  canvas.style.width = `${px}px`;
-  canvas.style.height = `${px}px`;
-  canvas.width = Math.round(px * metrics.dpr);
-  canvas.height = Math.round(px * metrics.dpr);
-  return px;
+// Every art pixel becomes a whole number of canvas pixels, so blocks never blur or wobble
+export function sizeBoardCanvas(canvas, u) {
+  const k = Math.max(1, Math.round(u * Math.max(1, Math.min(3, window.devicePixelRatio || 1))));
+  Object.assign(metrics, { u, cell: CELL * u, bs: CELL * u, dpr: k / u });
+  if (canvas.width !== CELL * N * k) canvas.width = canvas.height = CELL * N * k;
 }
 
-// Draw a single cell block: full-brightness layer rock underneath ores/branches/gems/specials
+// What a block is made of: [rock underneath, what sits in it]
+export function spriteOf(mat, rock) {
+  const base = BASE_MATS.includes(mat) && mat !== 'log'; // a branch lies in the soil like any other find
+  return [spriteKeyFor(base ? mat : rock || 'dirt'), base ? null : spriteKeyFor(mat)];
+}
+
+const tiles = new Map();
+function tileStamp(mat, rock) {
+  const id = `${mat}/${rock}`;
+  if (tiles.has(id)) return tiles.get(id);
+  const [base, over] = spriteOf(mat, rock);
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = CELL;
+  const x = cv.getContext('2d');
+  x.drawImage(stamp(base, CELL), 0, 0);
+  x.fillStyle = 'rgba(12, 7, 9, 0.42)';
+  x.fillRect(0, CELL - 1, CELL, 1);
+  x.fillRect(CELL - 1, 0, 1, CELL - 1);
+  if (over) {
+    const shade = document.createElement('canvas');
+    shade.width = shade.height = CELL;
+    const s = shade.getContext('2d');
+    s.drawImage(stamp(over, CELL), 0, 0);
+    s.globalCompositeOperation = 'source-in';
+    s.fillStyle = 'rgba(12, 7, 9, 0.5)';
+    s.fillRect(0, 0, CELL, CELL);
+    x.drawImage(shade, 0, 1);
+    x.drawImage(stamp(over, CELL), 0, 0);
+  }
+  tiles.set(id, cv);
+  return cv;
+}
+
+// Rare things twinkle: [colour, how many at once]
+const TWINKLE = {
+  fossil: ['#ffe9a0', 3], treasure: ['#ffe9a0', 3], prismore: ['#d9b8ff', 2],
+  gold: ['#fff3b0', 1], ruby: ['#ffd0d8', 1], emerald: ['#d8ffe2', 1], diamond: ['#e8fdff', 1],
+};
 export function drawTile(ctx, mat, x, y, size, rockMat, now, seed = 0, reduce = false) {
   ctx.imageSmoothingEnabled = false;
-  // Branch ('log') renders embedded inside base Topsoil/Dirt just like every other mineable resource!
-  const isBase = BASE_MATS.includes(mat) && mat !== 'log';
-  const bgKey = isBase ? mat : (rockMat || 'dirt');
-  const bgImg = spriteImg(bgKey);
-
-  // Base square-cornered rock tile
-  if (bgImg) {
-    ctx.drawImage(bgImg, x, y, size, size);
-  } else {
-    ctx.fillStyle = '#4B5563';
-    ctx.fillRect(x, y, size, size);
+  ctx.drawImage(tileStamp(mat, rockMat), x, y, size, size);
+  const tw = TWINKLE[mat];
+  if (!tw || !size) return;
+  const u = size / CELL;
+  ctx.fillStyle = tw[0];
+  for (let k = 0; k < tw[1]; k++) {
+    const beat = reduce ? 0.5 : (now / 2600 + seed * 0.37 + k * 0.4) % 1;
+    if (beat > 0.34 && !reduce) continue;
+    const n = Math.floor(reduce ? seed : now / 2600 + seed * 0.37 + k * 0.4) * 7 + seed * 3 + k * 11;
+    const px = x + (8 + (n * 5) % 16) * u, py = y + (7 + (n * 3) % 15) * u, arm = reduce || beat < 0.08 || beat > 0.26 ? 1 : 2;
+    ctx.fillRect(px - arm * u, py, (arm * 2 + 1) * u, u);
+    ctx.fillRect(px, py - arm * u, u, (arm * 2 + 1) * u);
   }
-
-  // Subtle 1px crisp pixel bevel highlight/shadow
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
-  ctx.fillRect(x, y, size, 1);
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.25)';
-  ctx.fillRect(x, y + size - 1, size, 1);
-
-  if (isBase) return;
-
-  const ovImg = spriteImg(mat);
-  if (!ovImg) return;
-
-  const isSpecial = mat === 'fossil' || mat === 'treasure';
-  const isPrism = mat === 'prismore';
-  const pulse = reduce ? 0.5 : 0.5 + 0.5 * Math.sin(now / 360 + seed);
-
-  ctx.save();
-  if (isSpecial) {
-    // Fossil & Buried Treasure render slightly larger on full-brightness rock with golden shimmer + floating motes
-    const scale = reduce ? 0.96 : 0.94 + 0.05 * pulse;
-    const sz = size * scale;
-    const ox = x + (size - sz) / 2;
-    const oy = y + (size - sz) / 2;
-    ctx.shadowColor = 'rgba(253, 224, 71, 0.85)';
-    ctx.shadowBlur = reduce ? 5 : 5 + 5 * pulse;
-    ctx.drawImage(ovImg, ox, oy, sz, sz);
-    ctx.shadowBlur = 0;
-
-    // Gentle floating light motes (static soft dots if Reduce Motion is on)
-    for (let k = 0; k < 3; k++) {
-      const phase = reduce ? 0.45 : ((now / 2000 + seed * 0.17 + k * 0.33) % 1);
-      const mx = x + size * (0.2 + k * 0.28);
-      const my = y + size * (0.72 - phase * 0.55);
-      const alpha = reduce ? 0.65 : Math.sin(phase * Math.PI) * 0.95;
-      ctx.fillStyle = `rgba(254, 240, 138, ${alpha.toFixed(2)})`;
-      ctx.fillRect(mx - 1.5, my - 1.5, 3, 3);
-    }
-  } else {
-    const pad = size * 0.05;
-    if (isPrism) {
-      ctx.shadowColor = pulse > 0.5 ? 'rgba(103, 232, 249, 0.9)' : 'rgba(192, 132, 252, 0.9)';
-      ctx.shadowBlur = reduce ? 5 : 5 + 4 * pulse;
-    } else if (mat === 'gold') {
-      ctx.shadowColor = 'rgba(250, 204, 21, 0.65)';
-      ctx.shadowBlur = 4;
-    } else if (mat === 'ruby') {
-      ctx.shadowColor = 'rgba(244, 63, 94, 0.72)';
-      ctx.shadowBlur = 4;
-    } else if (mat === 'emerald' || mat === 'diamond') {
-      ctx.shadowColor = 'rgba(96, 230, 255, 0.72)';
-      ctx.shadowBlur = 4;
-    }
-    ctx.drawImage(ovImg, x + pad, y + pad, size - pad * 2, size - pad * 2);
-  }
-  ctx.restore();
 }
 
 export function drawPieceOnCtx(ctx, p, pitch, ox, oy, alpha, size, rockMat, reduce = false) {
   ctx.save();
   ctx.globalAlpha = alpha;
-  ctx.imageSmoothingEnabled = false;
-  p.cells.forEach(([r, c], k) => {
-    drawTile(ctx, p.mats[k], ox + c * pitch, oy + r * pitch, size, rockMat, 0, k, reduce);
-  });
+  p.cells.forEach(([r, c], k) => drawTile(ctx, p.mats[k], ox + c * pitch, oy + r * pitch, size, rockMat, 0, k, reduce));
   ctx.restore();
 }
 
-function outlinePiece(ctx, p, ox, oy, pitch, size, color, w) {
-  const set = new Set(p.cells.map(([r, c]) => `${r},${c}`));
-  ctx.save();
-  ctx.strokeStyle = color;
-  ctx.lineWidth = w;
-  ctx.lineJoin = 'round';
-  ctx.beginPath();
+// Square-cornered outline, t thick, inside the box
+export function box(ctx, x, y, w, h, t) {
+  ctx.fillRect(x, y, w, t);
+  ctx.fillRect(x, y + h - t, w, t);
+  ctx.fillRect(x, y + t, t, h - t * 2);
+  ctx.fillRect(x + w - t, y + t, t, h - t * 2);
+}
+// Outline round a whole piece, t thick, outside its blocks
+function outlinePiece(ctx, p, ox, oy, s, t, color) {
+  const has = new Set(p.cells.map(([r, c]) => `${r},${c}`));
+  ctx.fillStyle = color;
   p.cells.forEach(([r, c]) => {
-    const x = ox + c * pitch;
-    const y = oy + r * pitch;
-    if (!set.has(`${r - 1},${c}`)) { ctx.moveTo(x, y); ctx.lineTo(x + size, y); }
-    if (!set.has(`${r + 1},${c}`)) { ctx.moveTo(x, y + size); ctx.lineTo(x + size, y + size); }
-    if (!set.has(`${r},${c - 1}`)) { ctx.moveTo(x, y); ctx.lineTo(x, y + size); }
-    if (!set.has(`${r},${c + 1}`)) { ctx.moveTo(x + size, y); ctx.lineTo(x + size, y + size); }
+    const x = ox + c * s, y = oy + r * s;
+    if (!has.has(`${r - 1},${c}`)) ctx.fillRect(x - t, y - t, s + t * 2, t);
+    if (!has.has(`${r + 1},${c}`)) ctx.fillRect(x - t, y + s, s + t * 2, t);
+    if (!has.has(`${r},${c - 1}`)) ctx.fillRect(x - t, y, t, s);
+    if (!has.has(`${r},${c + 1}`)) ctx.fillRect(x + s, y, t, s);
   });
-  ctx.stroke();
-  ctx.restore();
 }
 
 export function renderBoardFrame(canvas, now, dt, overlayState) {
   const b = G.board;
   if (!b) return;
-  const { cell, bs, dpr } = metrics;
-  const px = cell * N - SEAM;
+  const { cell, u, dpr } = metrics;
+  const px = cell * N;
   const ctx = canvas.getContext('2d');
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.imageSmoothingEnabled = false;
-  ctx.clearRect(0, 0, px, px);
 
-  const pal = b.def.palette;
   const rock = b.def.rock;
   const reduce = !!G.settings.reduce;
   const pv = overlayState.piecePreview;
   const hl = pv ? previewLines(b.grid, pv.p, pv.r0, pv.c0) : new Set();
 
-  // 8x8 Grid cells (clean, flat RECESSED negative space for unoccupied squares — NEVER raised pseudo-blocks!)
+  // Empty squares are holes into bare rock. Blocks sit on top and throw a shadow into them
+  ctx.drawImage(pitFloor(), 0, 0, px, px);
   for (let r = 0; r < N; r++) {
     for (let c = 0; c < N; c++) {
-      const x = c * cell;
-      const y = r * cell;
-      ctx.fillStyle = pal.cell;
-      ctx.fillRect(x, y, bs, bs);
-      // Subtle top/left sunken cavity shadow so empty cells unmistakably read as recessed empty space
-      ctx.fillStyle = 'rgba(14, 18, 24, 0.30)';
-      ctx.fillRect(x, y, bs, 2);
-      ctx.fillRect(x, y, 1, bs);
-
-      const m = b.grid[r][c];
+      const x = c * cell, y = r * cell, m = b.grid[r][c];
       if (m) {
-        drawTile(ctx, m, x, y, bs, rock, now, r * N + c, reduce);
-        if (hl.has(r * N + c)) {
-          ctx.fillStyle = 'rgba(254, 240, 138, 0.32)';
-          ctx.fillRect(x, y, bs, bs);
-        }
+        drawTile(ctx, m, x, y, cell, rock, now, r * N + c, reduce);
+        if (hl.has(r * N + c)) { ctx.fillStyle = 'rgba(255, 233, 160, 0.34)'; ctx.fillRect(x, y, cell, cell); }
+        continue;
       }
+      ctx.fillStyle = 'rgba(8, 4, 7, 0.3)';
+      if (b.grid[r - 1]?.[c]) for (const t of [2, 4, 7]) ctx.fillRect(x, y, cell, t * u);
+      if (b.grid[r][c - 1]) for (const t of [1, 3]) ctx.fillRect(x, y, t * u, cell);
     }
   }
 
   // Cleared blocks cracking apart, before they turn to rubble
-  drawCracks(ctx, cell, bs, dt, now, drawTile);
+  drawCracks(ctx, cell, cell, dt, now, drawTile);
 
-  // Move-1 Warmup glowing target guide
+  // The very first move: a glowing gap to fill
   if (b.warmup?.active && !pv) {
     const pu = reduce ? 0.8 : 0.55 + 0.35 * Math.sin(now / 260);
     const { targetRow, targetCol } = b.warmup;
     for (let k = 0; k < 3; k++) {
-      const x = (targetCol + k) * cell;
-      const y = targetRow * cell;
-      ctx.fillStyle = `rgba(134, 239, 172, ${(0.22 * pu).toFixed(2)})`;
-      ctx.fillRect(x, y, bs, bs);
-      ctx.strokeStyle = `rgba(134, 239, 172, ${pu.toFixed(2)})`;
-      ctx.lineWidth = 2;
-      ctx.strokeRect(x + 1, y + 1, bs - 2, bs - 2);
+      ctx.fillStyle = `rgba(255, 212, 96, ${(0.28 * pu).toFixed(2)})`;
+      ctx.fillRect((targetCol + k) * cell, targetRow * cell, cell, cell);
     }
+    ctx.fillStyle = `rgba(255, 233, 160, ${pu.toFixed(2)})`;
+    box(ctx, targetCol * cell, targetRow * cell, cell * 3, cell, 2 * u);
   }
 
-  // Drag placement preview & line-clear highlight
+  // Where the piece will land, and any line it would clear
   if (pv) {
-    const pu = reduce ? 0.9 : 0.72 + 0.25 * Math.sin(now / 130);
+    const pu = reduce ? 0.95 : 0.76 + 0.24 * Math.sin(now / 130);
     if (hl.size) {
-      ctx.fillStyle = 'rgba(255, 238, 170, 0.34)';
-      ctx.strokeStyle = `rgba(255, 250, 210, ${pu.toFixed(2)})`;
-      ctx.lineWidth = 2.5;
       hl.forEach((k) => {
-        const rr = Math.floor(k / N), cc = k % N;
-        ctx.fillRect(cc * cell, rr * cell, bs, bs);
-        ctx.strokeRect(cc * cell + 1.5, rr * cell + 1.5, bs - 3, bs - 3);
+        const x = (k % N) * cell, y = Math.floor(k / N) * cell;
+        ctx.fillStyle = 'rgba(255, 233, 160, 0.3)';
+        ctx.fillRect(x, y, cell, cell);
+        ctx.fillStyle = `rgba(255, 246, 218, ${pu.toFixed(2)})`;
+        box(ctx, x + u, y + u, cell - 2 * u, cell - 2 * u, 2 * u);
       });
     }
-    ctx.fillStyle = 'rgba(255, 238, 170, 0.34)';
-    pv.p.cells.forEach(([dr, dc]) => {
-      ctx.fillRect((pv.c0 + dc) * cell, (pv.r0 + dr) * cell, bs, bs);
-    });
-    drawPieceOnCtx(ctx, pv.p, cell, pv.c0 * cell, pv.r0 * cell, 0.92, bs, rock, reduce);
-    outlinePiece(ctx, pv.p, pv.c0 * cell, pv.r0 * cell, cell, bs, '#0E0B0D', 5);
-    outlinePiece(ctx, pv.p, pv.c0 * cell, pv.r0 * cell, cell, bs, `rgba(255, 248, 220, ${pu.toFixed(2)})`, 2.5);
+    const ox = pv.c0 * cell, oy = pv.r0 * cell;
+    drawPieceOnCtx(ctx, pv.p, cell, ox, oy, 1, cell, rock, reduce);
+    outlinePiece(ctx, pv.p, ox, oy, cell, 3 * u, '#160a09');
+    outlinePiece(ctx, pv.p, ox, oy, cell, 2 * u, `rgba(255, 246, 218, ${pu.toFixed(2)})`);
   }
 
-  // Equipment aim overlay
+  // What the held tool would hit
   const aim = overlayState.equipAim;
   if (aim) {
-    const pu = reduce ? 0.78 : 0.55 + 0.35 * Math.sin(now / 140);
+    const pu = reduce ? 0.85 : 0.65 + 0.3 * Math.sin(now / 140);
+    const zone = (x, y, w, h, rgb) => {
+      ctx.fillStyle = `rgba(${rgb}, 0.3)`;
+      ctx.fillRect(x, y, w, h);
+      ctx.fillStyle = '#160a09';
+      box(ctx, x, y, w, h, 3 * u);
+      ctx.fillStyle = `rgba(255, 233, 160, ${pu.toFixed(2)})`;
+      box(ctx, x, y, w, h, 2 * u);
+    };
     if (aim.m === 'blast') {
-      ctx.fillStyle = `rgba(249, 115, 22, ${(0.32 * pu).toFixed(2)})`;
-      for (let a = aim.r - 1; a <= aim.r + 1; a++) {
-        for (let cc = aim.c - 1; cc <= aim.c + 1; cc++) {
-          if (a >= 0 && cc >= 0 && a < N && cc < N) ctx.fillRect(cc * cell, a * cell, bs, bs);
-        }
-      }
-      ctx.strokeStyle = `rgba(253, 224, 71, ${pu.toFixed(2)})`;
-      ctx.lineWidth = 2.5;
-      const x0 = Math.max(0, aim.c - 1) * cell;
-      const y0 = Math.max(0, aim.r - 1) * cell;
-      const w = (Math.min(N - 1, aim.c + 1) - Math.max(0, aim.c - 1) + 1) * cell - SEAM;
-      const h = (Math.min(N - 1, aim.r + 1) - Math.max(0, aim.r - 1) + 1) * cell - SEAM;
-      ctx.strokeRect(x0, y0, w, h);
+      const c0 = Math.max(0, aim.c - 1), r0 = Math.max(0, aim.r - 1), c1 = Math.min(N - 1, aim.c + 1), r1 = Math.min(N - 1, aim.r + 1);
+      zone(c0 * cell, r0 * cell, (c1 - c0 + 1) * cell, (r1 - r0 + 1) * cell, '240, 122, 36');
     } else if (aim.m === 'drill') {
-      ctx.fillStyle = `rgba(253, 224, 71, ${(0.3 * pu).toFixed(2)})`;
-      for (let j = 0; j < N; j++) {
-        const rr = aim.line === 'row' ? aim.k : j;
-        const cc = aim.line === 'row' ? j : aim.k;
-        ctx.fillRect(cc * cell, rr * cell, bs, bs);
-      }
-      ctx.strokeStyle = `rgba(253, 224, 71, ${pu.toFixed(2)})`;
-      ctx.lineWidth = 2.5;
-      if (aim.line === 'row') ctx.strokeRect(0, aim.k * cell, px, bs);
-      else ctx.strokeRect(aim.k * cell, 0, bs, px);
+      if (aim.line === 'row') zone(0, aim.k * cell, px, cell, '255, 212, 96');
+      else zone(aim.k * cell, 0, cell, px, '255, 212, 96');
     } else if (aim.m === 'sledgehammer') {
-      const band = hammerBand(aim.c);
-      const c0 = band[0][1];
-      ctx.fillStyle = `rgba(250, 204, 21, ${(0.24 * pu).toFixed(2)})`;
-      band.forEach(([y, x]) => ctx.fillRect(x * cell, y * cell, bs, bs));
-      ctx.strokeStyle = `rgba(250, 204, 21, ${pu.toFixed(2)})`;
-      ctx.lineWidth = 2.5;
-      ctx.strokeRect(c0 * cell, 0, 3 * cell - SEAM, px);
+      zone(hammerBand(aim.c)[0][1] * cell, 0, 3 * cell, px, '255, 212, 96');
     } else if (aim.m === 'extractor') {
-      const cl = extractorCluster(b.grid, aim.r, aim.c);
-      ctx.fillStyle = `rgba(192, 132, 252, ${(0.36 * pu).toFixed(2)})`;
-      ctx.strokeStyle = `rgba(103, 232, 249, ${pu.toFixed(2)})`;
-      ctx.lineWidth = 2;
-      cl.forEach(([y, x]) => {
-        ctx.fillRect(x * cell, y * cell, bs, bs);
-        ctx.strokeRect(x * cell + 1, y * cell + 1, bs - 2, bs - 2);
-      });
+      extractorCluster(b.grid, aim.r, aim.c).forEach(([y, x]) => zone(x * cell, y * cell, cell, cell, '192, 132, 252'));
     }
   }
 
-  // Hint glow
+  // The hint
   const hint = overlayState.hint;
   if (hint && b.pieces[hint.i]) {
-    const hp = b.pieces[hint.i];
-    const pu = reduce ? 0.85 : 0.6 + 0.35 * Math.sin(now / 200);
-    ctx.fillStyle = `rgba(245, 200, 91, ${(0.22 * pu).toFixed(2)})`;
-    hp.cells.forEach(([r, c]) => ctx.fillRect((hint.c0 + c) * cell, (hint.r0 + r) * cell, bs, bs));
-    drawPieceOnCtx(ctx, hp, cell, hint.c0 * cell, hint.r0 * cell, 0.45, bs, rock, reduce);
-    outlinePiece(ctx, hp, hint.c0 * cell, hint.r0 * cell, cell, bs, `rgba(245, 200, 91, ${pu.toFixed(2)})`, 2.5);
+    const hp = b.pieces[hint.i], pu = reduce ? 0.9 : 0.65 + 0.35 * Math.sin(now / 200), ox = hint.c0 * cell, oy = hint.r0 * cell;
+    drawPieceOnCtx(ctx, hp, cell, ox, oy, 0.55, cell, rock, reduce);
+    outlinePiece(ctx, hp, ox, oy, cell, 2 * u, `rgba(255, 212, 96, ${pu.toFixed(2)})`);
   }
 
   // Falling rubble, dust, sweeps and flashes
-  drawBoardFx(ctx, cell, bs, dt);
+  drawBoardFx(ctx, cell, cell, dt);
 }
 
-// Mini pixel piece HTML for the roomy NEXT bay (matches full_art_review_v6.html)
-function miniPieceHtml(p, rock, px, opacity = 1) {
-  if (!p) return '';
-  const grid = Array.from({ length: p.h }, () => Array(p.w).fill(null));
-  p.cells.forEach(([r, c], idx) => { grid[r][c] = p.mats[idx]; });
-  let cellsHtml = '';
-  for (let r = 0; r < p.h; r++) {
-    for (let c = 0; c < p.w; c++) {
-      const m = grid[r][c];
-      if (!m) {
-        cellsHtml += `<div style="width:${px}px;height:${px}px"></div>`;
-      } else {
-        const isBase = BASE_MATS.includes(m) && m !== 'log';
-        const bgUrl = spriteUrl(isBase ? m : rock);
-        const ovUrl = isBase ? '' : spriteUrl(m);
-        cellsHtml += `<div style="position:relative;width:${px}px;height:${px}px;border-radius:1px;overflow:hidden">`
-          + `<img src="${bgUrl}" class="pix" style="width:100%;height:100%;display:block" alt="">`
-          + (ovUrl ? `<img src="${ovUrl}" class="pix" style="position:absolute;inset:0;width:100%;height:100%" alt="">` : '')
-          + `</div>`;
-      }
-    }
-  }
-  return `<div style="display:grid;gap:1.5px;grid-template-columns:repeat(${p.w},${px}px);opacity:${opacity}">${cellsHtml}</div>`;
+function showPiece(host, p, rock, size) {
+  const cv = pieceCanvas(p.cells, p.mats, spriteOf, rock, size);
+  cv.className = 'px';
+  cv.style.width = `${cv.width * metrics.u}px`;
+  cv.style.height = `${cv.height * metrics.u}px`;
+  host.replaceChildren(cv);
 }
 
-export function renderNextBay() {
+export function renderNextBay(shrink = 0) {
   const b = G.board;
-  const bay = document.getElementById('nextBay');
-  const nextBox = document.getElementById('nextPieces');
-  const thenBox = document.getElementById('thenPieceWrap');
-  if (!bay || !nextBox || !b) return;
-  const sightOn = G.potions.sight > 0 && !!b.nextPiece2;
-  bay.classList.toggle('sight-on', sightOn);
-  const rock = b.def.rock;
-  if (!b.nextPiece) {
-    nextBox.innerHTML = '';
-    if (thenBox) thenBox.innerHTML = '';
-    return;
-  }
-  const calcPx = (p, maxBox) => {
-    const dim = Math.max(p.w, p.h, 2);
-    return Math.max(8, Math.min(16, Math.floor((maxBox - (dim - 1) * 1.5) / dim)));
-  };
-  nextBox.innerHTML = miniPieceHtml(b.nextPiece, rock, calcPx(b.nextPiece, 42), 1);
-
-  if (thenBox) {
-    if (sightOn) {
-      thenBox.innerHTML = miniPieceHtml(b.nextPiece2, rock, calcPx(b.nextPiece2, 38), 0.78);
-    } else {
-      thenBox.innerHTML = '<button type="button" class="then-mystery" id="thenMysteryBtn" aria-label="Future piece hidden — tap for hint">?</button>';
-    }
-  }
+  const bay = document.getElementById('nextBay'), nextBox = document.getElementById('nextPieces'), thenBox = document.getElementById('thenPieceWrap');
+  if (!b) return;
+  if (shrink !== undefined) renderNextBay.dz = shrink || renderNextBay.dz || 0;
+  const sight = G.potions.sight > 0 && !!b.nextPiece2;
+  bay.classList.toggle('sight-on', sight);
+  if (!b.nextPiece) { nextBox.replaceChildren(); thenBox.replaceChildren(); return; }
+  const fit = (p) => Math.min(p.w > 4 ? 6 : p.w > 3 ? 7 : 10, p.h > 4 ? 5 : p.h > 3 ? 6 : p.h > 2 ? 8 : 10) - (p.h > 3 || p.w > 4 ? 0 : renderNextBay.dz);
+  showPiece(nextBox, b.nextPiece, b.def.rock, fit(b.nextPiece));
+  if (sight) showPiece(thenBox, b.nextPiece2, b.def.rock, fit(b.nextPiece2));
+  else thenBox.innerHTML = '<button type="button" class="then-mystery" id="thenMysteryBtn" aria-label="The piece after next is hidden. Tap to find out more"><span class="sign-t">?</span></button>';
 }
 
+// One size for all three pieces, set by the largest. z: the board screen's layout
+let room = null;
+export function setTrayRoom(z) { room = z; }
 export function renderTray(hiddenSlot = -1, hintSlot = -1) {
   const b = G.board;
-  if (!b) return;
-  const slots = [...document.querySelectorAll('#pieceTray .tray-slot')];
-  if (!slots.length) return;
-  // One size for all three pieces, from the largest. The slot's own padding keeps the Rotate button clear.
-  const cs = getComputedStyle(slots[0]);
-  const sw = (slots[0].clientWidth || 110) - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
-  const sh = (slots[0].clientHeight || 96) - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
-  const maxDim = Math.max(2, ...b.pieces.filter(Boolean).map((p) => Math.max(p.w, p.h)));
-  const maxCap = window.innerWidth >= 640 ? 32 : 26;
-  metrics.trayCell = Math.max(
-    11,
-    Math.min(maxCap, Math.floor((sw + 2) / maxDim) - 2, Math.floor((sh + 2) / maxDim) - 2)
-  );
-  const pitch = metrics.trayCell + 2;
-  const dpr = metrics.dpr;
-  const rock = b.def.rock;
-  const reduce = !!G.settings.reduce;
-
-  slots.forEach((slotEl, i) => {
-    const cv = slotEl.querySelector('canvas');
-    const p = b.pieces[i];
+  if (!b || !room) return;
+  const { u } = metrics, all = b.pieces.filter(Boolean);
+  const cell = Math.max(8, Math.min(room.cell, ...all.map((p) => Math.floor(Math.min((room.w - 4) / p.w, (room.h - 1) / p.h)))));
+  metrics.trayCell = cell * u;
+  document.querySelectorAll('#pieceTray .tray-slot').forEach((slotEl, i) => {
+    const cv = slotEl.querySelector('canvas.piece'), p = b.pieces[i];
     slotEl.classList.toggle('hint', hintSlot === i);
     slotEl.classList.toggle('warmup-glow', !!(b.warmup?.active && b.warmup.slot === i));
-    if (!p) {
-      cv.hidden = true;
-      slotEl.classList.remove('nofit');
-      return;
-    }
-    const w = p.w * pitch - 2;
-    const h = p.h * pitch - 2;
-    cv.hidden = false;
+    cv.hidden = !p;
+    slotEl.classList.toggle('nofit', !!p && !canPlaceAnywhere(b.grid, p));
+    if (!p) { cv.dataset.id = ''; return; }
     cv.style.opacity = hiddenSlot === i ? '0' : '1';
-    cv.style.width = `${w}px`;
-    cv.style.height = `${h}px`;
-    cv.width = Math.round(w * dpr);
-    cv.height = Math.round(h * dpr);
-    const ctx = cv.getContext('2d');
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, w, h);
-    drawPieceOnCtx(ctx, p, pitch, 0, 0, 1, metrics.trayCell, rock, reduce);
-    slotEl.classList.toggle('nofit', !canPlaceAnywhere(b.grid, p));
+    const id = `${cell}/${b.def.rock}/${p.cells}/${p.mats}`;
+    if (cv.dataset.id !== id) {
+      cv.dataset.id = id;
+      const art = pieceCanvas(p.cells, p.mats, spriteOf, b.def.rock, cell);
+      cv.width = art.width; cv.height = art.height;
+      cv.getContext('2d').drawImage(art, 0, 0);
+    }
+    cv.style.width = `${cv.width * u}px`;
+    cv.style.height = `${cv.height * u}px`;
   });
+}
+
+// A sprite on the art grid, drawn `size` art pixels wide
+export const pic = (id, size, { shape = false, alt = '', cls = '' } = {}) => `<img src="${picUrl(spriteKeyFor(id), size, shape)}" alt="${alt}" class="pix p${size}${cls ? ` ${cls}` : ''}">`;
+
+// One cost: what you have against what you need, with a bar that fills
+export function costHtml(k, have, need) {
+  const ok = have >= need;
+  return `<span class="cost${ok ? ' ok' : ''}" title="${DROPS[k][0]}: you have ${have}, it needs ${need}">${pic(k, 20, { alt: DROPS[k][0] })}`
+    + `<span><span class="cost-n"><b>${have}</b>/${need}</span><span class="bar"><i style="width:${Math.min(100, Math.round((have / need) * 100))}%"></i></span></span></span>`;
+}
+
+export const STORE_ORES = ['wood', 'bone', 'coal', 'copper', 'iron', 'gold', 'meteorite', 'prismore'];
+export const STORE_GEMS = ['ruby', 'emerald', 'diamond'];
+
+// Everything stored at camp, one icon and number each. A dark shape means none yet
+export function storeItemsHtml(keys, bank, bumped = []) {
+  return keys.map((k) => {
+    const n = bank[k] || 0;
+    return `<div class="rs-item${n ? '' : ' zero'}${bumped.includes(k) ? ' bump' : ''}" data-k="${k}" title="${DROPS[k][0]} at camp: ${n}">`
+      + `${pic(k, 20, { shape: !n, alt: DROPS[k][0] })}<span class="rs-val">${n > 9999 ? `${Math.floor(n / 1000)}k` : n}</span></div>`;
+  }).join('');
 }

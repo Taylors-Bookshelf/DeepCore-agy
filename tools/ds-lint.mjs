@@ -69,10 +69,20 @@ if (missingOrMismatch === 0) {
 }
 
 // ---- Leftovers: imports nobody uses, and sprites nobody draws ----
-const srcFiles = ['src', 'src/ui'].flatMap((dir) => fs.readdirSync(path.join(ROOT, dir))
+const srcFiles = ['src', 'src/ui', 'src/ui/px'].flatMap((dir) => fs.readdirSync(path.join(ROOT, dir))
   .filter((f) => f.endsWith('.js')).map((f) => path.join(ROOT, dir, f)));
 const srcText = new Map(srcFiles.map((f) => [f, fs.readFileSync(f, 'utf8')]));
 let leftovers = 0;
+for (const f of srcFiles) {
+  const rel = path.relative(ROOT, f);
+  if (!swJs.includes(`./${rel}`)) { fail(`${rel} is missing from the offline list in sw.js`); leftovers++; }
+}
+for (const [, name] of (stylesCss + indexHtml).matchAll(/var\((--[a-z0-9-]+)/g)) {
+  if (!cssVars.has(name) && !stylesCss.includes(`${name}:`) && !['--s', '--v', '--hi', '--lo', '--u'].includes(name)) { fail(`${name} is used but never set`); leftovers++; }
+}
+for (const name of cssVars.keys()) {
+  if (!(stylesCss + tokensCss).includes(`var(${name}`)) { fail(`Token ${name} is never used`); leftovers++; }
+}
 for (const [file, text] of srcText) {
   for (const m of text.matchAll(/import\s*\{([^}]*)\}\s*from/g)) {
     for (const name of m[1].split(',').map((x) => x.trim().split(' as ').pop()).filter(Boolean)) {
@@ -87,7 +97,15 @@ for (const [, key, file] of assetsJs.matchAll(/^  (\w+): '(assets\/[^']+)'/gm)) 
   if (!used) { fail(`Sprite ${key} is loaded but never drawn`); leftovers++; }
   if (!swJs.includes(`./${file}`)) { fail(`Sprite ${key} is missing from the offline list in sw.js`); leftovers++; }
 }
-if (!leftovers) ok('No unused imports or undrawn sprites, and every sprite is in the offline list');
+for (const sheet of ['src/styles.css', 'src/styles/tokens.css']) {
+  const css = fs.readFileSync(path.join(ROOT, sheet), 'utf8');
+  for (const [, url] of css.matchAll(/url\(["']?([^"')]+)/g)) {
+    if (url.startsWith('data:')) continue;
+    const file = path.posix.normalize(path.posix.join(path.posix.dirname(sheet), url));
+    if (!swJs.includes(`./${file}`) || !fs.existsSync(path.join(ROOT, file))) { fail(`${file}, used in ${sheet}, is missing or not in the offline list in sw.js`); leftovers++; }
+  }
+}
+if (!leftovers) ok('No unused imports or undrawn sprites, and every picture and font is in the offline list');
 
 // ---- 2. Drift Ratchet on src/styles.css ----
 const stripComments = (css) => css.replace(/\/\*[\s\S]*?\*\//g, '');

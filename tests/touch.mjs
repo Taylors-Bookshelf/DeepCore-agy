@@ -103,10 +103,12 @@ for (const [w, h] of SIZES) {
       const s = await page.evaluate(() => {
         const c = document.getElementById('boardCard');
         const r = c.getBoundingClientRect();
-        return { open: !c.hidden, text: c.innerText, belt: window.__deepcore.G.belt, luck: window.__deepcore.G.potions.luck, inside: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight };
+        const overlaps = [...document.querySelectorAll('#boardBeltSlots [data-slot]')].some((el) => { const q = el.getBoundingClientRect(); return q.left < r.right && q.right > r.left && q.top < r.bottom && q.bottom > r.top; });
+        return { overlaps, open: !c.hidden, text: c.innerText, belt: window.__deepcore.G.belt, luck: window.__deepcore.G.potions.luck, inside: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight };
       });
       assert.ok(s.open && s.text.includes(name), `${name} card must open, got: ${s.text}`);
       assert.ok(s.inside, `${name} card must stay on screen`);
+      assert.equal(s.overlaps, false, `${name} card must not cover the belt`);
       assert.deepEqual(s.belt, ['drill', 'blast', 'luck'], `${name} must not be spent by a tap`);
       assert.equal(s.luck, 0, 'Potion must not start until Drink! is pressed');
     }

@@ -61,9 +61,7 @@ async function prepDeterministicPage(page, { pwaInsets = false } = {}) {
         caret-color: transparent !important;
       }
       ${simPwa ? `
-      .screen { padding-top: 59px !important; padding-bottom: 34px !important; }
-      .screen-board, .screen-core { padding-bottom: 0 !important; }
-      .board-layout { padding-bottom: 38px !important; }
+      :root { --safe-top: 59px !important; --safe-bottom: 34px !important; }
       ` : ''}
     `;
     document.head.appendChild(st);

@@ -1,20 +1,26 @@
-// Home Screen, Settings, Audio Dialog, Lean Visual Field Guide, Miner's Log & Ancient Core Finale.
+// Home, settings, sound, field guide, miner's log and the Ancient Core.
 // Implements Modern Web Guidance native <dialog> light-dismiss fallback for Safari.
 
 import {
   CORE_IDX, DROPS, FRAG_BONUS, FRAG_MAX, MATS, PRISM_KEY,
-  RECIPES, SCORE, TOOLS, WORKSHOP, ZONES, boardTag, modifierFor, toolCost,
+  RECIPES, SCORE, TOOLS, WORKSHOP, ZONES, boardTag, modifierFor, zoneOfIdx,
 } from '../data.js';
 import { LOG, decodeSave, discovered, encodeSave, streakNow } from '../meta.js';
-import { spriteImg, spriteUrl } from '../assets.js';
+import { spriteImg, spriteKeyFor } from '../assets.js';
 import {
-  G, completeAncientCore, currentZone, frontier, getSavedBoard, isUnlocked, restoreSavedBoard,
+  G, completeAncientCore, currentZone, frontier, getSavedBoard, isUnlocked, nextGoal, restoreSavedBoard,
   runStarsEarned, runTotalScore, saveProfile, saveRun, saveSettings,
 } from '../state.js';
 import { K_BOARD, K_LIFE, K_PROFILE, K_RUN, K_SETTINGS, clearAllGameStorage, lsDel, lsGet, lsSet, setSuppressWrites } from '../save.js';
 import { SND, setMusicHold, unlockAudio } from '../audio.js';
 import { analytics } from '../analytics.js';
 import { clearToast, showToast } from './onboarding.js';
+import { pic } from './render.js';
+import { paintFlame } from './px/board.js';
+import { paintHome } from './px/home.js';
+import { fitCanvas, put, readView, setUnit, unitOf } from './px/view.js';
+import { redress, syncLevers } from './px/skins.js';
+import { picUrl } from './px/engine.js';
 
 export function installDialogLightDismissFallback() {
   if ('closedBy' in HTMLDialogElement.prototype) return;
@@ -66,20 +72,16 @@ export function createScreensController(nav) {
     return f < CORE_IDX && isUnlocked(f) ? f : -1;
   }
 
-  // "Iron Tools: 8/40 Iron": the next tool and the ore furthest from done.
-  function toolGoal() {
-    const tier = (G.run.tool || 0) + 1;
-    const goal = tier < TOOLS.length ? { name: TOOLS[tier].name, cost: toolCost(tier) } : G.run.prismKey ? null : PRISM_KEY;
-    if (!goal) return PRISM_KEY.name;
-    const short = Object.entries(goal.cost)
-      .map(([k, need]) => ({ k, need, have: Math.min(need, G.bank[k] || 0) }))
-      .sort((a, b) => a.have / a.need - b.have / b.need)[0];
-    return short.have >= short.need ? `${goal.name} ready to forge` : `${goal.name} ${short.have}/${short.need} ${DROPS[short.k][0]}`;
+  function label(btn, main, sub) {
+    btn.querySelector('b').textContent = main;
+    btn.querySelector('small').textContent = sub;
+    btn.querySelector('small').hidden = !sub;
   }
 
   function renderHome() {
     const fragBar = document.getElementById('homeFrags');
     fragBar.innerHTML = '';
+    fragBar.hidden = G.fragments < 1; // a surprise until the first one is earned
     const pct = Math.round(FRAG_BONUS * 100);
     const btn = document.createElement('button');
     btn.type = 'button';
@@ -92,14 +94,12 @@ export function createScreensController(nav) {
       const pip = document.createElement('span');
       pip.className = `frag-sock${on ? ' on' : ''}`;
       pip.setAttribute('aria-hidden', 'true');
-      pip.textContent = '✦';
+      pip.innerHTML = pic('ore_prism', 20, { shape: !on });
       btn.append(pip);
     }
     btn.onclick = () => ask(
-      G.fragments > 0 ? 'Core Fragments' : 'Core Fragment Sockets',
-      G.fragments > 0
-        ? `Each Core Fragment adds +${pct}% ore and gems (additive with Weekend/Holiday boosts). You hold ${G.fragments} of ${FRAG_MAX}: +${G.fragments * pct}%.`
-        : `Forge the Prism Key and reach the Ancient Core to earn a Core Fragment (+${pct}% ore and gems, up to +${FRAG_MAX * pct}%).`,
+      'Core Fragments',
+      `Each one adds ${pct}% ore and gems, on top of weekend and holiday boosts. You have ${G.fragments} of ${FRAG_MAX}: +${G.fragments * pct}%.`,
       'Got it',
       null
     );
@@ -112,33 +112,30 @@ export function createScreensController(nav) {
 
     if (sb) {
       contBtn.hidden = false;
-      contBtn.textContent = `Continue Board ${boardTag(sb.idx)}`;
+      label(contBtn, `Continue ${boardTag(sb.idx)}`, ZONES[zoneOfIdx(sb.idx)].name);
       playBtn.hidden = true;
       mapBtn.hidden = false;
     } else if ((G.run.done || []).length > 0 || G.life.warmupDone) {
       const next = nextDig();
       contBtn.hidden = true;
       playBtn.hidden = false;
-      playBtn.textContent = next < 0 ? 'Open Mine Map' : `Dig ${boardTag(next)}`;
+      label(playBtn, next < 0 ? 'Open the map' : `Dig into ${boardTag(next)}`, next < 0 ? '' : ZONES[zoneOfIdx(next)].name);
       mapBtn.hidden = next < 0;
     } else {
       // Brand-new player drops straight onto F-1 with gentle Move-1 Warmup!
       contBtn.hidden = true;
       playBtn.hidden = false;
-      playBtn.textContent = 'Start Digging';
+      label(playBtn, 'Start digging', '');
       mapBtn.hidden = true;
     }
 
-    const z = ZONES[currentZone()];
-    document.getElementById('homeDepthLine').textContent = (G.run.done || []).length > 0
-      ? `${z.name} · ${toolGoal()}`
-      : 'Ready at the edge of The Forest';
+    renderGoal();
 
     const mod = modifierFor(G.run.day);
     const boostBanner = document.getElementById('homeBoostBanner');
     if (mod) {
       boostBanner.hidden = false;
-      document.getElementById('homeBoostIcon').src = spriteUrl(mod.strong ? 'gem_diamond' : 'ore_gold');
+      document.getElementById('homeBoostIcon').src = picUrl(mod.strong ? 'gem_diamond' : 'ore_gold', 20);
       document.getElementById('homeBoostTitle').textContent = mod.name;
       document.getElementById('homeBoostDesc').textContent = mod.desc;
     } else {
@@ -146,9 +143,64 @@ export function createScreensController(nav) {
     }
 
     const st = streakNow(G.life, G.run.day);
-    document.getElementById('homeStreakText').textContent = st > 0 ? `${st}-day digging streak` : 'Calm own-pace descent';
+    paintFlame(document.getElementById('homeFlame'), st > 0);
+    document.getElementById('homeStreakText').textContent = st > 0 ? `${st} days in a row` : 'Dig at your own pace';
     syncSoundButtons();
+    paintHomeScene();
   }
+
+  // What the next tool still needs, or that it is ready
+  function renderGoal() {
+    const card = document.getElementById('homeGoal');
+    const goal = (G.run.done || []).length > 0 ? nextGoal() : null;
+    card.hidden = !goal;
+    if (!goal) return;
+    const img = document.getElementById('homeGoalImg');
+    img.src = picUrl(spriteKeyFor(goal.sprite), 32, goal.secret);
+    card.classList.toggle('ready', goal.ready);
+    document.getElementById('homeGoalName').textContent = goal.ready ? goal.name : `Next: ${goal.name}`;
+    document.getElementById('homeGoalOre').hidden = goal.enough;
+    document.getElementById('homeGoalOre').src = picUrl(spriteKeyFor(goal.k), 20);
+    card.querySelector('.bar').hidden = goal.enough;
+    document.getElementById('homeGoalWhat').textContent = goal.enough
+      ? (goal.ready ? 'Ready to forge. Tap to go to camp' : `Clear ${boardTag(goal.gate)} first`)
+      : '';
+    document.getElementById('homeGoalNum').textContent = goal.enough ? '' : `${goal.have} of ${goal.need}`;
+    document.getElementById('homeGoalFill').style.width = `${Math.min(100, Math.round((goal.have / goal.need) * 100))}%`;
+  }
+
+  // The buttons sit in the ground under the camp; the ground line follows the height of the screen
+  let homeStage = '';
+  function paintHomeScene() {
+    const screen = document.getElementById('screenHome');
+    if (screen.hidden) return;
+    const v = readView(), use = (n) => { if (screen.dataset.u !== String(n)) { setUnit(screen, n); redress(); } };
+    let u = Math.min(v.u, v.vh / 470);
+    use(u);
+    // With every card showing on a wide screen, shrink until the name still clears the top
+    const need = document.getElementById('homeMenu').offsetHeight / u + 256;
+    if ((v.vh - v.st - v.sb) / u < need) use(u = (v.vh - v.st - v.sb) / need);
+    const W = Math.ceil(v.vw / u - 0.02), H = Math.ceil(v.vh / u - 0.02), menu = document.getElementById('homeMenu');
+    const menuH = Math.round(menu.offsetHeight / u), foot = Math.max(28, Math.round(v.sb / u) + 22);
+    const fresh = menuH < 60, G0 = Math.min(Math.round(H * (fresh ? 0.516 : 0.479)), H - foot - menuH - 46), titleY = Math.min(G0 - 160, Math.round(v.st / u) + 98 + Math.max(0, G0 - 306 >> 1));
+    const from = Math.min(G0 + 74, H - foot - menuH - 8), top = Math.round(v.st / u) + 6;
+    put(menu, u, Math.round((W - 279) / 2), from, 279);
+    put(screen.querySelector('.home-top'), u, 0, top, W);
+    const id = JSON.stringify([W, H, G0, titleY, currentZone(), from, menuH]);
+    const cv = document.getElementById('homeScene');
+    if (id !== homeStage) {
+      homeStage = id;
+      const art = paintHome(W, H, { G: G0, zone: currentZone(), titleY, from: from - 4, to: from + menuH + 4 });
+      cv.width = art.width; cv.height = art.height;
+      cv.getContext('2d').drawImage(art, 0, 0);
+    }
+    fitCanvas(cv, u);
+  }
+  let homeResize = 0;
+  window.addEventListener('resize', () => {
+    cancelAnimationFrame(homeResize);
+    homeResize = requestAnimationFrame(() => { if (G.screen === 'home') paintHomeScene(); });
+  });
 
   document.getElementById('homeContinueBtn').addEventListener('click', () => {
     const sb = getSavedBoard();
@@ -169,6 +221,7 @@ export function createScreensController(nav) {
   });
 
   document.getElementById('homeMapBtn').addEventListener('click', () => nav.openMap());
+  document.getElementById('homeGoal').addEventListener('click', () => nav.openCraft());
   document.getElementById('homeSettingsBtn').addEventListener('click', openSettings);
   document.getElementById('homeLogBtn').addEventListener('click', () => openLog('Stats'));
 
@@ -189,23 +242,20 @@ export function createScreensController(nav) {
     syncSoundButtons();
     soundPop.hidden = false;
     const r = anchorBtn.getBoundingClientRect();
+    const u = unitOf(anchorBtn);
+    if (soundPop.dataset.u !== String(u)) { setUnit(soundPop, u); redress(); }
     const popW = soundPop.offsetWidth || 252;
     const popH = soundPop.offsetHeight || 168;
-    let anchorBottom = r.bottom + 10;
-    if (G.screen === 'board') {
-      const strip = document.getElementById('resourceStrip');
-      const sr = strip?.getBoundingClientRect();
-      if (sr && sr.height > 0) anchorBottom = Math.max(anchorBottom, sr.bottom + 6);
-    }
+    const anchorBottom = r.bottom + 9 * u;
     const left = Math.max(12, Math.min(window.innerWidth - popW - 12, r.right - popW));
     const top = Math.max(12, Math.min(window.innerHeight - popH - 12, anchorBottom));
     soundPop.style.left = `${Math.round(left)}px`;
     soundPop.style.top = `${Math.round(top)}px`;
     const caret = document.getElementById('soundPopCaret');
     if (caret) {
-      const cx = Math.max(18, Math.min(popW - 18, (r.left + r.width / 2) - left));
+      const cx = Math.max(18 * u, Math.min(popW - 14 * u, (r.left + r.width / 2) - left));
       caret.style.left = `${Math.round(cx)}px`;
-      caret.hidden = anchorBottom > r.bottom + 14;
+      caret.hidden = top < anchorBottom - 1;
     }
   }
 
@@ -213,17 +263,38 @@ export function createScreensController(nav) {
     const muted = !G.settings.sfxOn && !G.settings.musicOn;
     document.querySelectorAll('.sound-trigger').forEach((btn) => {
       btn.classList.toggle('muted', muted);
+      const ic = btn.querySelector('.ic');
+      ic.classList.toggle('ic-sound', !muted);
+      ic.classList.toggle('ic-muted', muted);
       btn.setAttribute('aria-pressed', String(!muted));
     });
+    document.getElementById('pauseSoundLbl').textContent = muted ? 'Sound off' : 'Sound on';
     document.getElementById('musicToggle').checked = !!G.settings.musicOn;
     document.getElementById('sfxToggle').checked = !!G.settings.sfxOn;
     document.getElementById('musicSlider').value = String(G.settings.musicVol);
     document.getElementById('sfxSlider').value = String(G.settings.sfxVol);
     document.getElementById('musicSlider').disabled = !G.settings.musicOn;
     document.getElementById('sfxSlider').disabled = !G.settings.sfxOn;
+    fillSliders();
+    syncLevers();
   }
 
-  document.querySelectorAll('.sound-trigger').forEach((btn) => {
+  const fillSliders = () => document.querySelectorAll('.slider input').forEach((q) => q.parentElement.style.setProperty('--v', `${q.value}%`));
+
+  // Everything on or off in one go: the Pause button and the M key
+  function toggleSound() {
+    const on = !(G.settings.sfxOn || G.settings.musicOn);
+    G.settings.sfxOn = on;
+    G.settings.musicOn = on;
+    analytics.track('setting_changed', { key: 'sound', value: on });
+    saveSettings();
+    unlockAudio();
+    syncSoundButtons();
+    if (on) SND.vol();
+  }
+  document.getElementById('pauseSoundBtn').addEventListener('click', toggleSound);
+
+  document.querySelectorAll('.sound-trigger:not(#pauseSoundBtn)').forEach((btn) => {
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
       clearToast();
@@ -261,10 +332,12 @@ export function createScreensController(nav) {
   });
   document.getElementById('musicSlider').addEventListener('input', (e) => {
     G.settings.musicVol = Number(e.target.value);
+    fillSliders();
     saveSettings();
   });
   document.getElementById('sfxSlider').addEventListener('input', (e) => {
     G.settings.sfxVol = Number(e.target.value);
+    fillSliders();
     saveSettings();
   });
   document.getElementById('sfxSlider').addEventListener('change', () => {
@@ -299,6 +372,7 @@ export function createScreensController(nav) {
     aRow.hidden = !analytics.canConfigure();
     document.getElementById('analyticsToggle').checked = analytics.isOn();
     document.getElementById('saveCodeBox').hidden = true;
+    syncLevers();
   }
 
   function openSettings() {
@@ -405,7 +479,7 @@ export function createScreensController(nav) {
     const ok = await ask(
       'Erase all progress?',
       'Your run, stash, tools, stars, and discovery log will be permanently cleared from this device.',
-      'Erase Everything',
+      'Erase everything',
       'Cancel'
     );
     if (!ok) return;
@@ -414,7 +488,7 @@ export function createScreensController(nav) {
     location.reload();
   });
 
-  // ---- Lean Visual Field Guide (Zero Tutorial Replay Clutter!) ----
+  // ---- Field guide ----
   // What a resource is spent on, read from the real costs so the Guide can never disagree with Camp.
   function usesOf(k) {
     const has = (cost) => !!cost?.[k];
@@ -430,29 +504,29 @@ export function createScreensController(nav) {
 
   const GUIDE_TABS = {
     Play: () => `
-      <h3 class="guide-sec-h">How to Dig</h3>
+      <h3 class="guide-sec-h sign-t">How to dig</h3>
       <div class="guide-card">
-        <img src="${spriteUrl('block_topsoil')}" alt="" class="pix">
-        <div><strong>Place Pieces &amp; Clear Veins</strong><p>Drag pieces from your 3-piece tray onto the 8×8 board. Fill any complete row or column to shatter blocks and mine every branch, ore, and gem inside it.</p></div>
+        ${pic('block_topsoil', 32)}
+        <div><strong>Place pieces, clear lines</strong><p>Drag pieces from your 3-piece tray onto the 8×8 board. Fill any complete row or column to shatter blocks and mine every branch, ore, and gem inside it.</p></div>
       </div>
       <div class="guide-card">
-        <img src="${spriteUrl('hud_cart')}" alt="" class="pix">
-        <div><strong>Mine Cart &amp; Cave Exit</strong><p>Everything you mine rides in your cart. Tap the cart to see what is in it. Once you have a ★, you can head to camp from there, or keep mining for more.</p></div>
+        ${pic('hud_cart', 32)}
+        <div><strong>The cart and the exit</strong><p>Everything you mine rides in your cart. Tap the cart to see what is in it. Once you have a ★, you can head to camp from there, or keep mining for more.</p></div>
       </div>
       <div class="guide-card">
-        <img src="${spriteUrl('block_slate')}" alt="" class="pix">
-        <div><strong>Digging On Is a Gamble</strong><p>If no piece fits, the roof caves in: you lose this try's stars and your cart. Head to camp any time after ★.</p></div>
+        ${pic('block_slate', 32)}
+        <div><strong>Digging on is a gamble</strong><p>If no piece fits, the roof caves in: you lose this try's stars and your cart. Head to camp any time after ★.</p></div>
       </div>
       <div class="guide-card">
-        <img src="${spriteUrl('icon_reroll')}" alt="" class="pix">
-        <div><strong>Rotate a Piece</strong><p>Clearing lines charges Rotate; streaks charge it faster. When the arrows glow, tap them to turn that piece one quarter clockwise. Each full charge is one turn.</p></div>
+        ${pic('icon_reroll', 32)}
+        <div><strong>Rotate a piece</strong><p>Clearing lines charges Rotate; streaks charge it faster. When the arrows glow, tap them to turn that piece one quarter clockwise. Each full charge is one turn.</p></div>
       </div>
       <div class="guide-card">
-        <img src="${spriteUrl('hud_hint')}" alt="" class="pix">
-        <div><strong>Lantern Hints</strong><p>Stuck on a tight board? Tap Hint to highlight the best move. Hints cost 5, 10, then 20 coal per board.</p></div>
+        ${pic('hud_hint', 32)}
+        <div><strong>Hints</strong><p>Stuck on a tight board? Tap Hint to highlight the best move. Hints cost 5, 10, then 20 coal per board.</p></div>
       </div>
 
-      <h3 class="guide-sec-h">Scoring</h3>
+      <h3 class="guide-sec-h sign-t">Scoring</h3>
       <div class="guide-scoring-box">
         <div class="score-grid">
           <div><span>Block placed</span><strong>+${SCORE.block}</strong></div>
@@ -460,85 +534,85 @@ export function createScreensController(nav) {
           <div><span>Double clear</span><strong>+${SCORE.combo[2]}</strong></div>
           <div><span>Triple clear</span><strong>+${SCORE.combo[3]}</strong></div>
           <div><span>Quad clear</span><strong>+${SCORE.combo[4]}</strong></div>
-          <div><span>All Clear</span><strong>+5% of 3★</strong></div>
+          <div><span>Empty board</span><strong>+5% of 3★</strong></div>
         </div>
         <p class="score-streak-line">Consecutive clears build a streak (+${SCORE.streakStep} per step, up to +${SCORE.streakMax}).</p>
         <p class="score-zero-rule">Specials and potions never add or subtract points.</p>
       </div>
     `,
     Gear: () => `
-      <h3 class="guide-sec-h">Camp Forge &amp; Belt</h3>
+      <h3 class="guide-sec-h sign-t">Camp and belt</h3>
       <div class="guide-card">
-        <img src="${spriteUrl('hud_home')}" alt="" class="pix">
-        <div><strong>Camp Forge &amp; Craft</strong><p>Tap Camp on the sunlit clearing at the top of the Map to forge tools, unlock belt slots with stars, build stations, and stock your belt.</p></div>
+        ${pic('hud_home', 32)}
+        <div><strong>Camp</strong><p>Tap the camp at the top of the map to forge tools, unlock belt slots with stars, build stations, and stock your belt.</p></div>
       </div>
       ${RECIPES.map((rc) => `
         <div class="guide-card">
-          <img src="${spriteUrl(rc.m)}" alt="" class="pix">
+          ${pic(rc.m, 32)}
           <div><strong>${MATS[rc.m].name}</strong><p>${rc.desc}</p></div>
         </div>
       `).join('')}
       <div class="guide-card">
-        <img src="${spriteUrl('icon_prism_key')}" alt="" class="pix glow-prism">
+        ${pic('icon_prism_key', 32)}
         <div><strong>${PRISM_KEY.name}</strong><p>${PRISM_KEY.desc} Costs ${keyCost()}.</p></div>
       </div>
     `,
     Finds: () => `
-      <h3 class="guide-sec-h">Rare Finds</h3>
+      <h3 class="guide-sec-h sign-t">Rare finds</h3>
       <div class="guide-card">
-        <img src="${spriteUrl('icon_fossil')}" alt="" class="pix">
-        <div><strong>Fossil</strong><p>Glows golden on full-brightness cavern rock. Clear its line or blast it to collect 6–10 Bone for deep-layer potions.</p></div>
+        ${pic('icon_fossil', 32)}
+        <div><strong>Fossil</strong><p>Twinkles gold in the rock. Clear its line or blast it to collect 6–10 Bone for deep-layer potions.</p></div>
       </div>
       <div class="guide-card">
-        <img src="${spriteUrl('icon_treasure')}" alt="" class="pix">
+        ${pic('icon_treasure', 32)}
         <div><strong>Buried Treasure</strong><p>Yields a generous cache of Iron, Gold, Emeralds, or Diamonds. Never deleted by a Blast Charge!</p></div>
       </div>
 
-      <h3 class="guide-sec-h">Branches &amp; Ores</h3>
+      <h3 class="guide-sec-h sign-t">Branches and ores</h3>
       <div class="guide-card">
-        <img src="${spriteUrl('ore_branch')}" alt="" class="pix">
+        ${pic('ore_branch', 32)}
         <div><strong>Branch</strong><p>Sturdy forest branches embedded in Topsoil and Dirt.${usesOf('wood')}</p></div>
       </div>
       <div class="guide-card">
-        <img src="${spriteUrl('ore_bone')}" alt="" class="pix">
+        ${pic('ore_bone', 32)}
         <div><strong>Bone</strong><p>Mined in Topsoil, Dirt, and Fossils across every layer.${usesOf('bone')}</p></div>
       </div>
       <div class="guide-card">
-        <img src="${spriteUrl('ore_coal')}" alt="" class="pix">
+        ${pic('ore_coal', 32)}
         <div><strong>Coal</strong><p>Found in every cavern layer. Also pays for hints.${usesOf('coal')}</p></div>
       </div>
       <div class="guide-card">
-        <img src="${spriteUrl('ore_copper')}" alt="" class="pix">
+        ${pic('ore_copper', 32)}
         <div><strong>Copper</strong><p>Appears from Limestone Caves onward.${usesOf('copper')}</p></div>
       </div>
       <div class="guide-card">
-        <img src="${spriteUrl('ore_iron')}" alt="" class="pix">
+        ${pic('ore_iron', 32)}
         <div><strong>Iron</strong><p>Common from Slate Caverns down, with double veins on Iron-Rich boards.${usesOf('iron')}</p></div>
       </div>
       <div class="guide-card">
-        <img src="${spriteUrl('ore_gold')}" alt="" class="pix glow-gold">
+        ${pic('ore_gold', 32)}
         <div><strong>Gold</strong><p>Precious ore from Granite Halls onward and inside Buried Treasure.${usesOf('gold')}</p></div>
       </div>
       <div class="guide-card">
-        <img src="${spriteUrl('ore_meteorite')}" alt="" class="pix">
+        ${pic('ore_meteorite', 32)}
         <div><strong>Pallasite Meteorite</strong><p>Alien iron-olivine ore embedded in Basalt, Magmastone, and The Crust.${usesOf('meteorite')}</p></div>
       </div>
       <div class="guide-card">
-        <img src="${spriteUrl('ore_prism')}" alt="" class="pix glow-prism">
+        ${pic('ore_prism', 32)}
         <div><strong>Prism Ore</strong><p>First glimpsed rarely in Basalt Depths, then regularly in Magmastone and The Crust.${usesOf('prismore')}</p></div>
       </div>
 
-      <h3 class="guide-sec-h">Gems</h3>
+      <h3 class="guide-sec-h sign-t">Gems</h3>
       <div class="guide-card">
-        <img src="${spriteUrl('gem_ruby')}" alt="" class="pix glow-ruby">
+        ${pic('gem_ruby', 32)}
         <div><strong>Ruby</strong><p>Appears from Limestone Caves downward.${usesOf('ruby')}</p></div>
       </div>
       <div class="guide-card">
-        <img src="${spriteUrl('gem_emerald')}" alt="" class="pix glow-gem">
+        ${pic('gem_emerald', 32)}
         <div><strong>Emerald</strong><p>Rare green gem from Slate Caverns downward and Buried Treasure.${usesOf('emerald')}</p></div>
       </div>
       <div class="guide-card">
-        <img src="${spriteUrl('gem_diamond')}" alt="" class="pix glow-gem">
+        ${pic('gem_diamond', 32)}
         <div><strong>Diamond</strong><p>Rarest deep gem from Granite Halls downward.${usesOf('diamond')}</p></div>
       </div>
     `,
@@ -553,7 +627,7 @@ export function createScreensController(nav) {
     Object.keys(GUIDE_TABS).forEach((name) => {
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = `px-btn tab-btn${name === tab ? ' active' : ''}`;
+      btn.className = `tab-btn${name === tab ? ' active' : ''}`;
       btn.textContent = name;
       btn.setAttribute('role', 'tab');
       btn.setAttribute('aria-selected', String(name === tab));
@@ -576,10 +650,10 @@ export function createScreensController(nav) {
     const tabsEl = document.getElementById('logTabs');
     const bodyEl = document.getElementById('logBody');
     tabsEl.innerHTML = '';
-    ['Stats', 'Discovery Log'].forEach((name) => {
+    ['Stats', 'Finds'].forEach((name) => {
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = `px-btn tab-btn${name === tab ? ' active' : ''}`;
+      btn.className = `tab-btn${name === tab ? ' active' : ''}`;
       btn.textContent = name;
       btn.onclick = () => openLog(name);
       tabsEl.append(btn);
@@ -590,33 +664,33 @@ export function createScreensController(nav) {
       const deep = ZONES[Math.max(G.life.records.deepest || 0, currentZone())];
       bodyEl.innerHTML = `
         <div class="stat-grid">
-          <div class="stat-box"><strong>${(G.life.points || 0).toLocaleString()}</strong><span>Total Points</span></div>
-          <div class="stat-box"><strong>${(G.life.stars || 0).toLocaleString()}</strong><span>Stars Earned</span></div>
-          <div class="stat-box"><strong>${st}</strong><span>Day Streak</span></div>
+          <div class="stat-box"><strong class="sign-t">${(G.life.points || 0).toLocaleString()}</strong><span>Total points</span></div>
+          <div class="stat-box"><strong class="sign-t">${(G.life.stars || 0).toLocaleString()}</strong><span>Stars earned</span></div>
+          <div class="stat-box"><strong class="sign-t">${st}</strong><span>Days in a row</span></div>
         </div>
         <div class="guide-card">
-          <img src="${spriteUrl('tool_' + TOOLS[G.run.tool || 0].id)}" alt="" class="pix">
-          <div><strong>Deepest Layer Reached</strong><p>${deep.name} · ${(G.life.cleared || 0).toLocaleString()} boards cleared · ${G.fragments} Core Fragment${G.fragments === 1 ? '' : 's'}</p></div>
+          ${pic('tool_' + TOOLS[G.run.tool || 0].id, 32)}
+          <div><strong>Deepest layer</strong><p>${deep.name} · ${(G.life.cleared || 0).toLocaleString()} boards cleared · ${G.fragments} Core Fragment${G.fragments === 1 ? '' : 's'}</p></div>
         </div>
         <div class="guide-card">
-          <img src="${spriteUrl('icon_reroll')}" alt="" class="pix">
-          <div><strong>Personal Records</strong><p>Best Board: ${(G.life.records.bestBoard || 0).toLocaleString()} pts · Longest Streak: ${G.life.records.bestCombo || 0} · Most Lines at Once: ${G.life.records.bestLines || 0}</p></div>
+          ${pic('icon_reroll', 32)}
+          <div><strong>Your records</strong><p>Best board: ${(G.life.records.bestBoard || 0).toLocaleString()} points · Longest streak: ${G.life.records.bestCombo || 0} · Most lines at once: ${G.life.records.bestLines || 0}</p></div>
         </div>
       `;
     } else {
       const got = LOG.filter((e) => discovered(G.life, e)).length;
       const groups = [...new Set(LOG.map((e) => e.group))];
-      bodyEl.innerHTML = `<p class="modal-note">${got} of ${LOG.length} discovered. Dig deeper and craft at Camp to fill your field notes.</p>`
+      bodyEl.innerHTML = `<p class="modal-note">${got} of ${LOG.length} discovered. Dig deeper and make things at camp to find the rest.</p>`
         + groups.map((grp) => {
           const items = LOG.filter((e) => e.group === grp);
-          return `<h3 class="guide-sec-h">${grp}</h3><div class="log-grid">`
+          return `<h3 class="guide-sec-h sign-t">${grp}</h3><div class="log-grid">`
             + items.map((e) => {
               const found = discovered(G.life, e);
               const count = found && e.kind === 'mined' ? `<small>×${(G.life.mined[e.id] || 0).toLocaleString()}</small>` : '';
               const safeNote = found ? String(e.note || '').replace(/"/g, '&quot;') : '';
               const safeName = found ? String(e.name || '').replace(/"/g, '&quot;') : '';
               return `<button type="button" class="log-cell${found ? '' : ' undiscovered'}" data-found="${found ? '1' : '0'}" data-name="${safeName}" data-note="${safeNote}" title="${found ? safeNote : 'Undiscovered'}">`
-                + `<img src="${spriteUrl(e.sprite)}" alt="" class="pix">`
+                + `${pic(e.sprite, 32, { shape: !found })}`
                 + `<span>${found ? e.name : '???'}</span>${count}</button>`;
             }).join('')
             + `</div>`;
@@ -634,7 +708,7 @@ export function createScreensController(nav) {
     if (cell.dataset.found === '1') {
       showToast(`${cell.dataset.name}: ${cell.dataset.note}`, 2800);
     } else {
-      showToast('Undiscovered — dig deeper or craft at Camp to uncover.', 2200);
+      showToast('Not found yet. Dig deeper, or make it at camp.', 2200);
     }
   });
 
@@ -1023,7 +1097,7 @@ export function createScreensController(nav) {
     document.getElementById('coreTallyLine').textContent = `You reached the heart of the world in ${days} day${days === 1 ? '' : 's'}.`;
     document.getElementById('coreTallyRows').innerHTML = `
       <div><span>Boards Cleared</span><strong>${(G.run.done || []).length}</strong></div>
-      <div><span>Stars Earned</span><strong>${stars} ★</strong></div>
+      <div><span>Stars earned</span><strong>${stars} ★</strong></div>
     `;
     document.getElementById('coreTallyTotal').textContent = total.toLocaleString();
     document.getElementById('coreFragText').textContent = nextFrags >= FRAG_MAX
@@ -1106,5 +1180,6 @@ export function createScreensController(nav) {
     openCore,
     activateCorePortal,
     syncSoundButtons,
+    toggleSound,
   };
 }

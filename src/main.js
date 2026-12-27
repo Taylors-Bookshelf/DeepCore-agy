@@ -25,6 +25,8 @@ import { createMapController } from './ui/map.js';
 import { createCraftController } from './ui/craft.js';
 import { createScreensController, installDialogLightDismissFallback } from './ui/screens.js';
 import { clearToast } from './ui/onboarding.js';
+import { readView, setUnit } from './ui/px/view.js';
+import { installSkins, redress, syncLevers } from './ui/px/skins.js';
 
 function updateOrientationLock() {
   const overlay = document.getElementById('rotateOverlay');
@@ -53,6 +55,7 @@ function watchViewport(settle) {
   window.addEventListener('orientationchange', turned);
   window.addEventListener('resize', () => {
     updateOrientationLock();
+    measure();
     const landscape = window.innerWidth > window.innerHeight;
     if (landscape !== wasLandscape) turned();
     wasLandscape = landscape;
@@ -65,7 +68,16 @@ function watchViewport(settle) {
   }
 }
 
+// Cards and pop-ups share one art pixel, small enough that the tallest still fits
+function measure() {
+  const v = readView(), u = Math.min(v.u, v.vh / 500), html = document.documentElement;
+  if (html.dataset.u === String(u)) return;
+  setUnit(html, u);
+  redress();
+}
+
 async function boot() {
+  measure();
   const statusEl = document.getElementById('bootStatus');
   const art = await preloadSprites();
   if (art.failed > art.total / 2) {
@@ -100,26 +112,28 @@ async function boot() {
       document.getElementById('screenCore').hidden = which !== 'core';
       const soundPop = document.getElementById('soundPop');
       if (soundPop) soundPop.hidden = true;
-      document.documentElement.style.setProperty('--shell', '#555D69');
       analytics.track('screen_view', { screen: which });
     },
     openHome() {
       if (G.screen === 'board' && G.board) saveBoard();
+      nav.showScreen('home'); // first, because the scene is painted to the size it is shown at
       screensCtrl.renderHome();
-      nav.showScreen('home');
     },
     openMap(opts = {}) {
       if (G.screen === 'board' && G.board) saveBoard();
       mapCtrl.openMap(opts);
     },
-    openCraft(zoneIdx = 0) {
-      craftCtrl.openCraft(zoneIdx);
+    openCraft() {
+      craftCtrl.openCraft();
     },
     playBoard(idx, fresh = true) {
       boardCtrl.enterBoard(idx, fresh);
     },
     resumeBoard() {
       boardCtrl.resumeCurrentBoard();
+    },
+    toggleSound() {
+      screensCtrl.toggleSound();
     },
     openSettings() {
       screensCtrl.openSettings();
@@ -140,7 +154,7 @@ async function boot() {
   mapCtrl = createMapController(nav);
   craftCtrl = createCraftController(nav);
 
-  watchViewport(() => { updateOrientationLock(); boardCtrl.settle(); });
+  watchViewport(() => { updateOrientationLock(); measure(); boardCtrl.settle(); });
   window.addEventListener('pagehide', () => {
     if (G.screen === 'board' && G.board) saveBoard();
     saveProfile();
@@ -152,11 +166,13 @@ async function boot() {
     }
   });
 
+  installSkins();
+  document.addEventListener('change', syncLevers);
   updateOrientationLock();
   const homeVer = document.getElementById('homeVer');
   if (homeVer) homeVer.textContent = `Deepcore Blocks v${CONFIG.displayVersion}`;
   const settingsVer = document.getElementById('settingsVer');
-  if (settingsVer) settingsVer.textContent = `Deepcore Blocks v${CONFIG.displayVersion} · Local offline-first save`;
+  if (settingsVer) settingsVer.textContent = `Deepcore Blocks v${CONFIG.displayVersion}`;
   nav.openHome();
 
   const veil = document.getElementById('bootVeil');
@@ -165,7 +181,7 @@ async function boot() {
 
   const warnSaveFailed = () => nav.ask(
     'Your progress is not being saved',
-    'This device is out of space or blocking storage. Free some space, or use Settings, Export Save to keep a copy.',
+    'This device is out of space or blocking storage. Free some space, or use Settings, then Copy my save to keep a copy.',
     'Got it', null
   );
   onStorageProblem(warnSaveFailed);
@@ -175,7 +191,7 @@ async function boot() {
       all ? 'We recovered your save' : 'Your save was damaged',
       all
         ? 'Part of your save could not be read, so we used the last good copy. Your latest move or two may be missing.'
-        : 'Part of your save could not be read and there was no copy to use. If you have a save code, you can restore it in Settings, Import Save.',
+        : 'Part of your save could not be read and there was no copy to use. If you have a save code, you can restore it in Settings, Restore a save.',
       'Got it', null
     );
   } else if (saveFailed) warnSaveFailed();
@@ -233,12 +249,12 @@ async function boot() {
         encodeSave,
         decodeSave,
         openMap: () => nav.openMap(),
-        openCraft: (z = 0) => nav.openCraft(z),
+        openCraft: () => nav.openCraft(),
         openHome: () => nav.openHome(),
         openPause: () => boardCtrl.openPauseDialog(),
         openSettings: () => nav.openSettings(),
         openGuide: (t = 'Play') => nav.openGuide(t),
-        openLog: (t = 'Discovery Log') => screensCtrl.openLog(t),
+        openLog: (t = 'Finds') => screensCtrl.openLog(t),
         openCore: () => nav.openCore(),
         activateCorePortal: () => screensCtrl.activateCorePortal(),
         setSettings: (patch) => { Object.assign(G.settings, patch); saveSettings(); applySettingsToRuntime(); },

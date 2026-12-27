@@ -3,7 +3,7 @@
 import { N } from '../core.js';
 import { spriteImg } from '../assets.js';
 import { G, fitsAt } from '../state.js';
-import { SEAM, drawPieceOnCtx, metrics } from './render.js';
+import { drawPieceOnCtx, metrics } from './render.js';
 import { blip, buzz, unlockAudio } from '../audio.js';
 
 export function createDragManager({ boardCanvas, ghostCanvas, isBlocked, onStateChange, onPieceDrop, onPieceMiss, onEquipDrop, onEquipTap }) {
@@ -15,7 +15,7 @@ export function createDragManager({ boardCanvas, ghostCanvas, isBlocked, onState
   // rotation or resize can never leave the aim working from old numbers.
   function boardFrame() {
     const rect = boardCanvas.getBoundingClientRect();
-    return { rect, cell: rect.width > 0 ? (rect.width + SEAM) / N : metrics.cell };
+    return { rect, cell: rect.width > 0 ? rect.width / N : metrics.cell };
   }
 
   function clearGhost() {
@@ -144,8 +144,8 @@ export function createDragManager({ boardCanvas, ghostCanvas, isBlocked, onState
     restoreTrayOpacities();
 
     const p = b.pieces[slotIdx];
-    const gw = p.w * metrics.cell - SEAM;
-    const gh = p.h * metrics.cell - SEAM;
+    const gw = p.w * metrics.cell;
+    const gh = p.h * metrics.cell;
     const dpr = metrics.dpr;
     ghostCanvas.width = Math.round(gw * dpr);
     ghostCanvas.height = Math.round(gh * dpr);
@@ -171,7 +171,7 @@ export function createDragManager({ boardCanvas, ghostCanvas, isBlocked, onState
       gh,
       cx: cr.left + cr.width / 2,
       cy: cr.top + cr.height / 2,
-      k0: Math.max(0.25, ((metrics.trayCell || metrics.cell * 0.5) + 2) / Math.max(1, metrics.cell)),
+      k0: Math.max(0.25, metrics.trayCell / Math.max(1, metrics.cell)),
       t0: performance.now(),
       tx: undefined,
       ty: undefined,

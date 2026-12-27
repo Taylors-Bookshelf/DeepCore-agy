@@ -195,6 +195,32 @@ export function boardDefFor(idx, diffOverride = null, dayOverride = null) {
   return boardParams(zi, j, modifierFor(day), diff, G.fragments, { ironRich: rich });
 }
 
+// The Prism Key stays a secret: 0 = a dark shape, 1 = glowing (Magmastone reached), 2 = shown (The Crust reached).
+export function keyStage() {
+  const reached = (z) => isUnlocked(Z_START[z]) || isGateWaiting(Z_START[z]);
+  if (G.run.prismKey || reached(6)) return 2;
+  return reached(5) ? 1 : 0;
+}
+
+// The next thing worth saving for: the next tool, or the Prism Key once every tool is forged.
+// `k` is the resource furthest from done; `gate` is the board that has to be cleared first.
+export function nextGoal() {
+  const secret = keyStage() < 2;
+  const tier = (G.run.tool || 0) + 1;
+  const isKey = tier >= TOOLS.length;
+  if (isKey && G.run.prismKey) return null;
+  const cost = isKey ? PRISM_KEY.cost : toolCost(tier);
+  const gate = isKey ? CORE_IDX - 1 : Z_START[tier] - 1;
+  const [k, need] = Object.entries(cost).sort((a, b) => (G.bank[a[0]] || 0) / a[1] - (G.bank[b[0]] || 0) / b[1])[0];
+  const enough = canAfford(cost);
+  return {
+    name: isKey ? (secret ? '???' : PRISM_KEY.name) : TOOLS[tier].name,
+    secret: isKey && secret,
+    sprite: isKey ? PRISM_KEY.sprite : TOOLS[tier].sprite,
+    cost, gate, k, need, have: G.bank[k] || 0, enough, ready: enough && isDone(gate),
+  };
+}
+
 export function canAfford(cost) {
   return Object.entries(cost || {}).every(([k, v]) => (G.bank[k] || 0) >= v);
 }
