@@ -1,6 +1,6 @@
 {
   "name": "deepcore-agy",
-  "version": "3.4.0",
+  "version": "3.5.0",
   "private": true,
   "type": "module",
   "description": "Deepcore Blocks (Antigravity Edition): cozy pixel-craft mining block puzzle PWA.",
@@ -12,6 +12,7 @@
     "test": "node tests/run.mjs",
     "test:guardrails": "node tests/guardrails.mjs",
     "test:touch": "node tests/touch.mjs",
+    "test:sounds": "node tests/sounds.mjs",
     "test:screens": "node tests/screens.mjs",
     "refs:update": "UPDATE=1 node tests/screens.mjs"
   },

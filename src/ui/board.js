@@ -12,13 +12,14 @@ import {
   drinkPotion, isDone, nextHintCost, placePiece, rotatePiece, runStarsEarned, startBoard,
   triggerCartExit, turnsIntoItself, useEquipment, useLuckyDodge,
 } from '../state.js';
-import { SND, buzz } from '../audio.js';
+import { SND, buzz, soundAt } from '../audio.js';
 import { analytics } from '../analytics.js';
 import {
-  CRACK_S, GEM_POP_S, breakTime, clearEffects, drawOverlayFx, effectsActive, setCartTargetProvider,
-  spawnAllClearWave, spawnBlastWave, spawnBlockBreak, spawnComboBorder, spawnFloatText,
-  spawnLineSweep, spawnOreArc, spawnPlaceSettle, spawnProtectionShield, spawnScreenRing, triggerShake,
+  GEM_POP_S, act, breakTime, clearEffects, crackTime, cue, drawOverlayFx, effectsActive, freeze, kick, setCartTargetProvider,
+  shake, spawnAllClearWave, spawnBlastWave, spawnBlockBreak, spawnComboBorder, spawnFloatText,
+  spawnLineSweep, spawnOreArc, spawnPlaceSettle, spawnProtectionShield, spawnScreenRing, stepEffects,
 } from './effects.js';
+import { playGear } from './gear.js';
 import {
   STORE_GEMS, STORE_ORES, metrics, pic, renderBoardFrame, renderNextBay, renderTray, setTrayRoom, sizeBoardCanvas,
   storeItemsHtml,
@@ -61,6 +62,7 @@ export function createBoardController(nav) {
   let z = null; // where everything is, in art pixels
   let stage = '';
   let flowTimers = [];
+  let gearBusy = false; // a tool is going off: hands off the board until it has
 
   const isDialogOpen = () => !!document.querySelector('dialog[open]');
 
@@ -136,7 +138,7 @@ export function createBoardController(nav) {
     const m = G.belt[slotIdx];
     const b = G.board;
     const anchor = document.querySelector(`#boardBeltSlots [data-slot="${slotIdx}"]`);
-    if (!m || !anchor || !b || b.over || b.reached || wheelOutActive) return;
+    if (!m || !anchor || !b || b.over || b.reached || wheelOutActive || gearBusy) return;
     const M = MATS[m];
     const isPotion = M.kind === 'potion';
     const left = G.potions[m] || 0;
@@ -159,7 +161,7 @@ export function createBoardController(nav) {
 
   function openCartCard() {
     const b = G.board;
-    if (!b || b.over || b.reached || wheelOutActive) return;
+    if (!b || b.over || b.reached || wheelOutActive || gearBusy) return;
     const chips = haulChips(b.hand);
     const stars = starsFromScore(b.score, b.def.starAt);
     openCard(document.getElementById('cartBar'), {
@@ -239,7 +241,7 @@ export function createBoardController(nav) {
   const drag = createDragManager({
     boardCanvas,
     ghostCanvas,
-    isBlocked: () => G.screen !== 'board' || isDialogOpen() || !G.board || G.board.over || G.board.reached || wheelOutActive,
+    isBlocked: () => G.screen !== 'board' || isDialogOpen() || !G.board || G.board.over || G.board.reached || wheelOutActive || gearBusy,
     onStateChange: (next) => {
       dragOverlay = next;
       dirty = true;
@@ -280,7 +282,7 @@ export function createBoardController(nav) {
       e.stopPropagation();
       const b = G.board;
       const p = b?.pieces[idx];
-      if (!p || b.over || b.reached || wheelOutActive) return;
+      if (!p || b.over || b.reached || wheelOutActive || gearBusy) return;
       if (!b.rerollReady) {
         showToast(`Clear lines to charge Rotate (${b.rerollCharge || 0} of ${ROTATE_STREAK}).`, 2200);
         return;
@@ -387,10 +389,14 @@ export function createBoardController(nav) {
     }
   });
 
-  function showComboWord(text) {
+  // big: 0 for a word, 1 for a triple, 2 for a quad and up
+  function showComboWord(text, big = 0) {
     const el = document.getElementById('comboBanner');
     if (!el) return;
+    el.classList.remove('show');
+    void el.offsetWidth;
     el.textContent = text;
+    el.dataset.big = String(big);
     el.classList.add('show');
     clearTimeout(comboBannerTimer);
     comboBannerTimer = setTimeout(() => el.classList.remove('show'), 1150);
@@ -443,7 +449,7 @@ export function createBoardController(nav) {
   }
 
   // Send mined ore from its block to the cart. `delayOf` says when each block breaks.
-  function flyHaulToCart(haul, skip, delayOf) {
+  function flyHaulToCart(haul, skip, delayOf, rest = 0) {
     const list = haul.filter((h) => !skip.has(`${h.r},${h.c}`));
     const isGem = (h) => GEM_KEYS.includes(h.res) || h.res === 'prismore';
     const ordered = [...list.filter(isGem), ...list.filter((h) => !isGem(h))].slice(0, 18);
@@ -453,14 +459,15 @@ export function createBoardController(nav) {
       const gem = isGem(h);
       spawnOreArc(h.res, h.m, sx, sy, delayOf(h) + i * 0.03, () => landInCart(i), gem
         ? { gemPop: true, startSize: metrics.cell * 0.86, popSize: metrics.cell * 0.9, endSize: 20 }
-        : { startSize: metrics.cell * 0.72 });
+        : { startSize: metrics.cell * 0.72, rest });
     });
   }
 
-  function landInCart(i = 0) {
+  function landInCart(i = 0, rare = false) {
     cartInFlight = Math.max(0, cartInFlight - 1);
     renderMineCartCanvas();
-    SND.cartLand(i);
+    if (rare) SND.lootLand(i);
+    else SND.cartLand();
     const cartEl = document.querySelector('#cartBar .cart');
     if (!cartEl || G.settings.reduce) return;
     cartEl.classList.remove('bump');
@@ -468,18 +475,23 @@ export function createBoardController(nav) {
     cartEl.classList.add('bump');
   }
 
-  // Crack and break every mined block; returns when the last of the show is over (ms).
-  function playBreaks(ev, rows, fast = false) {
-    const delayOf = ({ r, c }) => breakTime(r, c, rows, fast);
-    ev.broken.forEach(({ r, c, m }) => spawnBlockBreak(r, c, m, G.board.def.rock, metrics.cell, delayOf({ r, c })));
+  // Ore, gems and rare finds a tool or a line set free
+  function mineShow(ev, delayOf, at, rest = 0) {
     const skip = new Set(ev.specials.map((sp) => `${sp.r},${sp.c}`));
-    flyHaulToCart(ev.haul, skip, delayOf);
-    const at = ev.broken.length && !G.settings.reduce && !fast ? CRACK_S : 0;
-    if (at) SND.crack(at);
-    if (ev.prisms > 0) SND.prism(at);
-    else if (ev.gems > 0) SND.gem(at);
+    flyHaulToCart(ev.haul, skip, delayOf, rest);
+    if (ev.prisms > 0) soundAt(at, SND.prism);
+    else if (ev.gems > 0) soundAt(at, SND.gem);
+  }
+
+  // Crack and break every block a move mined; returns when the last of the show is over (ms).
+  function playBreaks(ev) {
+    const lines = Math.max(1, ev.lines), brk = ev.broken.length ? crackTime(lines) : 0;
+    const delayOf = ({ r, c }) => breakTime(r, c, ev.rows, lines);
+    ev.broken.forEach(({ r, c, m }) => spawnBlockBreak(r, c, m, G.board.def.rock, metrics.cell, delayOf({ r, c }), { power: Math.min(5, lines) }));
+    mineShow(ev, delayOf, brk);
+    if (brk) SND.crack(brk, lines);
     if (!ev.broken.length) return 0;
-    return G.settings.reduce ? 260 : Math.round((at + 0.75 + (ev.gems + ev.prisms > 0 ? GEM_POP_S : 0)) * 1000);
+    return G.settings.reduce ? 260 : Math.round((brk + 0.75 + (ev.gems + ev.prisms > 0 ? GEM_POP_S : 0)) * 1000);
   }
 
   let cartCueTimer = 0;
@@ -716,14 +728,13 @@ export function createBoardController(nav) {
 
     setTimeout(() => {
       if (ov.hidden || G.screen !== 'board') return;
-      SND.chestCrack();
+      SND.chestOpen();
       const stage = document.getElementById('srStage');
       if (stage) stage.classList.add('cracked');
 
       if (isTreasure) {
         setTimeout(() => {
           if (ov.hidden || G.screen !== 'board') return;
-          SND.chestOpen();
           const mainImg = document.getElementById('srMainImg');
           const lootWrap = document.getElementById('srLootWrap');
           const frontWall = document.getElementById('srFrontWall');
@@ -747,7 +758,7 @@ export function createBoardController(nav) {
       for (let i = 0; i < count; i++) {
         const spread = (i - (count - 1) / 2) * 18;
         spawnOreArc(resKey, resKey, sx + (Math.random() - 0.5) * 14, sy, i * 0.06, () => {
-          landInCart(i);
+          landInCart(i, true);
         }, { liftY: 54, startSize: 38, endSize: 20, spreadX: spread, dur: 0.62 });
       }
       // Also launch arcs directly from any additional specials cleared on the same move
@@ -792,8 +803,11 @@ export function createBoardController(nav) {
       SND.praise();
     }
     if (ev.lines > 0) spawnLineSweep(ev.rows, ev.cols, metrics.cell);
-    const showMs = playBreaks(ev, ev.rows);
-    const crackMs = ev.broken.length && !G.settings.reduce ? CRACK_S * 1000 : 0;
+    const showMs = playBreaks(ev);
+    // The rock gives way at `brk`. Everything that celebrates the clear waits for that moment
+    const brk = ev.broken.length ? crackTime(ev.lines) : 0;
+    const crackMs = brk * 1000;
+    const atBreak = (fn) => cue(brk, fn);
     const revealMs = ev.specials.length ? crackMs + (G.settings.reduce ? 520 : 1220) : 0;
 
     const brokenCenter = () => {
@@ -807,16 +821,18 @@ export function createBoardController(nav) {
     // A chest or fossil reveal goes first; the points wait their turn.
     const pts = `+${ev.pointsGained}${b.combo > 1 ? ` · Streak ${b.combo}` : ''}`;
     const scorePopup = (x, y, dur) => (revealMs
-      ? later(() => spawnFloatText(x, y, pts, '#FEF08A', dur), revealMs)
+      ? later(() => spawnFloatText(x, y, pts, '#FEF08A', dur), revealMs - crackMs)
       : spawnFloatText(x, y, pts, '#FEF08A', dur));
 
     if (ev.blasts.length) {
-      SND.blastBoom();
-      triggerShake(true);
-      buzz([30, 30, 60]);
-      ev.blasts.forEach(({ r, c }) => {
-        const [bx, by] = cellCenterScreen(r, c);
-        spawnBlastWave(bx, by, metrics.cell);
+      soundAt(brk, SND.blastBoom);
+      atBreak(() => {
+        shake(5);
+        buzz([30, 30, 60]);
+        ev.blasts.forEach(({ r, c }) => {
+          kick({ r, c, amp: 5 });
+          spawnBlastWave(...cellCenterScreen(r, c), metrics.cell);
+        });
       });
     }
 
@@ -826,47 +842,61 @@ export function createBoardController(nav) {
     }
 
     if (ev.gravityCells.length) {
-      SND.drill();
-      showComboWord('Gravity Collapse!');
+      soundAt(brk, SND.drill);
+      atBreak(() => { shake(2); showComboWord('Gravity Collapse!'); });
     }
 
-    if (ev.allClear > 0) {
-      SND.allClear();
-      triggerShake(true);
-      buzz([40, 30, 80]);
-      spawnAllClearWave(cx, cy, rect.width, rect, metrics.cell);
-      showComboWord(`ALL CLEAR! +${ev.allClear}`);
-    } else if (ev.lines >= 2) {
-      SND.combo(ev.lines);
-      triggerShake(true);
-      buzz(ev.lines >= 4 ? [40, 30, 40, 30, 90] : ev.lines >= 3 ? [40, 30, 70] : 50);
+    // One tune per move, the biggest one: All Clear, then a combo, a streak milestone, or the plain line
+    if (ev.lines > 0) {
+      const n = Math.min(5, ev.lines);
       const [fx, fy] = brokenCenter();
-      spawnComboBorder(ev.lines, rect, ev.rows, ev.cols, metrics.cell);
-      spawnScreenRing(fx, fy, '#FFD257', rect.width * (ev.lines >= 3 ? 0.56 : 0.38), 0.48);
-      scorePopup(fx, fy, 1.15);
-      showComboWord(`${lineName(ev.lines)}! +${ev.pointsGained}`);
-    } else if (ev.lines === 1) {
-      const isMilestone = b.combo === 3 || b.combo === 5 || b.combo === 8 || b.combo === 12;
-      if (isMilestone) SND.callout(b.combo);
-      else SND.clear(1, b.combo);
-      buzz(18);
-      const [fx, fy] = brokenCenter();
-      if (b.combo >= 3) {
-        spawnScreenRing(fx, fy, '#5EEAD4', rect.width * 0.28, 0.36);
-        showComboWord(`Streak ×${b.combo}!`);
-      }
-      scorePopup(fx, fy, 1.05);
+      soundAt(brk, () => {
+        if (ev.allClear > 0) SND.allClear();
+        else if (n >= 2) SND.combo(n);
+        else if ([3, 5, 8, 12].includes(b.combo)) SND.callout(b.combo);
+        else SND.clear(1, b.combo);
+      });
+      atBreak(() => {
+        shake(n);
+        ev.rows.forEach((r) => kick({ r, amp: 1.5 + n }));
+        ev.cols.forEach((c) => kick({ c, amp: 1.5 + n }));
+        if (n >= 2) breakTogether(n, ev, rect);
+        if (ev.allClear > 0) return;
+        if (n >= 2) {
+          buzz(n >= 4 ? [40, 30, 40, 30, 90] : n >= 3 ? [40, 30, 70] : 50);
+          spawnScreenRing(fx, fy, '#FFD257', rect.width * (0.26 + n * 0.1), 0.4 + n * 0.05);
+          // Let the rock go first, then the word
+          cue(0.2, () => showComboWord(`${lineName(ev.lines)} +${ev.pointsGained}`, Math.min(2, n - 2)));
+        } else {
+          buzz(18);
+          if (b.combo >= 3) {
+            spawnScreenRing(fx, fy, '#5EEAD4', rect.width * 0.28, 0.36);
+            showComboWord(`Streak ×${b.combo}!`);
+          }
+        }
+        if (n < 2 || b.combo > 1) scorePopup(fx, fy, 1.1);
+      });
     } else if (ev.streakLost) {
       SND.lost();
     } else if (ev.streakDimmed) {
       SND.dim();
     }
 
+    if (ev.allClear > 0) {
+      if (!ev.lines) soundAt(brk, SND.allClear);
+      atBreak(() => {
+        shake(4);
+        buzz([40, 30, 80]);
+        spawnAllClearWave(cx, cy, rect.width, rect, metrics.cell);
+        showComboWord(`ALL CLEAR! +${ev.allClear}`);
+      });
+    }
+
     if (ev.rotateCanSave) {
       SND.nudge();
       showToast('Nothing fits as it is. Rotate a piece to keep digging!', 4200);
     } else if (ev.rotateChargedNow) {
-      if (!ev.allClear && ev.lines < 2) showComboWord('Rotate ready!');
+      if (!ev.allClear && ev.lines < 2) cue(brk ? brk + 0.7 : 0, () => showComboWord('Rotate ready!'));
       tipOnce('rotate_ready', 'Rotate is charged! Tap a glowing arrow to turn that piece.');
     }
 
@@ -893,17 +923,29 @@ export function createBoardController(nav) {
     triggerSlotDropIn(slotIdx);
 
     if (ev.reachedThreeStars) {
-      SND.mined();
-      buzz([30, 40, 70]);
       shownScore = b.score;
       updateMineCartUI();
       later(() => {
-        if (G.board?.reached && !G.board.decided) startWheelOut(() => openResultDialog());
+        if (!G.board?.reached || G.board.decided) return;
+        SND.mined();
+        buzz([30, 40, 70]);
+        startWheelOut(() => openResultDialog());
       }, Math.max(280, showMs, revealMs + 300));
     } else if (ev.caveIn) {
       later(SND.caveIn, showMs);
       later(() => { if (G.board?.over) showCaveInOverlay(); }, showMs + (G.settings.reduce ? 120 : 420));
     }
+  }
+
+  // Two lines or more going at once: a held breath, light across the board, dust rolling out
+  function breakTogether(n, ev, rect) {
+    if (n >= 3) freeze(0.02 + n * 0.012);
+    spawnComboBorder(n, rect, ev.rows, ev.cols, metrics.cell);
+    if (G.settings.reduce) return;
+    act('board', 0, 0.1 + n * 0.02, (ctx, t, age, cell) => {
+      ctx.fillStyle = `rgba(255, 244, 214, ${(Math.ceil((1 - t) * 4) / 4 * (n * 0.09 - 0.04)).toFixed(2)})`;
+      ctx.fillRect(0, 0, cell * 8, cell * 8);
+    });
   }
 
   function handleDrinkPotion(slotIdx) {
@@ -935,60 +977,56 @@ export function createBoardController(nav) {
       return;
     }
 
-    const drillRow = m === 'drill' && target.line === 'row' ? [target.k] : [];
-    const drillCol = m === 'drill' && target.line !== 'row' ? [target.k] : [];
-    if (ev.lines > 0 || m === 'drill') spawnLineSweep([...ev.rows, ...drillRow], [...ev.cols, ...drillCol], metrics.cell);
-    const showMs = playBreaks(ev, [...ev.rows, ...drillRow], m === 'blast');
-    const crackMs = ev.broken.length && m !== 'blast' && !G.settings.reduce ? CRACK_S * 1000 : 0;
+    const show = playGear(ev, target, metrics.cell);
+    const isBlast = m === 'blast' && show.hit > 0;
+    // Blown-out ore lies in the crater for a moment before it goes
+    mineShow(ev, (h) => show.breakAt(h) + (isBlast ? 0.2 : 0), show.hit, isBlast ? 0.55 : 0);
+    const showMs = Math.round(show.end * 1000) + (ev.haul.length ? 500 : 200);
+    if (show.free > 0) {
+      gearBusy = true;
+      cue(show.free, () => { gearBusy = false; });
+    }
 
     const rect = boardCanvas.getBoundingClientRect();
     const cx = rect.left + rect.width / 2;
     const cy = rect.top + rect.height / 2;
 
-    if (m === 'blast') {
-      SND.blastBoom();
-      triggerShake(true);
-      buzz([30, 30, 70]);
-      ev.blasts.forEach(({ r, c }) => {
-        const [bx, by] = cellCenterScreen(r, c);
-        spawnBlastWave(bx, by, metrics.cell);
-      });
-    } else if (m === 'drill') {
-      SND.drill();
-      buzz(35);
-    } else if (m === 'sledgehammer') {
-      SND.sledge();
-      triggerShake(true);
-      buzz([40, 30, 60]);
-      if (ev.lines >= 2) showComboWord(`${lineName(ev.lines)}!`);
-    } else if (m === 'extractor') {
-      SND.prism();
-      buzz(35);
-    }
+    // Say what it did, once the dust lets you read it
+    const n = ev.broken.length;
+    cue(show.hit ? Math.max(show.hit + (isBlast ? 1.05 : 0.7), show.end - 0.1) : 0, () => {
+      if (ev.allClear > 0) return;
+      if (ev.lines) showComboWord(ev.lines > 1 ? lineName(ev.lines) : 'Line cleared!', Math.min(2, ev.lines - 2));
+      else if (m === 'extractor') showComboWord(`${n} pulled free!`);
+      else if (n) showComboWord(`${n} block${n > 1 ? 's' : ''} ${m === 'blast' ? 'blasted' : 'drilled'}!`);
+    });
 
-    if (ev.specials.length) later(() => playSpecialReveal(ev.specials), crackMs);
+    if (ev.specials.length) later(() => playSpecialReveal(ev.specials), show.end * 1000);
 
     if (ev.allClear > 0) {
-      SND.allClear();
-      spawnAllClearWave(cx, cy, rect.width, rect, metrics.cell);
-      showComboWord('ALL CLEAR!');
-    }
-
-    if (ev.protectionSaved) {
-      SND.saved();
-      buzz([30, 40, 30]);
-      if (ev.protLine) {
-        spawnLineSweep(ev.protLine.isRow ? [ev.protLine.idx] : [], ev.protLine.isRow ? [] : [ev.protLine.idx], metrics.cell);
-      }
-      spawnProtectionShield(cx, cy, rect.width);
-      showToast('Saved! Potion of Protection cleared the fullest line and dealt fresh pieces.', 3600);
+      soundAt(show.end, SND.allClear);
+      cue(show.end, () => {
+        spawnAllClearWave(cx, cy, rect.width, rect, metrics.cell);
+        showComboWord('ALL CLEAR!');
+      });
     }
 
     syncAllBoardUI();
 
+    // What it means for the board comes after the show
+    if (ev.protectionSaved) {
+      later(() => {
+        SND.saved();
+        buzz([30, 40, 30]);
+        if (ev.protLine) spawnLineSweep(ev.protLine.isRow ? [ev.protLine.idx] : [], ev.protLine.isRow ? [] : [ev.protLine.idx], metrics.cell);
+        spawnProtectionShield(cx, cy, rect.width);
+        showToast('Saved! Potion of Protection cleared the fullest line and dealt fresh pieces.', 3600);
+      }, show.end * 1000);
+    }
     if (ev.rotateCanSave) {
-      SND.nudge();
-      showToast('Nothing fits as it is. Rotate a piece to keep digging!', 4200);
+      later(() => {
+        SND.nudge();
+        showToast('Nothing fits as it is. Rotate a piece to keep digging!', 4200);
+      }, show.end * 1000);
     } else if (ev.caveIn) {
       later(SND.caveIn, showMs);
       later(() => { if (G.board?.over) showCaveInOverlay(); }, showMs + (G.settings.reduce ? 120 : 380));
@@ -1018,7 +1056,8 @@ export function createBoardController(nav) {
     if (!ok) return;
     const h = computeHint();
     if (!h) return;
-    SND.hint();
+    SND.coal();
+    soundAt(0.14, SND.hint);
     activeHint = h;
     syncAllBoardUI(['coal']);
     clearTimeout(hintTimer);
@@ -1296,8 +1335,9 @@ export function createBoardController(nav) {
     if (busy || now - lastDraw >= IDLE_FRAME_MS) {
       dirty = false;
       lastDraw = now;
-      if (b) renderBoardFrame(boardCanvas, now, dt, { ...dragOverlay, hint: activeHint });
-      drawOverlayFx(fxCanvas, metrics.dpr, dt);
+      const fxDt = stepEffects(dt);
+      if (b) renderBoardFrame(boardCanvas, now, fxDt, { ...dragOverlay, hint: activeHint });
+      drawOverlayFx(fxCanvas, metrics.dpr, fxDt);
     }
     rafId = requestAnimationFrame(tick);
   }
@@ -1396,6 +1436,7 @@ export function createBoardController(nav) {
     clearThenWhisper();
     closeCard();
     clearEffects();
+    gearBusy = false;
     flowTimers.forEach(clearTimeout);
     flowTimers = [];
     clearTimeout(revealTimer);

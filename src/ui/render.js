@@ -3,7 +3,7 @@ import { BASE_MATS, DROPS } from '../data.js';
 import { N } from '../core.js';
 import { spriteKeyFor } from '../assets.js';
 import { G, canPlaceAnywhere, hammerBand, extractorCluster, previewLines } from '../state.js';
-import { drawBoardFx, drawCracks } from './effects.js';
+import { drawActs, drawBoardFx, drawCracks, isFalling, tileKick } from './effects.js';
 import { picUrl, stamp } from './px/engine.js';
 import { pieceCanvas, pitFloor } from './px/board.js';
 
@@ -117,17 +117,18 @@ export function renderBoardFrame(canvas, now, dt, overlayState) {
 
   // Empty squares are holes into bare rock. Blocks sit on top and throw a shadow into them
   ctx.drawImage(pitFloor(), 0, 0, px, px);
+  drawActs(ctx, 'ground', cell);
   for (let r = 0; r < N; r++) {
     for (let c = 0; c < N; c++) {
-      const x = c * cell, y = r * cell, m = b.grid[r][c];
+      const m = isFalling(r, c) ? null : b.grid[r][c], [kx, ky] = m ? tileKick(r, c, cell) : [0, 0], x = c * cell + kx, y = r * cell + ky;
       if (m) {
         drawTile(ctx, m, x, y, cell, rock, now, r * N + c, reduce);
         if (hl.has(r * N + c)) { ctx.fillStyle = 'rgba(255, 233, 160, 0.34)'; ctx.fillRect(x, y, cell, cell); }
         continue;
       }
       ctx.fillStyle = 'rgba(8, 4, 7, 0.3)';
-      if (b.grid[r - 1]?.[c]) for (const t of [2, 4, 7]) ctx.fillRect(x, y, cell, t * u);
-      if (b.grid[r][c - 1]) for (const t of [1, 3]) ctx.fillRect(x, y, t * u, cell);
+      if (b.grid[r - 1]?.[c] && !isFalling(r - 1, c)) for (const t of [2, 4, 7]) ctx.fillRect(x, y, cell, t * u);
+      if (b.grid[r][c - 1] && !isFalling(r, c - 1)) for (const t of [1, 3]) ctx.fillRect(x, y, t * u, cell);
     }
   }
 
@@ -199,6 +200,7 @@ export function renderBoardFrame(canvas, now, dt, overlayState) {
 
   // Falling rubble, dust, sweeps and flashes
   drawBoardFx(ctx, cell, cell, dt);
+  drawActs(ctx, 'board', cell);
 }
 
 function showPiece(host, p, rock, size) {

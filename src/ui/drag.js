@@ -5,6 +5,7 @@ import { spriteImg } from '../assets.js';
 import { G, fitsAt } from '../state.js';
 import { drawPieceOnCtx, metrics } from './render.js';
 import { blip, buzz, unlockAudio } from '../audio.js';
+import { shakeOffset } from './effects.js';
 
 export function createDragManager({ boardCanvas, ghostCanvas, isBlocked, onStateChange, onPieceDrop, onPieceMiss, onEquipDrop, onEquipTap }) {
   let active = null; // { kind: 'piece'|'equip', pointerId, slotIdx, ... }
@@ -14,7 +15,8 @@ export function createDragManager({ boardCanvas, ghostCanvas, isBlocked, onState
   // Position and cell size of the board as it is on screen right now. Always measured live, so a
   // rotation or resize can never leave the aim working from old numbers.
   function boardFrame() {
-    const rect = boardCanvas.getBoundingClientRect();
+    const at = boardCanvas.getBoundingClientRect(), [sx, sy] = shakeOffset(); // a shaking board must not spoil the aim
+    const rect = { left: at.left - sx, right: at.right - sx, top: at.top - sy, bottom: at.bottom - sy, width: at.width };
     return { rect, cell: rect.width > 0 ? rect.width / N : metrics.cell };
   }
 

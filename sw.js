@@ -1,4 +1,4 @@
-const CACHE_NAME = 'deepcore-agy-v3-4-0';
+const CACHE_NAME = 'deepcore-agy-v3-5-0';
 const CORE_ASSETS = [
   './',
   './index.html',
@@ -25,6 +25,7 @@ const CORE_ASSETS = [
   './src/state.js',
   './src/ui/effects.js',
   './src/ui/render.js',
+  './src/ui/gear.js',
   './src/ui/px/engine.js',
   './src/ui/px/parts.js',
   './src/ui/px/camp.js',
