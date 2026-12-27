@@ -160,8 +160,8 @@ try {
           warmupDone: dc.G.life.warmupDone,
         };
       });
-      await page.waitForTimeout(120);
-      // Verify FX canvas draws particles/flyers cleanly across the board area (not stuck off-screen)
+      // The rock gives way about 0.4 s after the move; the points and the ore show from then on
+      await page.waitForTimeout(700);
       const fxDrawn = await page.evaluate(() => {
         const cv = document.getElementById('fxCanvas');
         const ctx = cv.getContext('2d');
@@ -384,6 +384,47 @@ try {
       assert.equal(res.extScore, 1000, 'Matter Extractor must add 0 points');
       assert.equal(res.extPulledConnected, true);
       assert.equal(res.extKeptRockAndDisconnected, true);
+    });
+
+    await test('Tools play out: board waits for the hit, then is free, still and fully drawn again (also when left half-way, and with Reduce Motion)', async () => {
+      const setUp = () => page.evaluate(() => {
+        const dc = window.__deepcore;
+        dc.test.startBoard(3);
+        for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) dc.test.setCell(r, c, (r * 3 + c) % 4 ? 'stone' : null);
+        dc.G.run.wk = { bench: 1, table: 1, belt2: 1, belt3: 1 };
+        dc.test.setBelt(['blast', 'sledgehammer', 'luck']);
+        // Single blocks always fit, so the board can't cave in here
+        dc.test.setPieces([0, 1, 2].map(() => ({ cells: [[0, 0]], mats: ['stone'], w: 1, h: 1, sid: 0 })));
+      });
+      const look = () => page.evaluate(() => {
+        const dc = window.__deepcore, card = document.getElementById('boardCard');
+        dc.test.openItemCard(2);
+        const opens = !card.hidden;
+        if (opens) dc.test.openItemCard(2);
+        return { opens, shake: document.getElementById('boardWell').style.translate + document.getElementById('screenBoard').style.translate };
+      });
+      for (const [slot, m, target] of [[0, 'blast', { r: 3, c: 4 }], [1, 'sledgehammer', { r: 0, c: 4 }]]) {
+        await setUp();
+        await page.evaluate(([i, k, t]) => window.__deepcore.test.equip(i, k, t), [slot, m, target]);
+        assert.equal(await page.evaluate((i) => window.__deepcore.G.belt[i], slot), null, `${m}: the move is made and saved at once`);
+        assert.equal((await look()).opens, false, `${m}: the board waits while it goes off`);
+        let after = null;
+        for (let i = 0; i < 40 && !(after?.opens && !after.shake); i++) { await page.waitForTimeout(200); after = await look(); }
+        const state = await page.evaluate(() => { const { over, reached } = window.__deepcore.G.board; return { over, reached }; });
+        assert.deepEqual({ ...after, ...state }, { opens: true, shake: '', over: false, reached: false }, `${m}: the board is free and still afterwards`);
+      }
+      // Left half-way and opened again
+      await setUp();
+      await page.evaluate(() => window.__deepcore.test.equip(0, 'blast', { r: 3, c: 4 }));
+      await page.waitForTimeout(200);
+      await page.evaluate(() => { window.__deepcore.test.openMap(); window.__deepcore.test.resumeSaved(); });
+      await page.waitForTimeout(150);
+      assert.equal((await look()).opens, true, 'Coming back to the board must not leave it waiting');
+      // Reduce Motion: straight to the result
+      await setUp();
+      await page.evaluate(() => { window.__deepcore.test.setSettings({ reduce: true }); window.__deepcore.test.equip(0, 'blast', { r: 3, c: 4 }); });
+      assert.deepEqual(await look(), { opens: true, shake: '' }, 'Reduce Motion skips the show');
+      await page.evaluate(() => window.__deepcore.test.setSettings({ reduce: false }));
     });
 
     await test('Pre-Move-1 Save Integrity & Lucky Dodge: pre-move potion survives reload; Lucky Dodge halves haul & rescues once', async () => {

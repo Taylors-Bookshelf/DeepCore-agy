@@ -1,8 +1,7 @@
 // Preserved authentic DeepCore acoustic audio engine:
 // - Exact v3.0.1 ambient C-major pentatonic music (createMusic)
-// - Exact v2.9.0–v3.0.1 modal-synthesis sound kit (restored verbatim from DeepCore)
-// - Expanded-scope DeepCore-agy sounds (prism, rotate, prismKey, chest, cartRoll, starGain)
-//   tuned to the same warm, restrained acoustic palette with zero shrill layering.
+// - Exact v2.9.0–v3.0.1 modal-synthesis sound kit, at DeepCore's own strength (tests/sounds.mjs holds it to the original recordings)
+// - DeepCore-agy's own sounds (cracking rock, equipment, prism, rotate, prismKey, chest, cartRoll, starGain) built from the same parts
 
 let ac = null;
 let master = null;
@@ -262,8 +261,10 @@ export function setMusicHold(hold) {
   else if (wantMusic()) wakeAudio();
 }
 
+// The sounds are written to be played at 2.2 times their own level when the slider is at 70, as in the first DeepCore
+const sfxLevel = (v) => 2.2 * (Math.max(0, Math.min(100, v)) / 70);
 function applyBusVolumes() {
-  if (sfxBus) sfxBus.gain.value = audioState.sfxOn ? Math.max(0, Math.min(1, audioState.sfxVol / 100)) : 0;
+  if (sfxBus) sfxBus.gain.value = audioState.sfxOn ? sfxLevel(audioState.sfxVol) : 0;
   if (musicBus) musicBus.gain.value = audioState.musicOn ? Math.max(0, Math.min(1, audioState.musicVol / 100)) : 0;
 }
 
@@ -365,11 +366,19 @@ const PENTA = [0, 2, 4, 7, 9];
 const pn = (i) => PENTA[((i % 5) + 5) % 5] + 12 * Math.floor(i / 5);
 const jit = (s, amt = 0.12) => s + (Math.random() * 2 - 1) * amt;
 
+// Play sounds a little later, on the audio clock: soundAt(0.4, () => SND.gem()) lands exactly when the block breaks
+let startAt = 0;
+export function soundAt(at, play) {
+  const was = startAt;
+  startAt += Math.max(0, at);
+  try { play(); } finally { startAt = was; }
+}
+
 function sfxAt(w) {
   if (!audioState.sfxOn) return null;
   const c = getCtx();
   if (!c || c.state !== 'running') return null;
-  return [c, c.currentTime + 0.03 + w];
+  return [c, c.currentTime + 0.03 + startAt + w];
 }
 
 const bq = (c, type, f, q = 0.7) => {
@@ -554,7 +563,7 @@ export function blip(freq, dur = 0.08, type = 'square', vol = 0.05, when = 0) {
   const c = getCtx();
   if (!c || c.state !== 'running') return;
   try {
-    const t = c.currentTime + when;
+    const t = c.currentTime + startAt + when;
     const o = c.createOscillator();
     const g = c.createGain();
     o.type = type;
@@ -580,8 +589,8 @@ export const SND = {
   },
   praise: () => { pno(7, 0, 0.032); pno(12, 0.08, 0.024); },
   // Original DeepCore: crisp pickaxe tink + soft glints
-  gem: (at = 0) => { tnk(31, at, 0.05); glints(at + 0.08, 5, 0.024); },
-  prism: (at = 0) => { tnk(33, at, 0.05); [16, 19, 24].forEach((s, j) => cry(s, at + 0.04 + j * 0.06, 0.032)); glints(at + 0.2, 5, 0.022); },
+  gem: () => { tnk(31, 0.2, 0.05); glints(0.28, 4, 0.022); },
+  prism: () => { tnk(33, 0.2, 0.05); [16, 19, 24].forEach((s, j) => cry(s, 0.24 + j * 0.06, 0.032)); glints(0.4, 5, 0.022); },
   // Original DeepCore: punchy retro Blast Charge boom
   blastBoom: (w = 0) => {
     blip(60, 0.6, 'sawtooth', 0.11, w);
@@ -594,12 +603,59 @@ export const SND = {
     wood(jit(9, 0.25), 0.06, 0.07);
     marS(12, 0.13, 0.05, 2200);
   },
-  // Fractures spreading through rock, then the blocks giving way
-  crack: (breakAt = 0.4) => {
-    [0, 0.09, 0.16, 0.24, 0.29].filter((w) => w < breakAt).forEach((w, j) => click(w, 0.02 + j * 0.007, 1900 + j * 260, 0.018, 0.9));
+  // Fractures racing through rock, then the blocks giving way. More lines: more cracks, a deeper break, a longer slide of rubble
+  crack: (breakAt = 0.42, lines = 1) => {
+    const n = Math.min(5, lines), ticks = 5 + (n - 1) * 3;
+    for (let j = 0; j < ticks; j++) {
+      const f = 1 - Math.pow(1 - (j + 1) / (ticks + 1), 1.5); // closer and closer together
+      click(f * breakAt, 0.018 + 0.026 * f, 1700 + Math.random() * 1500, 0.018, 0.9);
+    }
+    if (n > 1) stoneS(jit(-4, 0.4), breakAt * 0.55, 0.03 + n * 0.008, 1900);
     stoneS(jit(-9, 0.4), breakAt, 0.075, 1700);
-    dull(breakAt + 0.02, 0.085, 620, 0.16);
+    dull(breakAt + 0.01, 0.075 + n * 0.012, 620, 0.16 + n * 0.02);
     dull(breakAt + 0.12, 0.04, 480, 0.2);
+    if (n > 1) {
+      thunk(breakAt, 0.025 + n * 0.022, 185 - n * 14);
+      wash(breakAt + 0.05, 0.35 + n * 0.2, 0.014 + n * 0.012, 1300, 380);
+      for (let j = 0; j < n * 2; j++) stoneS(jit(-3 - j % 5, 1), breakAt + 0.28 + j * 0.07 + Math.random() * 0.05, 0.03 - j * 0.002, 1700);
+    }
+  },
+  // Original DeepCore: the fuse's three rising ticks, here with a hiss and room to burn. The last tick lands just before `len`
+  fuse: (len = 0.95) => {
+    wood(-5, 0, 0.09); // the charge is set down
+    dull(0, 0.05, 900, 0.06);
+    noiseHit(0.1, 0.02, len - 0.12, (x) => (0.35 + 0.65 * x) * (0.7 + 0.3 * Math.random()), (c) => [bq(c, 'bandpass', 5200, 0.8)]);
+    [[0.2, 1400], [0.45, 1400], [0.62, 1600], [0.75, 1600], [0.85, 1900], [0.92, 1900]].forEach(([f, hz], j) => blip(hz, 0.05, 'square', 0.032 + j * 0.004, f * len));
+  },
+  // The Blast Charge boom with the cave answering: a thud from inside the rock, rolling dust, then pebbles settling
+  blast: (w = 0) => {
+    SND.blastBoom(w);
+    thunk(w, 0.15, 130);
+    thump(w + 0.02, 0.16, 46);
+    dull(w, 0.2, 1500, 0.22);
+    wash(w + 0.06, 1.7, 0.085, 1300, 240, 0.05);
+    for (let j = 0; j < 8; j++) stoneS(jit(pn(3 - (j % 6)), 0.6), w + 0.5 + j * 0.11 + Math.random() * 0.07, 0.05 * Math.pow(0.82, j), 1900);
+  },
+  // The Sledgehammer going up, before it comes down
+  swing: () => { wood(-3, 0, 0.05); noiseHit(0.16, 0.045, 0.26, (x) => Math.pow(Math.sin(Math.PI * x), 2), (c, t) => {
+    const f = bq(c, 'bandpass', 380, 1.1);
+    f.frequency.setValueAtTime(380, t);
+    f.frequency.exponentialRampToValueAtTime(1300, t + 0.24);
+    return [f];
+  }); },
+  // Original DeepCore drill rattle, spinning up at the wall and then biting once per block
+  drillRun: (spin = 0.3, step = 0.06) => {
+    for (let j = 0; j < 6; j++) wood(pn(4 + j), spin * Math.sqrt(j / 6), 0.025 + j * 0.005);
+    body(82, spin, step * 8 + 0.1, 0.07, 0.9);
+    for (let j = 0; j < 8; j++) { wood(pn(12 - j), spin + j * step, 0.07); stoneS(jit(-6, 0.6), spin + j * step + 0.015, 0.05, 1900); }
+    cry(24, spin + step * 9, 0.05);
+    wash(spin + 0.1, 0.9, 0.035, 1300, 380);
+  },
+  // Original DeepCore find sparkle, after the crystal hums up
+  extract: (at = 0.45) => {
+    swell([0, 7, 12], 0, at + 0.35, 0.018, at * 0.8);
+    [0, 4, 7, 12].forEach((s, j) => bubble(12 + s, j * at / 4, 0.03));
+    soundAt(at, () => SND.find());
   },
   // Radiant Bell Cascade (Prism Key Forged)
   prismKey: () => {
@@ -615,7 +671,7 @@ export const SND = {
   },
   // Original DeepCore: gentle kalimba flutter at streak milestones
   callout: (st) => {
-    const l = ({ 3: 0, 5: 2, 8: 4, 12: 7 })[st] ?? Math.min(7, Math.max(0, Math.floor((st - 3) * 0.8)));
+    const l = ({ 3: 0, 5: 2, 8: 4, 12: 7 })[st] ?? 0;
     [9, 12, 16].forEach((s, j) => kalS(s + l, j * 0.06, 0.055));
   },
   // Original DeepCore: whisper-quiet dim
@@ -642,15 +698,10 @@ export const SND = {
     [12, 16, 19, 24, 19].forEach((s, j) => kal(s, 0.12 + j * 0.09, 0.08));
     glints(0.6, 4, 0.018);
   },
-  chestCrack: () => {
-    stone(jit(-4, 0.3), 0, 0.09);
-    dull(0.03, 0.08, 850, 0.1);
-  },
-  chestOpen: () => {
-    wood(7, 0, 0.07);
-    [12, 16, 19, 24].forEach((s, j) => kal(s, 0.06 + j * 0.06, 0.075));
-    bel(24, 0.28, 0.06);
-  },
+  // The lid: SND.find plays the tune
+  chestOpen: () => { stone(jit(-4, 0.3), 0, 0.07); wood(7, 0.1, 0.07); },
+  // Original DeepCore: a rare find's pieces landing, each a step higher
+  lootLand: (i = 0) => blip(1200 + Math.min(i, 8) * 120, 0.08, 'sine', 0.05),
   drill: () => { for (let j = 0; j < 8; j++) wood(pn(12 - j), j * 0.04, 0.07); cry(24, 0.36, 0.05); },
   sledge: () => { thunk(0, 0.1, 165); SND.blastBoom(0); [0, 4, 7].forEach((s, j) => marS(s, 0.85 + j * 0.05, 0.055, 1300)); },
   potion: () => { for (let j = 0; j < 5; j++) bubble(pn(10 + j), j * 0.07, 0.05); },
@@ -663,6 +714,8 @@ export const SND = {
   forge: () => { [0, 0.2, 0.4].forEach((w) => { thump(w, 0.05, 90); tnk(7, w, 0.05); }); bel(24, 0.62, 0.07); },
   build: () => { [0, 4, 7].forEach((s, j) => pno(s, j * 0.04, 0.06)); bel(12, 0.15, 0.055); bel(19, 0.28, 0.055); },
   belt: () => wood(12, 0, 0.07),
+  notice: () => cry(19, 0, 0.04),
+  coal: (q = 0) => wood(pn(8 + Math.min(q, 6)), 0, 0.055),
   hint: () => cry(24, 0, 0.045),
   nudge: () => { stone(0, 0, 0.06); stone(0, 0.12, 0.06); },
   vol: () => mar(12, 0, 0.11),

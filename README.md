@@ -19,6 +19,7 @@ Then open http://localhost:8080. Add `?debug` for the test hooks on `window.__de
 | `npm test` | Rules, saves and screens, end to end |
 | `npm run test:touch` | The same game played with real finger presses, including turning the phone |
 | `npm run test:guardrails` | Layout, fonts and touch sizes on phone and tablet |
+| `npm run test:sounds` | Every sound against the loudness of the original DeepCore recordings (`OUT=folder` saves them as .wav) |
 | `npm run test:screens` | Screens against the pictures in `reference/screens` (Mac only; `npm run refs:update` to re-record) |
 | `npm run lint:ds` | Colours, sizes, version numbers, unused imports and art |
 | `npm run sim:economy` | Ore supply against what crafting costs (about 2 minutes) |

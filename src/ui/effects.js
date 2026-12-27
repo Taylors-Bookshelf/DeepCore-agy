@@ -6,7 +6,7 @@ import { spriteImg } from '../assets.js';
 import { G } from '../state.js';
 
 // Stepped, square-edged light: three flat discs instead of a blur
-function pixelGlow(ctx, x, y, r, col, a) {
+export function pixelGlow(ctx, x, y, r, col, a) {
   const s = Math.max(2, r / 7);
   ctx.fillStyle = col;
   for (const [k, f] of [[1, 0.16], [0.72, 0.24], [0.46, 0.34]]) {
@@ -20,6 +20,14 @@ function pixelGlow(ctx, x, y, r, col, a) {
 }
 const unit = () => Number(document.documentElement.dataset.u) || 4 / 3;
 
+// A filled disc made of square steps, `s` thick
+export function pixelDisc(ctx, x, y, r, s) {
+  for (let j = -Math.floor(r / s); j <= r / s; j++) {
+    const w = Math.round(Math.sqrt(Math.max(0, r * r - j * j * s * s)) / s) * s;
+    if (w > 0) ctx.fillRect(Math.round((x - w) / s) * s, Math.round((y + j * s) / s) * s, w * 2, s);
+  }
+}
+
 const particles = [];
 const flashes = [];
 const settles = [];
@@ -31,18 +39,26 @@ const allClearWaves = [];
 const flyers = [];
 const rings = [];
 const banners = [];
+const acts = [];
+const cues = [];
+const kicks = [];
+const falls = [];
+const sparks = [];
+const smoke = [];
 let cartTargetProvider = null;
 
 // Clearing a line plays: cracks spread -> block breaks into falling rubble -> ore flies to the cart.
 // Gems pause in between to swell and sparkle. Purely visual: the board is already saved and playable.
-export const CRACK_S = 0.42;
+// The more lines at once, the longer the rock groans and the harder it goes.
+const CRACK_S = [0.42, 0.42, 0.5, 0.58, 0.64, 0.68];
 const CRACK_RIPPLE_S = 0.016;
 export const GEM_POP_S = 0.62;
+export const crackTime = (lines = 1) => (isReduce() ? 0 : CRACK_S[Math.min(5, Math.max(1, lines))]);
 
 // When the block at (r, c) actually breaks, in seconds after the move.
-export function breakTime(r, c, rows = [], fast = false) {
-  if (isReduce() || fast) return 0;
-  return CRACK_S + (rows.includes(r) ? c : r) * CRACK_RIPPLE_S;
+export function breakTime(r, c, rows = [], lines = 1) {
+  if (isReduce()) return 0;
+  return crackTime(lines) + (rows.includes(r) ? c : r) * CRACK_RIPPLE_S;
 }
 
 const COMBO_LOOK = { 2: '#7FE8FF', 3: '#FFD23F', 4: '#FF7AD9', 5: '#B8FF7A' };
@@ -55,14 +71,116 @@ const easeOut = (t) => 1 - Math.pow(1 - t, 3);
 const easeIn = (t) => t * t * t;
 const isReduce = () => !!G.settings.reduce;
 
-export function triggerShake() {
+// ---- The show clock. Everything below runs on it, so sound, light and rubble stay together ----
+let hold = 0;
+const jolt = { age: 0, dur: 0, amp: 0 };
+let shook = [0, 0];
+
+// Run fn once, `at` seconds into the show
+export function cue(at, fn) {
+  if (at <= 0) fn();
+  else cues.push({ at, fn });
+}
+// Draw something for `dur` seconds, starting `at` seconds from now. Coordinates are the board's own.
+// Layers: 'ground' under the blocks, 'board' over them, 'over' also outside the board.
+export function act(layer, at, dur, draw) { acts.push({ layer, age: -at, dur, draw }); }
+// Stop everything for a blink, so a big hit is felt
+export function freeze(sec) { if (!isReduce()) hold = Math.max(hold, sec); }
+
+// Shake the board. 1 is one line breaking, 5 a Blast Charge; from 3 up the whole screen goes with it
+export function shake(power = 1) {
   if (isReduce()) return;
-  const well = document.getElementById('boardWell');
-  if (well) {
-    well.classList.remove('shaking');
-    void well.offsetWidth;
-    well.classList.add('shaking');
+  const p = Math.min(5, Math.max(1, power));
+  const left = jolt.dur ? jolt.amp * (1 - jolt.age / jolt.dur) : 0;
+  const amp = [0, 1.6, 3, 4.6, 6, 8][p];
+  if (amp < left) return;
+  Object.assign(jolt, { age: 0, dur: 0.14 + p * 0.1, amp });
+}
+// How far the shake has pushed the board right now, so aiming can ignore it
+export const shakeOffset = () => shook;
+
+function stepShake(dt) {
+  if (!jolt.dur && !shook[0] && !shook[1]) return;
+  const screen = document.getElementById('screenBoard'), well = document.getElementById('boardWell');
+  jolt.age += dt;
+  const a = jolt.age < jolt.dur ? jolt.amp * Math.pow(1 - jolt.age / jolt.dur, 1.4) : 0;
+  if (!a) jolt.dur = 0;
+  const u = Number(screen.dataset.u) || unit();
+  const at = (k) => [Math.round(Math.cos(jolt.age * 74) * a * k) * u, Math.round(Math.sin(jolt.age * 57 + 0.8) * a * k * 0.8) * u];
+  const w = at(1), s = jolt.amp > 4 ? at(0.5) : [0, 0];
+  well.style.translate = a ? `${w[0]}px ${w[1]}px` : '';
+  screen.style.translate = a ? `${s[0]}px ${s[1]}px` : '';
+  shook = a ? [w[0] + s[0], w[1] + s[1]] : [0, 0];
+}
+
+// A shockwave through the blocks that are still standing. Leave out r or c for a wave from a whole line
+export function kick({ r = null, c = null, amp = 3 }) { if (!isReduce()) kicks.push({ r, c, amp, age: 0 }); }
+const KICK_S = 0.24;
+export function tileKick(r, c, cell) {
+  if (!kicks.length) return [0, 0];
+  let x = 0, y = 0;
+  for (const k of kicks) {
+    const dy = k.r === null ? 0 : r - k.r, dx = k.c === null ? 0 : c - k.c, d = Math.hypot(dx, dy), t = (k.age - d * 0.035) / KICK_S;
+    if (d < 0.1 || t <= 0 || t >= 1) continue;
+    const m = (k.amp * Math.sin(Math.PI * t)) / (0.8 + d * 0.3);
+    x += (dx / d) * m;
+    y += (dy / d) * m;
   }
+  const u = cell / 32;
+  return [Math.round(x) * u, Math.round(y) * u];
+}
+
+// Blocks dropping down their column. The board already has them at the bottom; they stay hidden there until they land
+export function spawnFalls(moves, at) {
+  if (isReduce()) return 0;
+  let end = 0;
+  for (const m of moves) {
+    const dur = Math.sqrt(m.tr - m.fr) * 0.15;
+    falls.push({ ...m, age: -at, dur });
+    end = Math.max(end, at + dur);
+  }
+  return end;
+}
+export const isFalling = (r, c) => falls.length > 0 && falls.some((f) => f.tr === r && f.tc === c);
+
+// Glowing bits thrown off by a blast or a drill: white hot, then yellow, orange and red. Drawn outside the board too
+export function spawnSparks(x, y, n, cell, { speed = 6, spread = Math.PI * 2, dir = 0, g = 9, life = 0.7, size = 0.09, cool = false } = {}) {
+  if (isReduce()) return;
+  for (let i = 0; i < n && sparks.length < 260; i++) {
+    const a = dir + (Math.random() - 0.5) * spread, sp = speed * (0.25 + Math.random() * 0.75) * cell;
+    sparks.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, g: g * cell, size: cell * size * (0.6 + Math.random() * 0.9), cool, age: 0, dur: life * (0.5 + Math.random() * 0.8) });
+  }
+}
+// Rolling dust or smoke, in square steps
+export function spawnSmoke(x, y, cell, { r = 0.3, vx = 0, vy = -0.6, dur = 0.8, col = '#8a705a', delay = 0, a = 0.4 } = {}) {
+  if (isReduce() || smoke.length > 90) return;
+  smoke.push({ x, y, vx: vx * cell, vy: vy * cell, r: r * cell, dur, col, a, age: -delay });
+}
+
+// Move the show on. Returns the time that really passed for the effects: none while a big hit freezes the picture
+export function stepEffects(raw) {
+  const held = Math.min(hold, raw), dt = raw - held;
+  hold -= held;
+  stepShake(dt);
+  const due = [];
+  for (let i = cues.length - 1; i >= 0; i--) if ((cues[i].at -= dt) <= 0) due.unshift(...cues.splice(i, 1));
+  due.sort((a, b) => a.at - b.at).forEach((c) => c.fn());
+  for (let i = kicks.length - 1; i >= 0; i--) if ((kicks[i].age += dt) > 0.7) kicks.splice(i, 1);
+  for (let i = acts.length - 1; i >= 0; i--) if ((acts[i].age += dt) >= acts[i].dur) acts.splice(i, 1);
+  return dt;
+}
+export function drawActs(ctx, layer, cell) {
+  for (const a of [...acts]) {
+    if (a.layer !== layer || a.age < 0) continue;
+    ctx.save();
+    a.draw(ctx, a.age / a.dur, a.age, cell);
+    ctx.restore();
+  }
+}
+// Where a board square's centre is on the screen, with the shake taken out
+export function onScreen(r, c, cell) {
+  const B = document.getElementById('boardCanvas').getBoundingClientRect();
+  return [B.left - shook[0] + (c + 0.5) * cell, B.top - shook[1] + (r + 0.5) * cell];
 }
 
 // Subtle placement settle rim pop + dust specks on placed piece cells (board-local coordinates)
@@ -121,13 +239,15 @@ const FRACTURES = Array.from({ length: 4 }, (_, seed) => {
   return pts;
 });
 
-// Show a cleared block cracking for `breakAt` seconds, then burst it into rubble.
-export function spawnBlockBreak(r, c, mat, rock, cell, breakAt = 0) {
-  cracks.push({ r, c, mat, rock, cell, age: 0, breakAt: isReduce() ? 0.14 : breakAt });
+// Show a cleared block cracking until `breakAt`, then burst it into rubble. It stands whole until `crackFrom`.
+// power (1 to 5): how hard it goes. from: the square a blast throws it away from.
+export function spawnBlockBreak(r, c, mat, rock, cell, breakAt = 0, { crackFrom = 0, power = 1, from = null } = {}) {
+  cracks.push({ r, c, mat, rock, cell, age: 0, power, from, crackFrom: isReduce() ? 0 : crackFrom, breakAt: isReduce() ? 0.14 : breakAt });
 }
 
 // Draw blocks that are cracking but not broken yet. Runs right after the grid, under previews and hints.
 export function drawCracks(ctx, cell, bs, dt, now, drawTile) {
+  drawFalls(ctx, cell, dt, now, drawTile);
   for (let i = cracks.length - 1; i >= 0; i--) {
     const k = cracks[i];
     k.age += dt;
@@ -135,13 +255,19 @@ export function drawCracks(ctx, cell, bs, dt, now, drawTile) {
     const covered = !!G.board?.grid[k.r]?.[k.c];
     if (k.age >= k.breakAt || covered) {
       cracks.splice(i, 1);
-      if (!isReduce()) spawnRubble(k.r, k.c, k.mat, k.rock, cell);
+      if (!isReduce()) spawnRubble(k.r, k.c, k.mat, k.rock, cell, k.power, k.from);
       continue;
     }
-    const t = k.age / k.breakAt;
+    if (isFalling(k.r, k.c)) continue;
+    const t = Math.max(0, (k.age - k.crackFrom) / (k.breakAt - k.crackFrom));
     const seed = k.r * N + k.c;
-    const x = k.c * cell;
-    const y = k.r * cell;
+    const [kx, ky] = tileKick(k.r, k.c, cell);
+    const x = k.c * cell + kx;
+    const y = k.r * cell + ky;
+    if (k.age < k.crackFrom) {
+      drawTile(ctx, k.mat, x, y, bs, k.rock, now, seed, false);
+      continue;
+    }
     if (isReduce()) {
       ctx.save();
       ctx.globalAlpha = 1 - t;
@@ -150,23 +276,41 @@ export function drawCracks(ctx, cell, bs, dt, now, drawTile) {
       continue;
     }
     // Trembles harder as it is about to go
-    const amp = t < 0.35 ? 0 : (t - 0.35) * 0.075 * cell;
+    const amp = t < 0.35 ? 0 : (t - 0.35) * (0.05 + 0.025 * k.power) * cell;
     const jx = amp * Math.sin(now / 11 + seed * 2.1);
     const jy = amp * Math.cos(now / 9 + seed * 1.7);
     drawTile(ctx, k.mat, x + jx, y + jy, bs, k.rock, now, seed, false);
     const px = bs / 16;
     const grown = Math.min(1, t * 1.25);
     const pts = FRACTURES[seed % FRACTURES.length];
-    ctx.fillStyle = 'rgba(255, 246, 220, 0.42)';
+    // Several lines at once: the cracks fill with light before it all goes
+    ctx.fillStyle = k.power > 1 ? `rgba(255, ${Math.round(236 - 70 * t)}, ${Math.round(190 - 110 * t)}, ${Math.min(1, 0.42 + t * 0.16 * k.power).toFixed(2)})` : 'rgba(255, 246, 220, 0.42)';
     for (const [gx, gy, at] of pts) if (at <= grown) ctx.fillRect(x + jx + (gx + 1) * px, y + jy + (gy + 1) * px, px, px);
     ctx.fillStyle = 'rgba(12, 9, 8, 0.92)';
     for (const [gx, gy, at] of pts) if (at <= grown) ctx.fillRect(x + jx + gx * px, y + jy + gy * px, px * 1.15, px * 1.15);
     // Strike flash at the start, light leaking out at the end
-    const glow = t < 0.16 ? (1 - t / 0.16) * 0.5 : t > 0.8 ? (t - 0.8) * 1.3 : 0;
+    const glow = t < 0.16 ? (1 - t / 0.16) * 0.5 : t > 0.8 ? (t - 0.8) * (1 + 0.3 * k.power) : 0;
     if (glow > 0) {
       ctx.fillStyle = `rgba(255, 248, 220, ${glow.toFixed(3)})`;
       ctx.fillRect(x + jx, y + jy, bs, bs);
     }
+  }
+}
+
+function drawFalls(ctx, cell, dt, now, drawTile) {
+  const rock = G.board?.def.rock;
+  for (let i = falls.length - 1; i >= 0; i--) {
+    const f = falls[i];
+    f.age += dt;
+    const t = Math.max(0, f.age / f.dur);
+    if (t >= 1) {
+      falls.splice(i, 1);
+      for (const side of [-1, 1]) spawnSmoke((f.tc + 0.5 + side * 0.4) * cell, (f.tr + 0.92) * cell, cell, { r: 0.13, vx: side * 0.9, vy: -0.3, dur: 0.4 });
+      if (f.tr < N - 1) kick({ r: f.tr, c: f.tc, amp: 1.4 });
+      continue;
+    }
+    const u = cell / 32;
+    drawTile(ctx, f.m, f.tc * cell, Math.round(((f.fr + (f.tr - f.fr) * t * t) * cell) / u) * u, cell, rock, now, f.fr * N + f.fc, false);
   }
 }
 
@@ -181,14 +325,14 @@ export function spawnLineSweep(rows = [], cols = [], cell) {
 export function spawnComboBorder(lines, rect, rows = [], cols = [], cell = 44) {
   if (!rect || lines < 2) return;
   const col = COMBO_LOOK[Math.min(5, lines)] || COMBO_LOOK[2];
-  const dur = isReduce() ? 0.45 : 1.05;
+  const dur = isReduce() ? 0.45 : 0.85 + lines * 0.12;
   comboBorders.push({ lines, col, rect: { left: rect.left, top: rect.top, width: rect.width, height: rect.height }, age: 0, dur });
   if (!isReduce()) {
-    const nSparks = lines >= 3 ? 3 : 2;
+    const nSparks = Math.min(5, lines);
     const spawnSparks = (px, py) => {
       for (let i = 0; i < nSparks; i++) {
         const a = Math.random() * Math.PI * 2;
-        const sp = 55 + Math.random() * 145;
+        const sp = (55 + Math.random() * 145) * (1 + (lines - 2) * 0.25);
         particles.push({
           x: px,
           y: py,
@@ -207,15 +351,23 @@ export function spawnComboBorder(lines, rect, rows = [], cols = [], cell = 44) {
 }
 
 // Chunks of the block's own picture that hop, tumble, fall and fade, plus a little dust.
-function spawnRubble(r, c, mat, rock, cell) {
+function spawnRubble(r, c, mat, rock, cell, power = 1, from = null) {
   const M = MATS[mat];
   const tex = spriteImg(M?.kind === 'base' ? mat : rock);
   const cols = M?.fx || ['#E2E8F0', '#94A3B8'];
   const u = cell / 44;
-  for (let i = 0; i < 9; i++) {
+  const p = power - 1;
+  const k = 1 + p * 0.28;
+  let ox = 0, oy = 0;
+  if (from) {
+    const dx = c - from.c, dy = r - from.r, d = Math.hypot(dx, dy) || 1;
+    ox = (dx / d) * 210 * u;
+    oy = (dy / d) * 170 * u - 60 * u;
+  }
+  const n = Math.min(9 + p * 3, 640 - rubble.length);
+  for (let i = 0; i < n; i++) {
     const gx = i % 3;
-    const gy = Math.floor(i / 3);
-    const size = cell * (0.17 + Math.random() * 0.15);
+    const gy = Math.floor(i / 3) % 3;
     rubble.push({
       tex,
       col: cols[i % cols.length],
@@ -223,29 +375,30 @@ function spawnRubble(r, c, mat, rock, cell) {
       sy: gy * 10 + 1,
       x: (c + (gx + 0.5) / 3) * cell,
       y: (r + (gy + 0.5) / 3) * cell,
-      vx: ((gx - 1) * 46 + (Math.random() - 0.5) * 70) * u,
-      vy: (-70 - Math.random() * 90 + gy * 26) * u,
+      vx: ((gx - 1) * 46 + (Math.random() - 0.5) * 70) * u * k + ox * (0.5 + Math.random() * 0.8),
+      vy: (-70 - Math.random() * 90 + gy * 26) * u * k + oy * (0.5 + Math.random() * 0.8),
       g: 820 * u,
       rot: (Math.random() - 0.5) * 0.8,
-      vr: (Math.random() - 0.5) * 9,
-      size,
+      vr: (Math.random() - 0.5) * 9 * k,
+      size: cell * (i < 9 ? 0.17 + Math.random() * (0.15 + p * 0.03) : 0.09 + Math.random() * 0.08),
       age: 0,
-      dur: 0.62 + Math.random() * 0.26,
+      dur: 0.62 + Math.random() * 0.26 + p * 0.07,
     });
   }
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < 4 + p * 2; i++) {
     particles.push({
       x: (c + Math.random()) * cell,
       y: (r + Math.random()) * cell,
-      vx: (Math.random() - 0.5) * 150 * u,
-      vy: (-30 - Math.random() * 90) * u,
+      vx: (Math.random() - 0.5) * 150 * u * k,
+      vy: (-30 - Math.random() * 90) * u * k,
       size: Math.max(2, cell * 0.07),
       col: cols[i % cols.length],
       age: 0,
       dur: 0.4 + Math.random() * 0.2,
     });
   }
-  flashes.push({ r, c, age: 0, dur: 0.12 });
+  if (p && Math.random() < 0.35 + p * 0.15) spawnSmoke((c + Math.random()) * cell, (r + 0.6) * cell, cell, { r: 0.16 + p * 0.05, vx: Math.random() - 0.5, vy: -0.4 - Math.random() * 0.5, dur: 0.6 + p * 0.16, delay: 0.06, a: 0.34 });
+  flashes.push({ r, c, age: 0, dur: 0.12 + p * 0.02 });
 }
 
 export function spawnScreenRing(x, y, col, maxR, dur = 0.42) {
@@ -278,8 +431,9 @@ export function spawnOreArc(resKey, matKey, x0, y0, delay = 0, onLand = null, op
     dur,
     glow,
     onLand,
-    pop: opts.gemPop && !isReduce() ? GEM_POP_S : 0,
+    pop: isReduce() ? 0 : opts.gemPop ? GEM_POP_S : opts.rest || 0,
     popSize: opts.popSize || 40,
+    gem: !!opts.gemPop,
     landed: false,
   });
 }
@@ -289,9 +443,9 @@ export function spawnFloatText(x, y, text, col = '#FEF08A', dur = 1.0) {
 }
 
 export function spawnBlastWave(x, y, cell) {
-  spawnScreenRing(x, y, '#FEF08A', cell * 1.8, 0.28);
-  spawnScreenRing(x, y, '#F59E0B', cell * 2.8, 0.42);
-  spawnScreenRing(x, y, '#EA580C', cell * 3.6, 0.55);
+  spawnScreenRing(x, y, '#FFF6B8', cell * 2, 0.3);
+  spawnScreenRing(x, y, '#FFD23F', cell * 3.4, 0.48);
+  spawnScreenRing(x, y, '#FF6A1F', cell * 5, 0.65);
 }
 
 export function spawnProtectionShield(x, y, boardWidth) {
@@ -314,11 +468,15 @@ export function spawnAllClearWave(x, y, boardWidth, rect = null, cell = 44) {
 
 // Anything still moving? The render loop rests when this is false.
 export function effectsActive() {
-  return cracks.length + rubble.length + particles.length + flashes.length + settles.length + lineSweeps.length
+  return hold + jolt.dur + acts.length + cues.length + kicks.length + falls.length + sparks.length + smoke.length + cracks.length + rubble.length + particles.length + flashes.length + settles.length + lineSweeps.length
     + comboBorders.length + allClearWaves.length + flyers.length + rings.length + banners.length > 0;
 }
 
 export function clearEffects() {
+  hold = 0;
+  jolt.dur = 0;
+  if (shook[0] || shook[1]) { shook = [1, 0]; stepShake(0); }
+  for (const list of [acts, cues, kicks, falls, sparks, smoke]) list.length = 0;
   particles.length = 0;
   flashes.length = 0;
   settles.length = 0;
@@ -408,6 +566,41 @@ export function drawBoardFx(ctx, cell, bs, dt) {
   }
 }
 
+function drawSmoke(ctx, cell, dt) {
+  const s = (cell / 32) * 2;
+  for (let i = smoke.length - 1; i >= 0; i--) {
+    const p = smoke[i];
+    p.age += dt;
+    if (p.age < 0) continue;
+    if (p.age >= p.dur) { smoke.splice(i, 1); continue; }
+    const t = p.age / p.dur;
+    p.x += p.vx * dt * (1 - t);
+    p.y += p.vy * dt;
+    ctx.fillStyle = p.col;
+    ctx.globalAlpha = Math.ceil((1 - t) * 4) / 4 * p.a;
+    pixelDisc(ctx, p.x, p.y, p.r * (0.6 + 0.9 * easeOut(t)), s);
+  }
+  ctx.globalAlpha = 1;
+}
+
+const HOT = ['#fffbe6', '#ffe27a', '#ffb02e', '#f0641e', '#a8301a'];
+const COOL = ['#ffffff', '#e8ecf2', '#ffe27a', '#ffb02e', '#8a705a'];
+function drawSparks(ctx, dt) {
+  for (let i = sparks.length - 1; i >= 0; i--) {
+    const p = sparks[i];
+    p.age += dt;
+    if (p.age >= p.dur) { sparks.splice(i, 1); continue; }
+    const t = p.age / p.dur, drag = Math.pow(0.12, dt);
+    p.vx *= drag;
+    p.vy = p.vy * drag + p.g * dt;
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+    const z = Math.max(2, p.size * (1 - t * 0.6));
+    ctx.fillStyle = (p.cool ? COOL : HOT)[Math.min(4, Math.floor(t * 5))];
+    ctx.fillRect(Math.round(p.x - z / 2), Math.round(p.y - z / 2), Math.round(z), Math.round(z));
+  }
+}
+
 // Mined ore always lands in the Mine Cart; Camp's totals only change when the board is banked.
 function cartTarget() {
   const pt = cartTargetProvider?.();
@@ -441,6 +634,16 @@ function drawGemPop(ctx, f, t) {
   ctx.restore();
 }
 
+// Ore lying where it was blown free, until it flies
+function drawRest(ctx, f) {
+  const px = unit(), hop = f.age < 0.18 ? Math.round(Math.sin((f.age / 0.18) * Math.PI) * 7) * px : 0;
+  ctx.save();
+  ctx.imageSmoothingEnabled = false;
+  pixelGlow(ctx, f.x0, f.y0, f.startSize * 0.6, f.glow, 0.7);
+  ctx.drawImage(f.img, Math.round(f.x0 - f.startSize / 2), Math.round(f.y0 - f.startSize / 2 - hop), Math.round(f.startSize), Math.round(f.startSize));
+  ctx.restore();
+}
+
 // Draw full-viewport overlay FX (flying ore arcs, shockwave rings, floating text)
 export function drawOverlayFx(fxCanvas, dpr, dt) {
   const w = window.innerWidth;
@@ -458,6 +661,19 @@ export function drawOverlayFx(fxCanvas, dpr, dt) {
   const ctx = fxCanvas.getContext('2d');
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, w, h);
+
+  // Whatever is happening on the board that may spill over its edge
+  if (acts.length + sparks.length + smoke.length) {
+    const cell = document.getElementById('boardCanvas').getBoundingClientRect().width / N;
+    const [ox, oy] = onScreen(-0.5, -0.5, cell);
+    ctx.save();
+    ctx.translate(ox + shook[0], oy + shook[1]);
+    ctx.imageSmoothingEnabled = false;
+    drawSmoke(ctx, cell, dt);
+    drawActs(ctx, 'over', cell);
+    drawSparks(ctx, dt);
+    ctx.restore();
+  }
 
   // Glowing board border for multi-line combos (DOUBLE/TRIPLE/QUAD/MEGA)
   for (let i = comboBorders.length - 1; i >= 0; i--) {
@@ -527,7 +743,11 @@ export function drawOverlayFx(fxCanvas, dpr, dt) {
     const f = flyers[i];
     f.age += dt;
     if (f.age < 0) continue;
-    if (f.pop && f.age < f.pop) { drawGemPop(ctx, f, f.age / f.pop); continue; }
+    if (f.pop && f.age < f.pop) {
+      if (f.gem) drawGemPop(ctx, f, f.age / f.pop);
+      else drawRest(ctx, f);
+      continue;
+    }
     const t = (f.age - f.pop) / f.dur;
     if (t >= 1) {
       if (!f.landed) {
