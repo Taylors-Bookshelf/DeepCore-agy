@@ -25,6 +25,7 @@ import { createMapController } from './ui/map.js';
 import { createCraftController } from './ui/craft.js';
 import { createDailyController } from './ui/daily.js';
 import { createFossilController } from './ui/fossils.js';
+import { createPuzzleController } from './ui/puzzles.js';
 import { createChestController } from './ui/chest.js';
 import { createScreensController, installDialogLightDismissFallback } from './ui/screens.js';
 import { clearToast } from './ui/onboarding.js';
@@ -104,6 +105,7 @@ async function boot() {
   let dailyCtrl = null;
   let fossilCtrl = null;
   let chestCtrl = null;
+  let puzzleCtrl = null;
 
   const nav = {
     showScreen(which) {
@@ -116,6 +118,7 @@ async function boot() {
       document.getElementById('screenMap').hidden = which !== 'map';
       document.getElementById('screenCraft').hidden = which !== 'craft';
       document.getElementById('screenCore').hidden = which !== 'core';
+      document.getElementById('screenPuzzles').hidden = which !== 'puzzles';
       const soundPop = document.getElementById('soundPop');
       if (soundPop) soundPop.hidden = true;
       analytics.track('screen_view', { screen: which });
@@ -145,6 +148,9 @@ async function boot() {
     },
     openFossils(id) {
       fossilCtrl.open(id);
+    },
+    openPuzzles(id, day) {
+      puzzleCtrl.open(id, day);
     },
     openChest(title, reward) {
       return chestCtrl.open(title, reward);
@@ -179,6 +185,7 @@ async function boot() {
   dailyCtrl = createDailyController(nav);
   fossilCtrl = createFossilController(nav);
   chestCtrl = createChestController();
+  puzzleCtrl = createPuzzleController(nav);
 
   watchViewport(() => { updateOrientationLock(); measure(); boardCtrl.settle(); });
   window.addEventListener('pagehide', () => {
@@ -221,7 +228,7 @@ async function boot() {
       'Got it', null
     );
   } else if (saveFailed) warnSaveFailed();
-  else dailyCtrl.followLink();
+  else if (!dailyCtrl.followLink()) puzzleCtrl.followLink();
   // Ask the browser not to clear the save when space runs low (iPhones clear unused sites after a while).
   if (G.life.warmupDone) navigator.storage?.persist?.().catch(() => {});
 
@@ -254,6 +261,8 @@ async function boot() {
         resumeSaved: () => { const sb = getSavedBoard(); if (!sb) return null; restoreSavedBoard(sb); boardCtrl.resumeCurrentBoard(); return G.board; },
         startDaily: (day, opts) => { nav.playDaily(day, opts); return G.board; },
         openDaily: (day, run) => nav.openDaily(day, run),
+        openPuzzles: (id, day) => nav.openPuzzles(id, day),
+        puzzles: puzzleCtrl,
         place: (slot, r, c) => boardCtrl.handlePiecePlace(slot, r, c),
         dropChunk: (chunk, r, c) => boardCtrl.dropChunk(chunk, r, c),
         chunks: () => boardCtrl.chunks(),

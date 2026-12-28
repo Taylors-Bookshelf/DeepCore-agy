@@ -182,6 +182,48 @@ body, body [data-u] {
 .home-ver { color: var(--tan); }
 .home-glint { position: absolute; width: 0; height: 0; }
 
+/* ---------- Daily puzzles. Places come from measure() in ui/puzzles.js ---------- */
+.pz-stage { position: absolute; }
+.pz-field { position: absolute; left: 0; top: 0; touch-action: none; }
+.pz-top { position: absolute; z-index: var(--z-parts); display: flex; gap: calc(var(--u) * 4); }
+.pz-top .board-sign { flex: 1; min-width: 0; height: calc(var(--u) * 34); }
+.pz-top .board-sign .sign-t { margin-top: calc(var(--u) * -4); }
+.pz-top .board-sign span { margin-top: calc(var(--u) * -1.5); }
+.pz-hud { position: absolute; z-index: var(--z-parts); display: flex; padding: 0 calc(var(--u) * 4); pointer-events: none; }
+.pz-cell { flex: 1; display: flex; align-items: center; justify-content: center; gap: calc(var(--u) * 4); min-width: 0; white-space: nowrap; color: var(--tan); }
+.pz-cell b { color: var(--gold); }
+.pz-cell .bar { flex: 0 1 calc(var(--u) * 40); }
+.pz-cell.low .bar i { background: var(--warn); }
+.pz-tools { position: absolute; z-index: var(--z-parts); }
+.pz-tools .px-btn { flex-wrap: nowrap; gap: calc(var(--u) * 5); padding-left: calc(var(--u) * 4); padding-right: calc(var(--u) * 4); }
+.pz-tools b { color: var(--gold); }
+.pz-tools .dim { color: var(--tan); }
+.pz-tools .dim .pix { filter: brightness(0.5) saturate(0.4); }
+.pz-tools .active { color: var(--gold); }
+.pz-tiles { position: absolute; z-index: var(--z-parts); display: grid; grid-template-columns: 1fr 1fr; gap: calc(var(--u) * 5); overflow: hidden auto; scrollbar-width: none; }
+.pz-tiles::-webkit-scrollbar { display: none; }
+.pz-tiles.in-row { grid-template-columns: repeat(4, 1fr); }
+.pz-tile { display: flex; flex-direction: column; min-width: 0; padding: calc(var(--u) * 11) calc(var(--u) * 11) calc(var(--u) * 12); text-align: left; }
+.pz-tile:active { transform: translateY(calc(var(--u) * 2)); }
+.pz-shot { display: block; margin-bottom: calc(var(--u) * 1); padding: calc(var(--u) * 2); }
+.pz-shot .px:not(.skin) { display: block; width: 100%; height: auto; }
+.pz-tile .sign-t { margin: 0 calc(var(--u) * -5) calc(var(--u) * -2) calc(var(--u) * -1); white-space: nowrap; font-size: calc(var(--u) * 9); }
+.pz-note { grid-column: 1 / -1; padding: calc(var(--u) * 6) calc(var(--u) * 14) calc(var(--u) * 7); text-align: center; color: var(--cream); }
+.pz-say { min-height: 2.4em; color: var(--tan); }
+.pz-foot, .pz-chest, .pz-run { display: flex; align-items: center; gap: calc(var(--u) * 4); }
+.pz-foot { justify-content: space-between; min-height: calc(var(--u) * 18); color: var(--gold); }
+.pz-flame { width: calc(var(--u) * 9); height: calc(var(--u) * 11); }
+.pz-chest { color: var(--tan); }
+#puzzleDialog .res-stars { margin-bottom: calc(var(--u) * -18); }
+.pz-goals { display: grid; grid-template-columns: repeat(3, 1fr); margin: calc(var(--u) * -2) calc(var(--u) * -10) 0; padding: 0; list-style: none; color: var(--tan); }
+.pz-goals .got { color: var(--gold); }
+.pz-rungs { display: grid; grid-template-columns: repeat(4, 1fr); margin: calc(var(--u) * 3) calc(var(--u) * -2) 0; padding: 0; list-style: none; color: var(--tan); line-height: 1.1; }
+.pz-rungs li { display: grid; justify-items: center; align-content: start; }
+.pz-rungs .next b { color: var(--gold); }
+.pz-rungs b { color: var(--cream); }
+.pz-rungs .got, .pz-rungs .got b { color: var(--dim); }
+.pz-next { margin: calc(var(--u) * 2) 0 calc(var(--u) * 3); color: var(--gold); }
+
 /* ---------- Board. Places come from boardLayout() in px/view.js ---------- */
 .board-layout > *, .craft-col > * { position: absolute; }
 .board-sign { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; white-space: nowrap; }
@@ -470,7 +512,7 @@ body, body [data-u] {
 .chest-gear b { display: block; color: var(--gold); }
 .result-card .haul { margin: calc(var(--u) * 5) 0; }
 .day-note { padding: 0 calc(var(--u) * 8); }
-.day-rival, #homeDailyNote, #homeFossilNote { color: var(--gold); }
+.day-rival, #homeDailyNote, #homeFossilNote, #homePuzzleNote { color: var(--gold); }
 .day-tally { width: 100%; margin: calc(var(--u) * 2) 0 calc(var(--u) * 6); border-collapse: collapse; }
 .day-tally th { font-weight: inherit; }
 .day-tally thead th { color: var(--tan); }

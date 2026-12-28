@@ -740,6 +740,31 @@ export function claimFossil(id) {
   return reward;
 }
 
+// ---- Daily puzzles ----
+// Each keeps its own streak on the same ladder. What you find in one stays there: only the chests go to camp
+export const puzzleResult = (id, day) => G.life.puzzles?.[id]?.results?.[day] || null;
+export const puzzleStreak = (id) => streakNow(G.life.puzzles?.[id], todayKey());
+export function finishPuzzle(id, day, { score, stars, says, counts }) {
+  const out = { counts: counts && !puzzleResult(id, day), streak: 0, reward: null };
+  if (out.counts) {
+    const all = (G.life.puzzles ||= {}), p = (all[id] ||= { streak: { cur: 0, best: 0, last: '' }, results: {} });
+    p.results[day] = { score, stars, says };
+    Object.keys(p.results).sort().slice(0, -60).forEach((k) => delete p.results[k]);
+    touchStreak(p, day);
+    touchStreak(G.life, day);
+    out.streak = p.streak.cur;
+    out.reward = giveRung(rungFor(p.streak.cur));
+    saveProfile();
+    saveBackup();
+  }
+  analytics.track('puzzle_done', { id, day, score, stars, practice: !out.counts, streak: out.streak, chest: out.reward?.chest || '' });
+  return out;
+}
+export function setPuzzleRival(rival) {
+  (G.life.puzzles ||= {}).rival = rival;
+  saveLife();
+}
+
 export function leaveDaily() {
   if (G.board?.daily) G.board = null;
 }
