@@ -25,9 +25,16 @@ let count = 0;
 
 async function test(name, fn) {
   if (!name.includes(ONLY) || count++ % parts !== part - 1) return;
-  try { await fn(); console.log(`  ✓ ${name}`); passed++; } catch (err) { console.error(`  ✗ ${name}\n    ${err.message}`); failed++; }
+  try { await fn(); console.log(`  ✓ ${name}`); passed++; } catch (err) {
+    console.error(`  ✗ ${name}\n    ${err.message}`);
+    failed++;
+    // What the page felt, up to half a second after the failure: a press that came late shows up here
+    await new Promise((r) => setTimeout(r, 500));
+    console.error(await lastPage?.evaluate(() => `    failed about ${Math.round(performance.now() - 500)} ms in; slowest frame ${Math.round(window.__slow)} ms; presses: ${window.__felt.slice(-24).join(', ')}`).catch(() => ''));
+  }
 }
 
+let lastPage = null;
 async function setSize(page, w, h) {
   await page.send('Emulation.setDeviceMetricsOverride', {
     width: w, height: h, deviceScaleFactor: 2, mobile: true, screenWidth: w, screenHeight: h,
@@ -45,6 +52,13 @@ async function open(w, h, before = null) {
   await ready();
   page.again = async () => { await page.reload({ waitUntil: 'networkidle' }); await ready(); };
   if (before) { await page.evaluate(before); await page.again(); }
+  lastPage = page;
+  await page.evaluate(() => {
+    window.__felt = []; window.__slow = 0;
+    for (const n of ['pointerdown', 'pointerup', 'pointercancel', 'click']) window.addEventListener(n, (e) => window.__felt.push(`${n} ${e.target.id || e.target.closest?.('[id]')?.id || e.target.tagName} ${Math.round(e.timeStamp)}/${Math.round(performance.now())}`), true);
+    let was = performance.now();
+    requestAnimationFrame(function f() { const n = performance.now(); window.__slow = Math.max(window.__slow, n - was); was = n; requestAnimationFrame(f); });
+  });
   const touch = (type, pts) => page.send('Input.dispatchTouchEvent', { type, touchPoints: pts });
   page.center = (sel) => page.evaluate((s) => {
     const r = document.querySelector(s).getBoundingClientRect();
