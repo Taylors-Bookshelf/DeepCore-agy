@@ -78,6 +78,7 @@ export const MATS = {
   blast:        { name: 'Blast Charge',    kind: 'equip',   drop: null, fx: ['#FDE047', '#F97316'] },
   sledgehammer: { name: 'Sledgehammer',    kind: 'equip',   drop: null, fx: ['#FDE047', '#93C5FD'] },
   extractor:    { name: 'Matter Extractor',kind: 'equip',   drop: null, fx: ['#D8B4FE', '#67E8F9'] },
+  puffs:        { name: 'Bag of Cheesy Puffs', kind: 'equip', drop: null, fx: ['#FFAC34', '#C2520C'] },
   rescue:       { name: 'Potion of Protection', kind: 'potion', drop: null, fx: ['#FDA4AF', '#FFE4E6'] },
   luck:         { name: 'Potion of Fortune',    kind: 'potion', drop: null, fx: ['#86EFAC', '#FEF08A'] },
   sight:        { name: 'Potion of Sight',      kind: 'potion', drop: null, fx: ['#93C5FD', '#E0F2FE'] },
@@ -210,6 +211,7 @@ export const PRISM_KEY = {
 export const toolNeeded = (z) => Math.min(z, TOOLS.length - 1);
 
 export const FOSSIL_BONE = [6, 10];
+export const FOSSIL_SPARE = 4; // extra bone when you already have that piece
 export const TREASURE = [
   ['iron', 5, 9, 0.34, 0.20],
   ['gold', 4, 7, 0.30, 0.24],
@@ -243,10 +245,19 @@ export function specialHaul(m, zi, rnd = Math.random) {
   };
 }
 
+// ---- The daily dig's streak: [days in a row, layer whose rock you dig] ----
+export const MIN_STREAK_ROCK = 1;
+export const STREAK_ROCK = [[3, 2], [7, 3], [11, 4], [16, 5], [21, 6]];
+
 export const POTION_MOVES = 15;
 export const GRAVITY_CHANCE = 0.25;
-export const ROTATE_STREAK = 6; // Charge needed for one Rotate (a clear adds 1; streak or multi-line clears add 2)
-export const HINT_COSTS = [5, 10, 20];
+export const ROTATE_STREAK = 8; // Charge needed for one free Rotate (a clear adds 1; streak or multi-line clears add 2)
+// Paid from the board's own score, but never from a star already earned
+export const ROTATE_COST = 150;
+export const HINT_COST = 100;
+export const DAILY_ROTATE_COST = 40; // the daily dig is scored out of 1,000
+export const DAILY_HINT_COST = 25;
+export const HINT_WAIT_S = 15; // seconds after a placement before a hint is ready
 
 // Complete craft set (Confirmed Decision: all 4 equipment + all 4 potions + Workbench + Brewing Table + Prism Key)
 export const RECIPES = [
@@ -273,6 +284,11 @@ export const RECIPES = [
     cost: { coal: 18, copper: 8, iron: 4, ruby: 4, emerald: 1 },
     short: 'Pulls in a cluster of finds',
     desc: 'Pulls a connected cluster of ore, gems and finds into your cart.',
+  },
+  {
+    m: 'puffs', kind: 'equip', cost: {}, max: 1, // free, but one bag at a time and one per board
+    short: 'Move one chunk of rock',
+    desc: 'Sticky fingers! The rock splits into chunks. Pick up any one and put it down wherever it fits.',
   },
   {
     m: 'rescue', kind: 'potion',

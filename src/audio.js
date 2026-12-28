@@ -719,6 +719,11 @@ export const SND = {
   notice: () => cry(19, 0, 0.04),
   coal: (q = 0) => wood(pn(8 + Math.min(q, 6)), 0, 0.055),
   hint: () => cry(24, 0, 0.045),
+  // Cheesy puffs: a crackling bag, and a crunch each time sticky fingers take hold
+  puffOpen: () => { for (let j = 0; j < 9; j++) noiseHit(j * 0.035 + Math.random() * 0.02, 0.05, 0.03, (x) => Math.pow(1 - x, 2), (c) => [bq(c, 'highpass', 2600 + Math.random() * 1800)]); thump(0.3, 0.05, 120); },
+  puffGrab: () => { for (let j = 0; j < 3; j++) noiseHit(j * 0.03, 0.07, 0.035, (x) => Math.pow(1 - x, 3), (c) => [bq(c, 'bandpass', 1500 + j * 500, 1.4)]); },
+  // A chisel on stone: three strikes, the last one through
+  chip: (n = 1) => { tnk(9 + n * 2, 0, 0.05); stone(jit(n * 2 - 6, 0.3), 0.01, 0.07); if (n > 2) stone(jit(-7, 0.3), 0.08, 0.06); },
   nudge: () => { stone(0, 0, 0.06); stone(0, 0.12, 0.06); },
   vol: () => mar(12, 0, 0.11),
   core: () => [-5, 0, 4, 7].forEach((s, j) => cry(s, j * 0.4, 0.05)),

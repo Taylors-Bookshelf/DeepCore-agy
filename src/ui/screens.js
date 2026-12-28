@@ -2,14 +2,14 @@
 // Implements Modern Web Guidance native <dialog> light-dismiss fallback for Safari.
 
 import {
-  CORE_IDX, DROPS, FRAG_BONUS, FRAG_MAX, MATS, PRISM_KEY,
-  RECIPES, SCORE, TOOLS, WORKSHOP, ZONES, boardTag, modifierFor, zoneOfIdx,
+  CORE_IDX, DROPS, FRAG_BONUS, FRAG_MAX, HINT_COST, HINT_WAIT_S, MATS, PRISM_KEY,
+  RECIPES, ROTATE_COST, SCORE, TOOLS, WORKSHOP, ZONES, boardTag, modifierFor, zoneOfIdx,
 } from '../data.js';
 import { LOG, decodeSave, discovered, encodeSave, streakNow } from '../meta.js';
 import { spriteImg, spriteKeyFor } from '../assets.js';
 import {
-  G, completeAncientCore, currentZone, frontier, getSavedBoard, isUnlocked, nextGoal, restoreSavedBoard,
-  runStarsEarned, runTotalScore, saveProfile, saveRun, saveSettings,
+  G, completeAncientCore, currentZone, dailyResult, fossilRewards, frontier, getSavedBoard, getSavedDaily, isUnlocked, nextGoal, restoreSavedBoard,
+  runStarsEarned, runTotalScore, saveProfile, saveRun, saveSettings, todayKey,
 } from '../state.js';
 import { K_BOARD, K_LIFE, K_PROFILE, K_RUN, K_SETTINGS, clearAllGameStorage, lsDel, lsGet, lsSet, setSuppressWrites } from '../save.js';
 import { SND, setMusicHold, unlockAudio } from '../audio.js';
@@ -18,6 +18,8 @@ import { clearToast, showToast } from './onboarding.js';
 import { pic } from './render.js';
 import { paintFlame } from './px/board.js';
 import { paintHome } from './px/home.js';
+import { PERFECT } from '../daily.js';
+import { CHESTS, LADDER } from '../rewards.js';
 import { fitCanvas, put, readView, setUnit, unitOf } from './px/view.js';
 import { redress, syncLevers } from './px/skins.js';
 import { picUrl } from './px/engine.js';
@@ -129,6 +131,14 @@ export function createScreensController(nav) {
       mapBtn.hidden = true;
     }
 
+    const dug = dailyResult(todayKey());
+    document.getElementById('homeDailyBtn').hidden = !G.life.warmupDone && !dug && !G.life.daily.rival;
+    const gifts = fossilRewards();
+    document.getElementById('homeFossilBtn').hidden = !Object.keys(G.life.fossils || {}).length && !G.life.warmupDone;
+    document.getElementById('homeFossilBtn').classList.toggle('gift', gifts > 0);
+    document.getElementById('homeFossilNote').textContent = gifts ? 'Reward!' : '';
+    document.getElementById('homeDailyNote').textContent = dug ? dug.score.toLocaleString() : getSavedDaily() ? 'Half way' : 'New';
+
     renderGoal();
 
     const mod = modifierFor(G.run.day);
@@ -220,6 +230,8 @@ export function createScreensController(nav) {
     }
   });
 
+  document.getElementById('homeDailyBtn').addEventListener('click', () => nav.openDaily());
+  document.getElementById('homeFossilBtn').addEventListener('click', () => nav.openFossils());
   document.getElementById('homeMapBtn').addEventListener('click', () => nav.openMap());
   document.getElementById('homeGoal').addEventListener('click', () => nav.openCraft());
   document.getElementById('homeSettingsBtn').addEventListener('click', openSettings);
@@ -364,7 +376,7 @@ export function createScreensController(nav) {
       btn.classList.toggle('active', on);
       btn.setAttribute('aria-checked', String(on));
     });
-    const midBoard = !!getSavedBoard() && (G.board?.diff || getSavedBoard()?.diff) !== diff;
+    const midBoard = !!getSavedBoard() && getSavedBoard()?.diff !== diff;
     document.getElementById('diffNote').textContent = DIFF_NOTES[diff] + (midBoard ? ' Starts on your next board.' : '');
     document.getElementById('reduceMotionToggle').checked = !!G.settings.reduce;
     document.getElementById('largeTextToggle').checked = !!G.settings.large;
@@ -519,11 +531,19 @@ export function createScreensController(nav) {
       </div>
       <div class="guide-card">
         ${pic('icon_reroll', 32)}
-        <div><strong>Rotate a piece</strong><p>Clearing lines charges Rotate; streaks charge it faster. When the arrows glow, tap them to turn that piece one quarter clockwise. Each full charge is one turn.</p></div>
+        <div><strong>Rotate a piece</strong><p>Clearing lines charges Rotate; streaks charge it faster. When the arrows glow, tap one to turn that piece a quarter turn for free. Can't wait? Pay ${ROTATE_COST} points.</p></div>
       </div>
       <div class="guide-card">
         ${pic('hud_hint', 32)}
-        <div><strong>Hints</strong><p>Stuck on a tight board? Tap Hint to highlight the best move. Hints cost 5, 10, then 20 coal per board.</p></div>
+        <div><strong>Hints</strong><p>Stuck? Tap Hint and the best move glows. One is ready ${HINT_WAIT_S} seconds after each piece you place, and costs ${HINT_COST} points. Paying never takes a star you have earned.</p></div>
+      </div>
+
+      <h3 class="guide-sec-h sign-t">Daily dig</h3>
+      <div class="guide-card">
+        <p>One board a day with 30 pieces, the same for everyone, and one kind of ore for each day of the week. Belts and boosts stay at camp, and your first try is the one that counts.</p>
+        <p>You are scored out of ${PERFECT.toLocaleString()}. That is a perfect dig, with every block cleared, and there is always a way to do it. Ore counts three times as much as rock. Three stars takes 900.</p>
+        <p>A longer streak digs through deeper rock, and earns chests:</p>
+        <ul class="guide-ladder">${LADDER.map((r) => `<li><b>${r.day} days</b> ${CHESTS[r.chest].name}: ${CHESTS[r.chest].says.toLowerCase()}${r.gear ? ', plus a free item for your belt. The same again every 10 days' : ''}</li>`).join('')}</ul>
       </div>
 
       <h3 class="guide-sec-h sign-t">Scoring</h3>
@@ -537,7 +557,7 @@ export function createScreensController(nav) {
           <div><span>Empty board</span><strong>+5% of 3 stars</strong></div>
         </div>
         <p class="score-streak-line">Consecutive clears build a streak (+${SCORE.streakStep} per step, up to +${SCORE.streakMax}).</p>
-        <p class="score-zero-rule">Specials and potions never add or subtract points.</p>
+        <p class="score-zero-rule">Tools and potions never score points. The one exception is a line you finish with Sticky Fingers.</p>
       </div>
     `,
     Gear: () => `
@@ -561,7 +581,7 @@ export function createScreensController(nav) {
       <h3 class="guide-sec-h sign-t">Rare finds</h3>
       <div class="guide-card">
         ${pic('icon_fossil', 32)}
-        <div><strong>Fossil</strong><p>Twinkles gold in the rock. Clear its line or blast it to collect 6–10 Bone for deep-layer potions.</p></div>
+        <div><strong>Fossil</strong><p>Twinkles gold in the rock. Clear its line or blast it, then chisel out a piece of a skeleton and 6–10 Bone. A piece you already have gives extra Bone. Your skeletons are in Fossil finds, on the home screen. Finish one for a reward.</p></div>
       </div>
       <div class="guide-card">
         ${pic('icon_treasure', 32)}
@@ -579,7 +599,7 @@ export function createScreensController(nav) {
       </div>
       <div class="guide-card">
         ${pic('ore_coal', 32)}
-        <div><strong>Coal</strong><p>Found in every cavern layer. Also pays for hints.${usesOf('coal')}</p></div>
+        <div><strong>Coal</strong><p>Found in every cavern layer.${usesOf('coal')}</p></div>
       </div>
       <div class="guide-card">
         ${pic('ore_copper', 32)}

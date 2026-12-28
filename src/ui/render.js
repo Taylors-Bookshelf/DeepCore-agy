@@ -103,6 +103,26 @@ function outlinePiece(ctx, p, ox, oy, s, t, color) {
   ctx.restore();
 }
 
+// Sticky Fingers: the rock split into chunks, each with a dark gap round it and a cheesy edge that glows in turn
+function drawChunks(ctx, chunks, lifted, cell, now, reduce) {
+  const { u } = metrics;
+  chunks.forEach((p, i) => {
+    if (p === lifted) return;
+    const own = new Set(p.cells.map(([r, c]) => `${r},${c}`)), pu = reduce ? 0.8 : 0.62 + 0.38 * Math.sin(now / 240 + i * 1.7);
+    for (const [t0, t, color] of [[0, 3, '#160a09'], [3, 1, `rgba(255, 172, 52, ${pu.toFixed(2)})`]]) {
+      ctx.fillStyle = color;
+      p.cells.forEach(([r, c]) => {
+        const x = (p.c0 + c) * cell, y = (p.r0 + r) * cell, a = t0 * u, d = t * u, has = (j, k) => own.has(`${r + j},${c + k}`);
+        const up = has(-1, 0), dn = has(1, 0), lf = has(0, -1), rt = has(0, 1), l = lf ? 0 : a, w = cell - l - (rt ? 0 : a), q = up ? 0 : a, h = cell - q - (dn ? 0 : a);
+        if (!up) ctx.fillRect(x + l, y + a, w, d);
+        if (!dn) ctx.fillRect(x + l, y + cell - a - d, w, d);
+        if (!lf) ctx.fillRect(x + a, y + q, d, h);
+        if (!rt) ctx.fillRect(x + cell - a - d, y + q, d, h);
+      });
+    }
+  });
+}
+
 export function renderBoardFrame(canvas, now, dt, overlayState) {
   const b = G.board;
   if (!b) return;
@@ -115,24 +135,27 @@ export function renderBoardFrame(canvas, now, dt, overlayState) {
   const rock = b.def.rock;
   const reduce = !!G.settings.reduce;
   const pv = overlayState.piecePreview;
-  const hl = pv ? previewLines(b.grid, pv.p, pv.r0, pv.c0) : new Set();
+  const grid = overlayState.lifted?.grid || b.grid; // a chunk in the hand has left the board
+  const hl = pv ? previewLines(grid, pv.p, pv.r0, pv.c0) : new Set();
 
   // Empty squares are holes into bare rock. Blocks sit on top and throw a shadow into them
   ctx.drawImage(pitFloor(), 0, 0, px, px);
   drawActs(ctx, 'ground', cell);
   for (let r = 0; r < N; r++) {
     for (let c = 0; c < N; c++) {
-      const m = isFalling(r, c) ? null : b.grid[r][c], [kx, ky] = m ? tileKick(r, c, cell) : [0, 0], x = c * cell + kx, y = r * cell + ky;
+      const m = isFalling(r, c) ? null : grid[r][c], [kx, ky] = m ? tileKick(r, c, cell) : [0, 0], x = c * cell + kx, y = r * cell + ky;
       if (m) {
         drawTile(ctx, m, x, y, cell, rock, now, r * N + c, reduce);
         if (hl.has(r * N + c)) { ctx.fillStyle = 'rgba(255, 233, 160, 0.34)'; ctx.fillRect(x, y, cell, cell); }
         continue;
       }
       ctx.fillStyle = 'rgba(8, 4, 7, 0.3)';
-      if (b.grid[r - 1]?.[c] && !isFalling(r - 1, c)) for (const t of [2, 4, 7]) ctx.fillRect(x, y, cell, t * u);
-      if (b.grid[r][c - 1] && !isFalling(r, c - 1)) for (const t of [1, 3]) ctx.fillRect(x, y, t * u, cell);
+      if (grid[r - 1]?.[c] && !isFalling(r - 1, c)) for (const t of [2, 4, 7]) ctx.fillRect(x, y, cell, t * u);
+      if (grid[r][c - 1] && !isFalling(r, c - 1)) for (const t of [1, 3]) ctx.fillRect(x, y, t * u, cell);
     }
   }
+
+  if (overlayState.chunks) drawChunks(ctx, overlayState.chunks, overlayState.lifted?.chunk, cell, now, reduce);
 
   // Cleared blocks cracking apart, before they turn to rubble
   drawCracks(ctx, cell, cell, dt, now, drawTile);
@@ -187,6 +210,8 @@ export function renderBoardFrame(canvas, now, dt, overlayState) {
       else zone(aim.k * cell, 0, cell, px, '255, 212, 96');
     } else if (aim.m === 'sledgehammer') {
       zone(hammerBand(aim.c)[0][1] * cell, 0, 3 * cell, px, '255, 212, 96');
+    } else if (aim.m === 'puffs') {
+      zone(0, 0, px, px, '255, 172, 52');
     } else if (aim.m === 'extractor') {
       extractorCluster(b.grid, aim.r, aim.c).forEach(([y, x]) => zone(x * cell, y * cell, cell, cell, '192, 132, 252'));
     }

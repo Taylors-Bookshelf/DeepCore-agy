@@ -91,7 +91,7 @@ try {
         const goalShown = shown(document.getElementById('homeGoal'));
         return { count: keys.length, bad, tones: tones.size, goldButtons, goalShown };
       });
-      assert.equal(info.count, 49, `Expected 49 sprites, found ${info.count}`);
+      assert.equal(info.count, 50, `Expected 50 sprites, found ${info.count}`);
       assert.deepEqual(info.bad, [], `Broken or unloaded sprites: ${info.bad.join(', ')}`);
       assert.ok(info.tones > 40, `Home must paint its scene, found only ${info.tones} tones`);
       assert.equal(info.goldButtons, 1, 'Home must show exactly one main button');
@@ -636,7 +636,7 @@ try {
         zeroRuleText: document.querySelector('#guideBody .score-zero-rule')?.textContent || '',
       }));
       assert.equal(guidePlayCheck.hasScoringBox, true, 'Field Guide Play tab must render Scoring in its own dedicated section');
-      assert.ok(guidePlayCheck.zeroRuleText.includes('never add or subtract points'));
+      assert.ok(guidePlayCheck.zeroRuleText.includes('never score points'));
       await page.click('#guideTabs button:nth-child(3)'); // Finds tab
       const guideFindsText = await page.evaluate(() => document.getElementById('guideBody').innerText);
       for (const item of ['Fossil', 'Buried Treasure', 'Branch', 'Bone', 'Coal', 'Copper', 'Iron', 'Gold', 'Pallasite Meteorite', 'Prism Ore', 'Ruby', 'Emerald', 'Diamond']) {

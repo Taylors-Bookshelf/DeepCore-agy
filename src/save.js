@@ -7,6 +7,7 @@ import { N, SHAPES } from './core.js';
 export const K_PROFILE = 'deepcore-agy-profile';
 export const K_RUN = 'deepcore-agy-run';
 export const K_BOARD = 'deepcore-agy-board';
+export const K_DAILY = 'deepcore-agy-daily'; // the daily dig keeps its own place, so it never replaces the board you left
 export const K_LIFE = 'deepcore-agy-life';
 export const K_SETTINGS = 'deepcore-agy-settings';
 
@@ -86,7 +87,9 @@ export function validBoardSave(b) {
     if (!Array.isArray(b.grid) || b.grid.length !== N || !b.grid.every((r) => Array.isArray(r) && r.length === N)) return false;
     if (!Array.isArray(b.pieces) || b.pieces.length !== 3) return false;
     // Atomic invariant: an active non-over non-reached saved board must never have an empty tray slot!
-    if (!b.over && !b.reached && b.pieces.some((p) => !p)) return false;
+    // (The daily dig runs out of pieces, so its last few slots may be.)
+    if (!b.daily && !b.over && !b.reached && b.pieces.some((p) => !p)) return false;
+    if (b.daily && !b.pieces.some(Boolean)) return false;
     const validPiece = (p) => !p || (
       Array.isArray(p.cells) &&
       Array.isArray(p.mats) &&
@@ -96,7 +99,7 @@ export function validBoardSave(b) {
     );
     if (!b.pieces.every(validPiece)) return false;
     if (!validPiece(b.nextPiece) || !validPiece(b.nextPiece2)) return false;
-    if (!Number.isInteger(b.idx) || b.idx < 0 || b.idx >= BOARD_COUNT) return false;
+    if (!Number.isInteger(b.idx) || b.idx < (b.daily ? -1 : 0) || b.idx >= BOARD_COUNT) return false;
     if (typeof b.score !== 'number' || Number.isNaN(b.score)) return false;
     return true;
   } catch {

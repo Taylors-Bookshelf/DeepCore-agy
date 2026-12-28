@@ -1,13 +1,13 @@
-// Multi-touch-safe drag controller for 3-Piece Tray AND Belt Equipment.
+// Multi-touch-safe drag controller for the tray, belt equipment, and chunks of the board (Sticky Fingers).
 // Tracks exact `activePointerId` so a stray second finger never breaks or hijacks an active drag!
 import { N } from '../core.js';
 import { spriteImg } from '../assets.js';
-import { G, fitsAt } from '../state.js';
+import { G, fitsAt, gridWithout } from '../state.js';
 import { drawPieceOnCtx, metrics } from './render.js';
 import { blip, buzz, unlockAudio } from '../audio.js';
 import { shakeOffset } from './effects.js';
 
-export function createDragManager({ boardCanvas, ghostCanvas, isBlocked, onStateChange, onPieceDrop, onPieceMiss, onEquipDrop, onEquipTap }) {
+export function createDragManager({ boardCanvas, ghostCanvas, isBlocked, onStateChange, onPieceDrop, onPieceMiss, onChunkDrop, onEquipDrop, onEquipTap }) {
   let active = null; // { kind: 'piece'|'equip', pointerId, slotIdx, ... }
   let returnTimer = 0;
   const TAP_SLOP = 10; // px a press may wander and still count as a tap
@@ -133,11 +133,24 @@ export function createDragManager({ boardCanvas, ghostCanvas, isBlocked, onState
   }
 
   function startPieceDrag(e, slotIdx) {
+    const p = G.board?.pieces[slotIdx];
+    if (!p) return;
+    const r = (e.currentTarget.querySelector('canvas') || e.currentTarget).getBoundingClientRect();
+    liftPiece(e, { p, slotIdx, cx: r.left + r.width / 2, cy: r.top + r.height / 2, k0: Math.max(0.25, metrics.trayCell / Math.max(1, metrics.cell)) });
+  }
+
+  // A chunk of the board itself: { cells, mats, w, h, r0, c0 }
+  function startChunkDrag(e, p) {
+    const { rect, cell } = boardFrame();
+    liftPiece(e, { p, slotIdx: -1, chunk: p, grid: gridWithout(G.board.grid, p), cx: rect.left + (p.c0 + p.w / 2) * cell, cy: rect.top + (p.r0 + p.h / 2) * cell, k0: 1 });
+  }
+
+  function liftPiece(e, from) {
     // Multi-touch safety: ignore if another finger is already dragging, or non-primary mouse button!
     if (active || isBlocked()) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     const b = G.board;
-    if (!b || b.over || b.reached || !b.pieces[slotIdx]) return;
+    if (!b || b.over || b.reached) return;
     e.preventDefault();
     unlockAudio();
     clearTimeout(returnTimer);
@@ -145,7 +158,7 @@ export function createDragManager({ boardCanvas, ghostCanvas, isBlocked, onState
     ghostCanvas.style.transition = '';
     restoreTrayOpacities();
 
-    const p = b.pieces[slotIdx];
+    const { p } = from;
     const gw = p.w * metrics.cell;
     const gh = p.h * metrics.cell;
     const dpr = metrics.dpr;
@@ -160,20 +173,14 @@ export function createDragManager({ boardCanvas, ghostCanvas, isBlocked, onState
     drawPieceOnCtx(gx, p, metrics.cell, 0, 0, 1, metrics.bs, b.def.rock, !!G.settings.reduce);
     ghostCanvas.hidden = false;
 
-    const srcCanvas = e.currentTarget.querySelector('canvas');
-    const cr = srcCanvas ? srcCanvas.getBoundingClientRect() : e.currentTarget.getBoundingClientRect();
     const isTouch = e.pointerType === 'touch';
 
     active = {
       kind: 'piece',
       pointerId: e.pointerId,
-      slotIdx,
-      p,
+      ...from,
       gw,
       gh,
-      cx: cr.left + cr.width / 2,
-      cy: cr.top + cr.height / 2,
-      k0: Math.max(0.25, metrics.trayCell / Math.max(1, metrics.cell)),
       t0: performance.now(),
       tx: undefined,
       ty: undefined,
@@ -249,7 +256,7 @@ export function createDragManager({ boardCanvas, ghostCanvas, isBlocked, onState
       const { rect, cell } = boardFrame();
       const rawC = (gxp - rect.left) / cell;
       const rawR = (gyp - rect.top) / cell;
-      const nextTarget = snapTarget(b.grid, p, rawR, rawC);
+      const nextTarget = snapTarget(active.grid || b.grid, p, rawR, rawC);
       const nextKey = nextTarget ? `${nextTarget.r0},${nextTarget.c0}` : '';
       if (nextKey && nextKey !== active.lastTargetKey) {
         blip(2400, 0.015, 'sine', 0.014);
@@ -260,6 +267,7 @@ export function createDragManager({ boardCanvas, ghostCanvas, isBlocked, onState
       onStateChange({
         hiddenSlot: active.slotIdx,
         piecePreview: active.target ? { p, r0: active.target.r0, c0: active.target.c0 } : null,
+        lifted: active.chunk ? { chunk: active.chunk, grid: active.grid } : null,
         equipAim: null,
       });
     } else if (active.kind === 'equip') {
@@ -291,7 +299,8 @@ export function createDragManager({ boardCanvas, ghostCanvas, isBlocked, onState
     if (!cancelled && cur.kind === 'piece' && cur.target) {
       clearGhost();
       restoreTrayOpacities();
-      onPieceDrop(cur.slotIdx, cur.target.r0, cur.target.c0);
+      if (cur.chunk) onChunkDrop(cur.chunk, cur.target.r0, cur.target.c0);
+      else onPieceDrop(cur.slotIdx, cur.target.r0, cur.target.c0);
       return;
     }
     if (!cancelled && cur.kind === 'equip') {
@@ -333,6 +342,7 @@ export function createDragManager({ boardCanvas, ghostCanvas, isBlocked, onState
 
   return {
     startPieceDrag,
+    startChunkDrag,
     startEquipDrag,
     tickGhost: placeGhost,
     drillLineAt,

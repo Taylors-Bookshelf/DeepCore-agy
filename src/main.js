@@ -12,7 +12,7 @@ import {
 import { SHAPES, SHAPE_STRS } from './core.js';
 import {
   G, applySettingsToRuntime, bankCurrentBoard, beltCap, buildWorkshopItem,
-  checkDay, craftRecipe, forgeNextTool, forgePrismKey, getSavedBoard, loadAll,
+  checkDay, craftRecipe, forgeNextTool, forgePrismKey, getSavedBoard, leaveDaily, loadAll,
   restoreSavedBoard, rotatePiece, saveBoard, saveProfile, saveRun, saveSettings, startBoard,
   useLuckyDodge,
 } from './state.js';
@@ -23,6 +23,9 @@ import { analytics } from './analytics.js';
 import { createBoardController } from './ui/board.js';
 import { createMapController } from './ui/map.js';
 import { createCraftController } from './ui/craft.js';
+import { createDailyController } from './ui/daily.js';
+import { createFossilController } from './ui/fossils.js';
+import { createChestController } from './ui/chest.js';
 import { createScreensController, installDialogLightDismissFallback } from './ui/screens.js';
 import { clearToast } from './ui/onboarding.js';
 import { readView, setUnit } from './ui/px/view.js';
@@ -98,6 +101,9 @@ async function boot() {
   let mapCtrl = null;
   let craftCtrl = null;
   let screensCtrl = null;
+  let dailyCtrl = null;
+  let fossilCtrl = null;
+  let chestCtrl = null;
 
   const nav = {
     showScreen(which) {
@@ -116,11 +122,13 @@ async function boot() {
     },
     openHome() {
       if (G.screen === 'board' && G.board) saveBoard();
+      leaveDaily();
       nav.showScreen('home'); // first, because the scene is painted to the size it is shown at
       screensCtrl.renderHome();
     },
     openMap(opts = {}) {
       if (G.screen === 'board' && G.board) saveBoard();
+      leaveDaily();
       mapCtrl.openMap(opts);
     },
     openCraft() {
@@ -128,6 +136,21 @@ async function boot() {
     },
     playBoard(idx, fresh = true) {
       boardCtrl.enterBoard(idx, fresh);
+    },
+    playDaily(day, opts) {
+      boardCtrl.enterDaily(day, opts);
+    },
+    openDaily(day, run) {
+      dailyCtrl.open(day, run);
+    },
+    openFossils(id) {
+      fossilCtrl.open(id);
+    },
+    openChest(title, reward) {
+      return chestCtrl.open(title, reward);
+    },
+    refreshHome() {
+      screensCtrl.renderHome();
     },
     resumeBoard() {
       boardCtrl.resumeCurrentBoard();
@@ -153,6 +176,9 @@ async function boot() {
   boardCtrl = createBoardController(nav);
   mapCtrl = createMapController(nav);
   craftCtrl = createCraftController(nav);
+  dailyCtrl = createDailyController(nav);
+  fossilCtrl = createFossilController(nav);
+  chestCtrl = createChestController();
 
   watchViewport(() => { updateOrientationLock(); measure(); boardCtrl.settle(); });
   window.addEventListener('pagehide', () => {
@@ -195,6 +221,7 @@ async function boot() {
       'Got it', null
     );
   } else if (saveFailed) warnSaveFailed();
+  else dailyCtrl.followLink();
   // Ask the browser not to clear the save when space runs low (iPhones clear unused sites after a while).
   if (G.life.warmupDone) navigator.storage?.persist?.().catch(() => {});
 
@@ -225,7 +252,11 @@ async function boot() {
       test: {
         startBoard: (idx) => { boardCtrl.enterBoard(idx, true); return G.board; },
         resumeSaved: () => { const sb = getSavedBoard(); if (!sb) return null; restoreSavedBoard(sb); boardCtrl.resumeCurrentBoard(); return G.board; },
+        startDaily: (day, opts) => { nav.playDaily(day, opts); return G.board; },
+        openDaily: (day, run) => nav.openDaily(day, run),
         place: (slot, r, c) => boardCtrl.handlePiecePlace(slot, r, c),
+        dropChunk: (chunk, r, c) => boardCtrl.dropChunk(chunk, r, c),
+        chunks: () => boardCtrl.chunks(),
         equip: (slot, m, target) => boardCtrl.handleEquipDrop(slot, m, target),
         drink: (slot) => boardCtrl.handleDrinkPotion(slot),
         rotate: (slot) => { const ok = rotatePiece(slot); boardCtrl.syncAllBoardUI(); return ok; },

@@ -67,12 +67,16 @@
       </button>
       <button id="homeContinueBtn" type="button" class="px-btn-gold btn-lg" hidden><b>Continue</b><small></small></button>
       <button id="homePlayBtn" type="button" class="px-btn-gold btn-lg"><b>Start digging</b><small></small></button>
-      <button id="homeMapBtn" type="button" class="px-btn btn-md" hidden>Mine map</button>
+      <div class="home-more">
+        <button id="homeMapBtn" type="button" class="px-btn btn-md" hidden>Mine map</button>
+        <button id="homeDailyBtn" type="button" class="px-btn btn-md" hidden><span>Daily dig</span><b id="homeDailyNote"></b></button>
+        <button id="homeFossilBtn" type="button" class="px-btn btn-md" hidden><span>Fossil finds</span><b id="homeFossilNote"></b></button>
+      </div>
     </div>
 
     <footer class="home-footer">
       <span class="home-meta"><canvas id="homeFlame" class="px" width="9" height="11" aria-hidden="true"></canvas><span id="homeStreakText"></span></span>
-      <span id="homeVer" class="home-ver">Deepcore Blocks v3.6.0</span>
+      <span id="homeVer" class="home-ver">Deepcore Blocks v3.7.0</span>
     </footer>
     <span class="home-glint glow-emerald" aria-hidden="true"></span>
   </section>
@@ -87,7 +91,7 @@
         <strong id="topLayerName" class="sign-t">The Forest</strong>
         <span id="topBoardTag">Board 1</span>
       </header>
-      <button id="hintBtn" type="button" class="top-icon-btn" title="Hint" aria-label="Show a good move"><img src="assets/sprites/hud/hud_hint.png" alt="" class="pix p32"></button>
+      <button id="hintBtn" type="button" class="top-icon-btn" title="Hint" aria-label="Show a good move"><img src="assets/sprites/hud/hud_hint.png" alt="" class="pix p32"><span id="hintWait" class="hint-wait sign-t" aria-hidden="true"></span></button>
 
       <div id="resourceStrip" class="resource-strip" role="group" aria-label="Stored at camp">
         <div id="rsOres" class="rs-group"></div>
@@ -304,6 +308,30 @@
     </div>
   </dialog>
 
+  <dialog id="dailyDialog" class="px-dialog" closedby="any" aria-labelledby="dayTitle">
+    <canvas id="dayStars" class="px res-stars" aria-hidden="true"></canvas>
+    <div id="dayMarks" class="star-marks res-marks" role="img"><span></span><span></span><span></span></div>
+    <div class="ui-card result-card" data-skin="panel" tabindex="-1">
+      <p id="dayTag" class="dim-t"></p>
+      <h1 id="dayTitle" class="sign-t">Daily dig</h1>
+      <p id="dayNote" class="day-note"></p>
+      <p id="dayRival" class="day-rival"></p>
+      <table id="dayTally" class="day-tally">
+        <thead><tr><td></td><th scope="col">You</th><th scope="col">Perfect</th></tr></thead>
+        <tbody id="dayTallyRows"></tbody>
+      </table>
+      <div id="dayTrackWrap">
+        <h2 id="dayTrackNote" class="lbl"></h2>
+        <ol id="dayTrack" class="day-ladder"></ol>
+      </div>
+      <button id="dayMainBtn" type="button" class="px-btn-gold btn-lg">Start digging</button>
+      <div class="btn-row-2">
+        <button id="dayAgainBtn" type="button" class="px-btn btn-md">Dig it again</button>
+        <button id="dayCloseBtn" type="button" class="px-btn btn-md">Not now</button>
+      </div>
+    </div>
+  </dialog>
+
   <dialog id="settingsDialog" class="px-dialog" closedby="any" aria-labelledby="setTitle">
     <div class="ui-card sheet-card" data-skin="panel" tabindex="-1">
       <div class="modal-top">
@@ -346,7 +374,7 @@
         </div>
         <div class="rule" data-skin="rule" aria-hidden="true"></div>
         <button id="resetProgressBtn" type="button" class="px-btn btn-md erase">Erase all progress</button>
-        <p id="settingsVer" class="setting-ver">Deepcore Blocks v3.6.0</p>
+        <p id="settingsVer" class="setting-ver">Deepcore Blocks v3.7.0</p>
       </div>
     </div>
   </dialog>
@@ -369,6 +397,22 @@
       <div id="logTabs" class="tab-bar" role="tablist"></div>
       <div id="logBody" class="sheet-body"></div>
     </div>
+  </dialog>
+
+  <dialog id="fossilDialog" class="px-dialog" closedby="any" aria-labelledby="fossilTitle">
+    <div class="ui-card sheet-card sheet-tall" data-skin="panel" tabindex="-1">
+      <div class="modal-top">
+        <button id="fossilBackBtn" type="button" class="top-icon-btn" aria-label="Back to all fossils" hidden><i class="ic ic-back" aria-hidden="true"></i></button>
+        <h1 id="fossilTitle" class="sign-t">Fossil finds</h1>
+        <button id="fossilCloseBtn" type="button" class="top-icon-btn" aria-label="Close fossil finds"><i class="ic ic-close" aria-hidden="true"></i></button>
+      </div>
+      <div id="fossilBody" class="sheet-body"></div>
+    </div>
+  </dialog>
+
+  <!-- A chest from a streak or a finished skeleton -->
+  <dialog id="chestDialog" class="px-dialog chest-dialog" aria-labelledby="chestTitle">
+    <div id="chestBody" class="special-reveal-ov is-chest"></div>
   </dialog>
 
   <!-- A new tool, fresh off the anvil -->
