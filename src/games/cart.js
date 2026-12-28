@@ -80,11 +80,12 @@ export default {
     const xy = (i) => [X0 + (i % C) * S, Y0 + Math.floor(i / C) * S], held = () => [0, 1, 2].filter((i) => (got >> i) & 1).length;
     const hud = () => {
       api.hud([['hud_cart', moves, moves === 1 ? 'push' : 'pushes'], ['hud_star', m.par, 'fewest'], ['gem_ruby', `${held()}/3`, 'gems']]);
-      const off = !past.length || !!run || over;
+      const off = !past.length || over;
       api.tools([{ name: 'Undo', art: 'icon_reroll', off, act: undo }, { name: 'Start over', off, act: restart }]);
     };
-    const undo = () => { if (run || over || !past.length) return; [at, got] = past.pop(); moves--; hud(); api.snd('rotate'); };
-    const restart = () => { if (run || over || !past.length) return; at = m.start; got = 0; past = []; moves = 0; hud(); api.snd('rotate'); };
+    // Both also work while the cart is rolling
+    const undo = () => { if (over || !past.length) return; run = wish = null; [at, got] = past.pop(); moves--; hud(); api.snd('rotate'); };
+    const restart = () => { if (over || !past.length) return; run = wish = null; at = m.start; got = 0; past = []; moves = 0; hud(); api.snd('rotate'); };
     const push = (dir) => {
       if (over) return;
       if (run) { wish = dir; return; }

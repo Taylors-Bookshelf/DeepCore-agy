@@ -703,7 +703,14 @@ await test('Runaway Cart by finger: undo, the fewest pushes, a chest on day thre
   while (!way) { const next = []; for (const [at, got, path] of edge) for (const d of ['up', 'down', 'left', 'right']) { const q = C.roll(m, at, got, d); if (q.out) way ||= [...path, d]; else if (!seen.has(q.at * 8 + q.got)) { seen.add(q.at * 8 + q.got); next.push([q.at, q.got, [...path, d]]); } } edge = next; }
   await page.tapOn('#pzMainBtn');
   const STEP = { up: [0, -40], down: [0, 40], left: [-40, 0], right: [40, 0] };
-  const push = async (d) => { await page.swipeAt(136, 220, ...STEP[d]); for (let i = 0; i < 60 && await page.pz('p.state().rolling'); i++) await later(30); };
+  const push = async (d) => {
+    const n = await page.pz('p.state().moves');
+    await page.swipeAt(136, 220, ...STEP[d]);
+    for (let i = 0; i < 100 && await page.pz(`p.state().moves === ${n} || p.state().rolling`); i++) await later(30);
+  };
+  // Undo pressed while the cart is still rolling
+  await page.evaluate((d) => { const p = window.__deepcore.test.puzzles.play; p.key(d); document.querySelector('#pzTools [data-i="0"]').click(); }, way[0]);
+  assert.deepEqual(await page.pz('[p.state().moves, p.state().at, p.state().rolling]'), [0, m.start, false], 'Undo works in the middle of a roll');
   await push(way[0]);
   assert.equal(await page.pz('p.state().moves'), 1);
   await page.tapOn('#pzTools [data-i="0"]');
