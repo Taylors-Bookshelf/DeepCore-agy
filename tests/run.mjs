@@ -611,11 +611,11 @@ try {
       const resBtns = await page.evaluate(() => ({
         hasPrimary: !!document.getElementById('resPrimaryBtn'),
         hasMap: !!document.getElementById('resMapBtn'),
-        hasBonus: !!document.getElementById('resBonus'),
+        marks: document.querySelectorAll('#resMarks span').length,
       }));
       assert.equal(resBtns.hasPrimary, true, 'Board Victory dialog must render contextual #resPrimaryBtn');
       assert.equal(resBtns.hasMap, true, 'Board Victory dialog must render secondary #resMapBtn');
-      assert.equal(resBtns.hasBonus, true, 'Board Victory dialog must render #resBonus breakdown');
+      assert.equal(resBtns.marks, 3, 'Each hanging star must have its points under it');
 
       // Capture Pause Screen (and confirm toast cleared + On This Board chips render!)
       await page.click('#pauseBtn');

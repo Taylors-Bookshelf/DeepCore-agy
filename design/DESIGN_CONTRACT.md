@@ -36,14 +36,18 @@ The look is **one lit pixel mine**. Rock, timber, iron, brass and leather are dr
 ## How it behaves
 
 - **A tap explains, it never spends.** Tapping a belt item opens one small card. Equipment is used only by dragging it onto the board, a potion only by its `Drink!` button.
-- **The cart holds the haul.** Mined ore flies to the cart, never to the stores at the top. Tapping the cart lists what is in it, and from 1★ offers the way to camp.
-- **The cart is the progress bar.** It rolls towards the gate as the score grows, and lights a star above the track for each one earned.
-- **Breaking has three beats:** cracks (0.42 s for one line, up to 0.68 s for five), rubble that falls and fades, then ore to the cart. Gems swell and sparkle before they fly. The move is already saved and the next piece can be dragged throughout.
-- **More lines hit harder.** Every extra line means longer cracks that fill with light, more and faster rubble, a bigger shake, a wave through the blocks still standing, more dust and a deeper sound. From three lines the picture freezes for a blink as it goes.
+- **The cart holds the haul.** Mined ore flies to the cart, never to the stores at the top. Tapping the cart lists what is in it, one row of pictures and numbers, and from the first star offers the way to camp.
+- **The cart is the progress bar.** It stands right under a star at the moment that star is earned and lights it. Its load grows with the stars: loose pieces, a mound near the second, a heap near the third. Each star has its points above it; the score and the streak are on the rock above the tray.
+- **Breaking has three beats:** a snap of cracks (under 0.15 s, however many lines go), rubble that falls and fades, then ore to the cart. Gems swell and sparkle before they fly. The move is already saved and the next piece can be dragged throughout.
+- **More lines hit harder.** Every extra line means more and faster rubble, a bigger shake, a wave through the blocks still standing, more dust and a deeper sound. It never means a wait: no freeze and no longer cracks. Only tools may hold the picture for a blink.
 - **Tools have a wait, a hit and an aftermath** (`src/ui/gear.js`). The board goes dark around what the tool will take, the tool is seen doing its work, and the board is free again within about 1.5 s. The one exception to "always playable": pieces wait until the tool has gone off.
 - **Sound lands on the picture.** The tune of a clear plays when the rock breaks, not when the piece is put down, and each move gets one tune: the biggest one. All sounds are played through `soundAt` on the same clock.
 - **The first DeepCore's sounds are the reference.** `tests/sounds.json` holds their loudness; `npm run test:sounds` fails if one drifts.
-- **Rotate** turns one tray piece 90° clockwise for one full charge.
+- **Rotate** turns one tray piece 90° clockwise for one full charge. The buttons glow when it is ready. A piece that would look exactly the same afterwards stays grey; one whose ore would move can turn.
+- **Tray pieces are always drawn at one block size**, with room for the longest piece.
+- **A chest is opened by the player.** It drops in, shines and waits for a tap; points, results and a cave-in wait behind it. What is inside is saved before it lands.
+- **Results are short:** hanging stars with their points, the score, one row of what was mined, `Next`. The score is what was earned on the board; there are no bonuses on top.
+- **Stars are pictures, never typed characters.** On brass they sit in a dark inset.
 - **The map never spoils.** The next few boards show as nameless dotted stops; deeper layers say "Unexplored". The Prism Key is a dark shape until Magmastone and is shown in The Crust.
 - Motion moves in steps, like everything else here.
 

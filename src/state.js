@@ -11,7 +11,7 @@ import {
   BELT_MAX, BOARD_COUNT, CORE_IDX, DROPS, GRAVITY_CHANCE, HINT_COSTS, MATS,
   POTION_MOVES, PRISM_KEY, RECIPES, ROTATE_STREAK, SCORE, TOOLS, WORKSHOP, ZONES, Z_START,
   allClearBonus, boardParams, boardTag, ironRichBoards, idxOf, jOfIdx,
-  modifierFor, placePoints, specialHaul, starBonus, starsFromScore, stepStreak,
+  modifierFor, placePoints, specialHaul, starsFromScore, stepStreak,
   toolCost, toolNeeded, zoneOfIdx,
 } from './data.js';
 import {
@@ -920,13 +920,15 @@ function rateMove(b, slotIdx, r0, c0) {
     .map((q) => SHAPES[q.sid])
     .filter(Boolean);
   const fits = s.pl.filter((q) => !(lo & q.lo) && !(hi & q.hi));
-  if (fits.length < 4) return null;
+  const chosen = fits.find((q) => q.r0 === r0 && q.c0 === c0);
+  if (fits.length < 4 || !chosen) return null;
   let good = [];
   if (rest.length) {
-    for (const q of fits) {
+    // The chosen spot first: if it is no good, or a fourth good one turns up, there is nothing to praise
+    for (const q of [chosen, ...fits.filter((o) => o !== chosen)]) {
       const nb = applyMove(lo, hi, q.lo, q.hi);
-      if (countHoles(nb[0], nb[1]) > base) continue;
-      if (solveCount(nb[0], nb[1], rest, 1, 3000, true, false).count) good.push(q);
+      if (countHoles(nb[0], nb[1]) <= base && solveCount(nb[0], nb[1], rest, 1, 3000, true, false).count) good.push(q);
+      if (good[0] !== chosen || good.length > 3) return null;
     }
   } else {
     let maxL = 0;
@@ -939,8 +941,7 @@ function rateMove(b, slotIdx, r0, c0) {
     if (maxL < 1) return null;
     good = fits.filter((_, k) => ls[k] === maxL);
   }
-  const chosen = fits.find((q) => q.r0 === r0 && q.c0 === c0);
-  if (!chosen || !good.includes(chosen) || good.length > 3) return null;
+  if (!good.includes(chosen) || good.length > 3) return null;
   return good.length === 1
     ? { word: 'Perfect!', col: '#FFD257' }
     : { word: 'Great fit!', col: '#5EEAD4' };
@@ -1126,8 +1127,9 @@ function trackPlace(b, p, lines) {
   });
 }
 
-// Single blocks and squares look the same from every side, so turning one would waste the charge.
-export const turnsIntoItself = (p) => ROTATED_SID[p.sid] === p.sid;
+// A single block, or a square of one kind of rock: turning it would change nothing and waste the charge.
+// A square with ore in it can turn, because that moves the ore.
+export const turnsIntoItself = (p) => ROTATED_SID[p.sid] === p.sid && rotatedPiece(p).mats.every((m, k) => m === p.mats[k]);
 
 // Allowed only when it leaves a legal move somewhere, so a turn can never cause a cave-in.
 export function canRotate(slotIdx, b = G.board) {
@@ -1379,9 +1381,6 @@ export function bankCurrentBoard() {
 
   const idx = b.idx;
   const today = G.run.day || todayKey();
-  const clearBonus = 150 + 100 * zoneOfIdx(idx);
-  const sb = starBonus(stars, b.def.target);
-  const totalPts = b.score + clearBonus + sb;
 
   // Move haul into permanent bank
   const haul = { ...b.hand };
@@ -1407,15 +1406,15 @@ export function bankCurrentBoard() {
     G.run.stars[idx] = stars;
   }
   const prevScore = G.run.scores[idx] || 0;
-  if (totalPts > prevScore) {
-    G.life.points += totalPts - prevScore;
-    G.run.scores[idx] = totalPts;
+  if (b.score > prevScore) {
+    G.life.points += b.score - prevScore;
+    G.run.scores[idx] = b.score;
   }
   G.run.boardBest = G.run.boardBest || {};
   if (b.score > (G.run.boardBest[idx] || 0)) G.run.boardBest[idx] = b.score;
 
   G.life.records.deepest = Math.max(G.life.records.deepest || 0, zoneOfIdx(idx));
-  G.life.records.bestBoard = Math.max(G.life.records.bestBoard || 0, totalPts);
+  G.life.records.bestBoard = Math.max(G.life.records.bestBoard || 0, b.score);
 
   G.potions.rescue = 0;
   saveRun();
@@ -1423,9 +1422,9 @@ export function bankCurrentBoard() {
   clearBoardSave();
   G.board = null;
   saveBackup();
-  analytics.track('board_complete', { idx, tag: boardTag(idx), stars, score: b.score, totalPts, moves: b.moves, play_ms: playMs(b), haul });
-  emit('board_banked', { idx, stars, totalPts, haul });
-  return { idx, stars, totalPts, haul };
+  analytics.track('board_complete', { idx, tag: boardTag(idx), stars, score: b.score, moves: b.moves, play_ms: playMs(b), haul });
+  emit('board_banked', { idx, stars, score: b.score, haul });
+  return { idx, stars, score: b.score, haul };
 }
 
 export function canLuckyDodge(b = G.board) {

@@ -146,7 +146,7 @@ await test('Mined ore lands in the cart, and the cart card lists it', async () =
   assert.ok(Math.abs(last[0] - cart.x) < 60 && Math.abs(last[1] - cart.y) < 100, `Ore must end at the cart (${cart.x},${cart.y}), ended at ${last}`);
   assert.ok(biggest > 50, `The gem must swell before it flies, biggest was ${biggest}px`);
   await page.tapOn('#cartBar');
-  const text = await page.evaluate(() => document.getElementById('boardCard').innerText.replace(/\s+/g, ' '));
+  const text = await page.evaluate(() => [document.getElementById('boardCard').innerText, ...[...document.querySelectorAll('#boardCard .haul-item')].map((el) => el.getAttribute('aria-label'))].join(' '));
   for (const want of ['2 Coal', '1 Ruby', '1 Iron']) assert.ok(text.includes(want), `Cart card must list ${want}: ${text}`);
   assert.ok(!text.includes('Head to camp'), 'No way to leave before the first star');
   await ctx.close();
@@ -165,15 +165,15 @@ await test('Play goes on during the break animation: a second piece lands straig
 await test('Leaving from the cart, then Escape on the result card, still banks the board', async () => {
   const { ctx, page } = await open(393, 852);
   await setBoard(page);
-  await page.evaluate(() => { const d = window.__deepcore; d.G.board.hand = { coal: 4 }; d.test.setScore(d.G.board.def.starAt[0]); });
+  const scored = await page.evaluate(() => { const d = window.__deepcore; d.G.board.hand = { coal: 4 }; d.test.setScore(d.G.board.def.starAt[0]); return d.G.board.score; });
   await page.waitForTimeout(100);
   await page.tapOn('#cartBar');
   await page.tapOn('.bc-act');
   await page.waitForSelector('#resultDialog[open]');
   await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
   await page.waitForTimeout(200);
-  const s = await page.evaluate(() => ({ screen: window.__deepcore.G.screen, coal: window.__deepcore.G.bank.coal, done: window.__deepcore.G.run.done.includes(20) }));
-  assert.deepEqual(s, { screen: 'map', coal: 4, done: true });
+  const s = await page.evaluate(() => ({ screen: window.__deepcore.G.screen, coal: window.__deepcore.G.bank.coal, done: window.__deepcore.G.run.done.includes(20), kept: window.__deepcore.G.run.scores[20] }));
+  assert.deepEqual(s, { screen: 'map', coal: 4, done: true, kept: scored }, 'What was scored is what is kept, with no bonus on top');
   await ctx.close();
 });
 
@@ -190,6 +190,58 @@ await test('Rotate turns the piece a quarter clockwise, keeps its ore, and costs
   });
   assert.deepEqual(s.at, { '0,0': 'ruby', '0,1': 'coal', '1,1': 'iron', '2,1': 'gold' });
   assert.deepEqual([s.ready, s.charge], [false, 0]);
+  await ctx.close();
+});
+
+await test('A square with ore in it can turn, because the ore moves', async () => {
+  const { ctx, page } = await open(393, 852);
+  await setBoard(page, { pieces: ['##/##', '#', '##/##'] });
+  await page.evaluate(() => { const d = window.__deepcore; d.G.board.pieces[0].mats = ['coal', 'deep', 'deep', 'deep']; d.test.setRotateReady(); });
+  await page.tapOn('[data-rotate-slot="0"]');
+  const s = await page.evaluate(() => { const { pieces, rerollReady } = window.__deepcore.G.board; return { at: pieces[0].cells[pieces[0].mats.indexOf('coal')], ready: rerollReady }; });
+  assert.deepEqual(s, { at: [0, 1], ready: false });
+  await ctx.close();
+});
+
+await test('Tray pieces keep one block size next to a five-long piece, and the cart stands under each star as it is earned', async () => {
+  for (const [w, h] of [[393, 852], [375, 667], [1024, 768]]) {
+    const { ctx, page } = await open(w, h);
+    const sizes = async (pieces) => {
+      await setBoard(page, { pieces });
+      return page.evaluate(() => [...document.querySelectorAll('.tray-slot')].map((el, i) => {
+        const p = window.__deepcore.G.board.pieces[i], cv = el.querySelector('canvas');
+        return Math.round(cv.getBoundingClientRect().height / p.h * 2) / 2;
+      }));
+    };
+    const short = await sizes(['##/##', '##/##', '##/##']), long = await sizes(['#/#/#/#/#', '##/##', '#####']);
+    assert.ok(Math.abs(short[1] - long[1]) < 0.6, `${w}x${h}: a square went from ${short[1]} to ${long[1]} px a block`);
+    for (let i = 0; i < 3; i++) {
+      await page.evaluate((k) => { const d = window.__deepcore; d.test.setScore(d.G.board.def.starAt[k]); }, i);
+      await page.waitForTimeout(900);
+      const [cart, star] = await page.evaluate((k) => ['#cartBar .cart', `#starMarks span:nth-child(${k + 1})`].map((q) => { const r = document.querySelector(q).getBoundingClientRect(); return r.left + r.width / 2; }), i);
+      assert.ok(Math.abs(cart - star) < 5, `${w}x${h}: at star ${i + 1} the cart is at ${cart}, the star at ${star}`);
+    }
+    await ctx.close();
+  }
+});
+
+await test('A chest waits to be tapped, and the results wait for the chest', async () => {
+  const { ctx, page } = await open(393, 852);
+  await setBoard(page);
+  await page.evaluate(() => {
+    const d = window.__deepcore;
+    ['deep', 'deep', 'treasure', 'deep', 'deep'].forEach((m, c) => d.test.setCell(3, c, m));
+    d.test.setCell(7, 7, 'deep');
+    d.test.setScore(d.G.board.def.starAt[2] - 1);
+  });
+  await page.dragTo('.tray-slot[data-slot="0"]', ...await dropPoint(page, 0, 3, 5));
+  await page.waitForTimeout(2600);
+  const look = () => page.evaluate(() => ({ open: !document.getElementById('specialRevealOverlay').hidden, results: document.getElementById('resultDialog').open, tip: !document.getElementById('toast').hidden && !document.getElementById('specialRevealOverlay').hidden, loot: Object.values(window.__deepcore.G.board.hand).reduce((a, b) => a + b, 0) > 0 }));
+  assert.deepEqual(await look(), { open: true, results: false, tip: false, loot: true }, 'The chest must wait with nothing over it, and its loot already saved');
+  await page.tapOn('#srStage');
+  await page.waitForSelector('#resultDialog[open]');
+  assert.deepEqual(await look(), { open: false, results: true, tip: false, loot: true });
+  assert.deepEqual(page.errors, []);
   await ctx.close();
 });
 

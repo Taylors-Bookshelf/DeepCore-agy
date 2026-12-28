@@ -99,89 +99,98 @@ export function rotatedPiece(p) {
 }
 
 export const CHECK3 = SHAPES.filter((s) => ['###', '#/#/#', '#./##', '##/##'].includes(SHAPE_STRS[s.id]));
+const CHECK3_AT = CHECK3.flatMap((s) => s.pl);
 
-export function applyMove(lo, hi, mlo, mhi) {
-  lo = (lo | mlo) >>> 0;
-  hi = (hi | mhi) >>> 0;
+// Drop a shape's bits on the board and clear what fills up. The answer lands in outLo, outHi and outLines,
+// so the solver below can ask a hundred thousand times without leaving anything behind to tidy up
+let outLo = 0, outHi = 0, outLines = 0;
+function settle(lo, hi) {
   let cl = 0, ch = 0, lines = 0;
-  for (let r = 0; r < 4; r++) {
-    const m = ROWM[r];
-    if (((lo & m) >>> 0) === m) { cl |= m; lines++; }
-    if (((hi & m) >>> 0) === m) { ch |= m; lines++; }
+  // Columns: a bit survives the folding only if all eight rows have it
+  let full = lo & hi;
+  full &= full >>> 16;
+  full = full & (full >>> 8) & 0xFF;
+  if (full) { cl = ch = Math.imul(full, 0x01010101); lines = pc(full); }
+  for (let m = 0xFF, r = 0; r < 4; r++, m <<= 8) {
+    if ((lo & m) === m) { cl |= m; lines++; }
+    if ((hi & m) === m) { ch |= m; lines++; }
   }
-  for (let c = 0; c < 8; c++) {
-    const m = COLM[c];
-    if (((lo & m) >>> 0) === m && ((hi & m) >>> 0) === m) { cl |= m; ch |= m; lines++; }
-  }
-  return [(lo & ~cl) >>> 0, (hi & ~ch) >>> 0, lines];
+  outLo = lo & ~cl; outHi = hi & ~ch; outLines = lines;
+}
+export function applyMove(lo, hi, mlo, mhi) {
+  settle(lo | mlo, hi | mhi);
+  return [outLo >>> 0, outHi >>> 0, outLines];
 }
 
+// Empty squares shut in on all four sides. The whole board is shifted one step each way and compared at once,
+// because the dealer asks this many thousands of times per piece
 export function countHoles(lo, hi) {
-  let n = 0;
-  for (let r = 0; r < NB; r++) {
-    for (let c = 0; c < NB; c++) {
-      if (getBit(lo, hi, r, c)) continue;
-      if (
-        (r === 0 || getBit(lo, hi, r - 1, c)) &&
-        (r === NB - 1 || getBit(lo, hi, r + 1, c)) &&
-        (c === 0 || getBit(lo, hi, r, c - 1)) &&
-        (c === NB - 1 || getBit(lo, hi, r, c + 1))
-      ) n++;
-    }
-  }
-  return n;
+  const a = ~lo & ((lo << 8) | 0xFF) & ((lo >>> 8) | (hi << 24)) & ((lo << 1) | 0x01010101) & ((lo >>> 1) | 0x80808080);
+  const b = ~hi & ((hi << 8) | (lo >>> 24)) & ((hi >>> 8) | 0xFF000000) & ((hi << 1) | 0x01010101) & ((hi >>> 1) | 0x80808080);
+  return (a ? pc(a) : 0) + (b ? pc(b) : 0);
 }
 
 export const hasLockedHole = (lo, hi) => countHoles(lo, hi) > 0;
 
 export function healthy(lo, hi, baseHoles) {
   if (countHoles(lo, hi) > baseHoles) return false;
-  for (const s of CHECK3) {
-    for (const p of s.pl) if (!(lo & p.lo) && !(hi & p.hi)) return true;
-  }
+  for (let i = 0; i < CHECK3_AT.length; i++) if (!(lo & CHECK3_AT[i].lo) && !(hi & CHECK3_AT[i].hi)) return true;
   return false;
 }
 
+// Every shape's spots as plain numbers, two per spot, and one set of scratch lists for each step of the search
+const SPOTS = SHAPES.map((s) => Int32Array.from(s.pl.flatMap((p) => [p.lo | 0, p.hi | 0])));
+const bench = [];
+
+// How many ways the pieces in `set` can all be placed, in any order
 export function solveCount(lo, hi, set, cap, budget, needHealthy, ordered, late = -1) {
   let count = 0, nodes = 0, maxLines = 0, allClear = false;
   const baseHoles = needHealthy ? countHoles(lo, hi) : 0;
+  const done = (a, b, lines) => {
+    if (needHealthy && (a !== 0 || b !== 0) && !healthy(a, b, baseHoles)) return;
+    count++;
+    if (lines > maxLines) maxLines = lines;
+  };
   const rec = (lo2, hi2, rem, lines, top) => {
-    if (!rem.length) {
-      if (!needHealthy || (lo2 === 0 && hi2 === 0) || healthy(lo2, hi2, baseHoles)) {
-        count++;
-        if (lines > maxLines) maxLines = lines;
-      }
-      return;
-    }
-    const seen = {};
-    for (let i = 0; i < rem.length; i++) {
-      const s = rem[i];
+    const n = rem.length;
+    if (!n) { done(lo2, hi2, lines); return; }
+    for (let i = 0; i < n; i++) {
+      const id = rem[i];
       if (top && i === late) continue;
-      if (seen[s.id]) continue;
-      seen[s.id] = 1;
-      const rest = rem.slice(0, i).concat(rem.slice(i + 1));
-      const moves = ordered ? [] : null;
-      for (const p of s.pl) {
-        if ((lo2 & p.lo) || (hi2 & p.hi)) continue;
-        if (++nodes > budget) return;
-        const nb = applyMove(lo2, hi2, p.lo, p.hi);
-        if (nb[0] === 0 && nb[1] === 0) allClear = true;
-        if (ordered) moves.push(nb);
-        else {
-          rec(nb[0], nb[1], rest, lines + nb[2], false);
+      let again = false;
+      for (let j = 0; j < i; j++) if (rem[j] === id && !(top && j === late)) again = true;
+      if (again) continue;
+      const rest = n > 1 ? rem.filter((_, j) => j !== i) : null, spots = SPOTS[id];
+      if (!ordered) {
+        for (let k = 0; k < spots.length; k += 2) {
+          if ((lo2 & spots[k]) || (hi2 & spots[k + 1])) continue;
+          if (++nodes > budget) return;
+          settle(lo2 | spots[k], hi2 | spots[k + 1]);
+          if (outLo === 0 && outHi === 0) allClear = true;
+          if (rest) rec(outLo, outHi, rest, lines + outLines, false); else done(outLo, outHi, lines + outLines);
           if (nodes > budget || count >= cap) return;
         }
+        continue;
       }
-      if (ordered) {
-        moves.sort((x, y) => y[2] - x[2]);
-        for (const nb of moves) {
-          rec(nb[0], nb[1], rest, lines + nb[2], false);
-          if (nodes > budget || count >= cap) return;
-        }
+      // Ordered: the spots that clear the most lines are followed first
+      const B = bench[n] || (bench[n] = { lo: new Int32Array(64), hi: new Int32Array(64), lines: new Int32Array(64) });
+      let m = 0, most = 0;
+      for (let k = 0; k < spots.length; k += 2) {
+        if ((lo2 & spots[k]) || (hi2 & spots[k + 1])) continue;
+        if (++nodes > budget) return;
+        settle(lo2 | spots[k], hi2 | spots[k + 1]);
+        if (outLo === 0 && outHi === 0) allClear = true;
+        B.lo[m] = outLo; B.hi[m] = outHi; B.lines[m++] = outLines;
+        if (outLines > most) most = outLines;
+      }
+      for (let l = most; l >= 0; l--) for (let k = 0; k < m; k++) {
+        if (B.lines[k] !== l) continue;
+        if (rest) rec(B.lo[k], B.hi[k], rest, lines + l, false); else done(B.lo[k], B.hi[k], lines + l);
+        if (nodes > budget || count >= cap) return;
       }
     }
   };
-  rec(lo >>> 0, hi >>> 0, set, 0, late >= 0);
+  rec(lo | 0, hi | 0, set.map((s) => s.id), 0, late >= 0);
   return { count, exhausted: nodes > budget, maxLines, allClear };
 }
 

@@ -3,11 +3,39 @@ import { LAYER_ROCK, Px, S, bayer, hash, hex, noise, rng, s2x } from './engine.j
 import * as P from './parts.js';
 import { fitCanvas, put } from './view.js';
 
+// A pit frame standing on the card, with the three stars chained to its beam. Their points go under them
+export const RES_STARS = [[52, 58, 24], [139, 54, 28], [226, 58, 24]];
 export function paintResultStars(cv, stars) {
-  const p = new Px(236, 100, { clear: true });
-  [[35, 72, 24], [118, 60, 29], [201, 72, 24]].forEach(([x, y, r], i) => P.starLamp(p, x, y, r, i < stars, 0));
-  p.light(118, 50, 60, 0.5, 200);
+  const p = new Px(279, 106, { clear: true });
+  // Dark behind the stars, so they and their points read clearly over whatever is left on the board
+  for (let y = 12; y < 106; y++) for (let x = 12; x < 267; x++) p.set(x, y, 'rock', 0, 0, -3.1 + (noise(x / 14, y / 10, 5) - 0.5));
+  for (const x of [5, 265]) {
+    p.plank(x, 12, 9, 94, { vert: true, seed: x, k: 0.3, ends: false });
+    for (let q = 0; q < 11; q++) for (let j = 0; j < 4; j++) p.set(x === 5 ? 14 + q : 264 - q, 27 - q + j, 'wood', 0, j ? 0 : -0.8, j === 3 ? -9 : 0.2);
+  }
+  RES_STARS.forEach(([x, y, r], i) => P.starLamp(p, x, y, r, i < stars, 13));
+  p.plank(0, 1, 279, 14, { seed: 24, k: 0.5 });
+  for (const x of [3, 263]) { p.plate(x, 0, 13, 16, { k: 0.2 }); p.rivet(x + 5, 3); p.rivet(x + 5, 10); }
+  p.light(139, 40, 60, 0.7, 240);
   p.render(cv);
+}
+
+// Light turning slowly behind a chest, in hard steps. Frames are painted once and kept
+export const RAY_FRAMES = 6;
+const rayArt = [];
+export function rays(frame) {
+  if (rayArt[frame]) return rayArt[frame];
+  const N = 210, c = N / 2, cv = document.createElement('canvas'), x = cv.getContext('2d');
+  cv.width = cv.height = N;
+  const TONES = ['#5a2e14', '#83461a', '#b06a24', '#d9973a', '#f2c05a'].map(hex), im = x.createImageData(N, N);
+  for (let b = 0; b < N; b++) for (let a = 0; a < N; a++) {
+    const d = Math.hypot(a - c + 0.5, b - c + 0.5) / c, turn = (Math.atan2(b - c, a - c) / Math.PI) * 7 + 14 + (frame / RAY_FRAMES) * 2, lit = turn % 2 < 1;
+    const v = (1 - d) * (lit ? 5.6 : 2.6) + bayer(a, b) * 0.9 - 0.5;
+    if (v < 0 || d > 1) continue;
+    im.data.set([...TONES[Math.min(4, Math.floor(v))], 255], (b * N + a) * 4);
+  }
+  x.putImageData(im, 0, 0);
+  return (rayArt[frame] = cv);
 }
 
 // Fallen rock over the top of the screen, for the cave-in card

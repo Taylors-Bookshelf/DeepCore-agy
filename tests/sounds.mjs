@@ -26,9 +26,10 @@ const PLAN = [
   ['coal-0', 'coal', 0], ['coal-3', 'coal', 3], ['coal-6', 'coal', 6], ['hint', 'hint'], ['nudge', 'nudge'], ['vol', 'vol'],
   ['core', 'core'], ['portal', 'portal'], ['line-1', null], ['line-2', 'clear', 1, 0], ['line-3', 'clear', 2, 0], ['line-streak4', 'clear', 1, 4],
   // Made for this version
-  ['fuse', 'fuse'], ['blast', 'blast'], ['crack-1', 'crack', 0.42, 1], ['crack-3', 'crack', 0.58, 3], ['crack-5', 'crack', 0.66, 5],
+  ['fuse', 'fuse'], ['blast', 'blast'], ['crack-1', 'crack', 0.08, 1], ['crack-3', 'crack', 0.08, 3], ['crack-5', 'crack', 0.08, 5],
   ['prism', 'prism'], ['extract', 'extract'], ['drillRun', 'drillRun', 0.3, 0.06], ['swing', 'swing'], ['rotate', 'rotate'], ['prismKey', 'prismKey'],
   ['cartRoll', 'cartRoll'], ['starGain', 'starGain', 1], ['chestOpen', 'chestOpen'],
+  ['chestLand', 'chestLand'],
 ];
 
 let httpUrl = 'http://localhost:8080', server = null;

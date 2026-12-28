@@ -43,14 +43,36 @@ export function starLamp(p, cx, cy, r, lit, chainTop) {
   if (lit) { p.light(cx, cy + 2, 15, 1.35, 70, cy - r - 4); p.light(cx, cy + 4, 34, 0.42, 110, cy - r - 4); }
 }
 
+// Track seen a little from above: packed stones, sleepers, a far rail and a near one with a worn, shiny head. y: where wheels stand
 export function rail(p, x0, x1, y) {
-  for (let x = x0; x < x1; x++) for (let j = 5; j < 12; j++) {
-    const n = hash(x >> 1, (y + j) >> 1, 7);
-    p.set(x, y + j, 'rock', n - 0.5, -0.3 + n * 0.4, n > 0.7 ? -0.2 : n < 0.3 ? -2.4 : -1.3);
+  for (let x = x0; x < x1; x++) for (let j = -3; j < 14; j++) p.set(x, y + j, 'rock', 0, 0, -2.4 + (noise(x / 9, j / 3, 8) - 0.5));
+  // Stones in staggered rows, bigger towards you
+  for (const [row, gap, r] of [[-1, 5, 2], [5, 6, 2.4], [9, 7, 3], [13, 8, 3.4]]) for (let q = -1; q * gap < x1 - x0 + gap; q++) {
+    const n = hash(q, row, 3), cx = x0 + q * gap + (row & 2) * 1.5 + n * 2, cy = y + row + hash(q, row, 4) * 1.6, k = hash(q, row, 5) * 1.6 - 0.3;
+    for (let j = -4; j <= 4; j++) for (let i = -4; i <= 4; i++) {
+      const d = Math.hypot(i * 0.85, j * 1.15);
+      if (d <= r) p.set(cx + i, cy + j, 'rock', i / r * 0.7, j / r * 0.9, d > r - 0.8 && j > 0 ? -1.8 : k);
+    }
   }
-  for (let x = x0 + 3; x < x1; x += 11) p.plank(x, y + 3, 7, 6, { seed: x, k: -0.4 });
-  for (let x = x0; x < x1; x++) {
-    p.set(x, y, 'iron', 0, -0.9, 2); p.set(x, y + 1, 'iron', 0, 0, 0.3); p.set(x, y + 2, 'iron', 0, 0.4, -1.5); p.set(x, y + 3, 'iron', 0, 0, -9);
+  for (let x = x0 + 4, q = 0; x < x1; x += 15, q++) {
+    const w = 9, wear = hash(q, 2, 6) * 0.8 - 0.4;
+    // Top of the sleeper, then its sawn end
+    for (let j = -4; j < 8; j++) for (let i = 0; i < w; i++) {
+      const end = j > 4, g = noise((x + i) / 1.6, end ? j : j / 7, 11 + q);
+      p.set(x + i, y + j, 'wood', i === 0 ? -0.5 : i === w - 1 ? 0.6 : 0, end ? 0.7 : -0.5, j === 5 || i === w ? -2.4 : (end ? -0.6 : 0.1) + wear + (g > 0.68 ? -1.1 : g < 0.24 ? 0.4 : 0));
+    }
+    for (let i = 0; i <= w; i++) p.set(x + i, y + 8, 'wood', 0, 0, -9);
+    for (let j = -4; j < 8; j++) p.set(x + w, y + j, 'wood', 0, 0, -9);
+  }
+  const bar = (Y, k, foot) => { for (let x = x0; x < x1; x++) {
+    p.set(x, Y, 'iron', 0, -0.9, 2.2 + k); p.set(x, Y + 1, 'iron', 0, 0, 0.5 + k); p.set(x, Y + 2, 'iron', 0, 0.6, -1.9 + k);
+    if (foot) { p.set(x, Y + 3, 'iron', 0, -0.6, -0.4 + k); p.set(x, Y + 4, 'iron', 0, 0, -9); } else p.set(x, Y + 3, 'iron', 0, 0, -9);
+  } };
+  bar(y - 5, -1.5, false); bar(y, 0, true);
+  // A spike each side of every sleeper, and a bolted joint now and then
+  for (let x = x0 + 4, q = 0; x < x1; x += 15, q++) {
+    p.set(x + 3, y + 3, 'iron', -0.6, -0.8, 2); p.set(x + 4, y + 3, 'iron', 0.4, 0, -0.6); p.set(x + 3, y + 4, 'iron', 0, 0.6, -1);
+    if (q % 5 === 2) { p.plate(x + 8, y + 1, 10, 4, { k: 0.6, cut: 0, out: false }); for (const i of [10, 15]) p.set(x + i, y + 2, 'iron', -0.6, -0.7, 2.4); }
   }
 }
 
@@ -67,16 +89,16 @@ function wheel(p, cx, cy, r) {
 }
 
 // The mine cart, side on, with the ore heaped inside it. y is the top of the rail
-export const CART_W = 56, CART_UP = 50;
+export const CART_W = 56, CART_UP = 58;
+// Middles of the pieces in the cart, measured from the left end of its rim
+const HEAP = [[20, 5], [36, 5], [28, 3], [11, 4], [45, 4], [20, -3], [36, -3], [28, -7], [23, -12], [34, -12], [12, -2], [44, -2], [15, -9], [41, -9], [29, -19]];
 export function cart(p, x, y, haul, fill) {
   const w = CART_W, h = 25, top = y - h - 6;
   p.shadow(x + 5, y - 3, w - 10, 3, 0.4);
   for (let j = 0; j < 7; j++) for (let i = 2; i < w - 2; i++) p.set(x + i, top - 3 + j, 'pit', 0, 0, j === 0 ? -9 : -0.5);
-  const spots = [[8, 1], [20, -1], [31, 0], [40, 1], [14, -9], [26, -11], [34, -8], [21, -17]];
-  for (let q = Math.round(fill * spots.length) - 1; q >= 0 && haul.length; q--) {
-    const [a, b] = spots[q];
-    p.spr(S[haul[q % haul.length]], x + a - 5, (top + b - 9 + (1 - fill) * 2) | 0, { f: 1.6, clip: (X, Y) => Y < top + 5 && X > x + 2 && X < x + w - 3 });
-  }
+  // Loose pieces first, then a mound over the rim, then a heap. The back of the pile goes in first
+  const spots = HEAP.slice(0, haul.length ? Math.max(1, Math.round(fill * HEAP.length)) : 0).map(([a, b], q) => [a, b, haul[q % haul.length]]);
+  for (const [a, b, key] of spots.sort((m, n) => m[1] - n[1])) p.spr(S[key], x + a - 10, top + b - 10, { f: 1.6, clip: (X, Y) => Y < top + 5 && X > x + 2 && X < x + w - 3 });
   // Tapered timber tub with iron straps
   for (let j = 0; j < h; j++) {
     const ins = Math.floor(j * 0.26);

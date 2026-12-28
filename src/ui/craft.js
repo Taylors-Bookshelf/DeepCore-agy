@@ -79,11 +79,11 @@ export function createCraftController(nav) {
             return;
           }
           if (!canUnlock) {
-            showToast(`Earn ${w.stars}★ to open this slot. You have ${stars}★.`);
+            showToast(`Earn ${w.stars} stars to open this slot. You have ${stars}.`);
             renderCraft();
             return;
           }
-          const ok = await nav.ask('Open this belt slot?', `You have ${stars}★. Opening it does not spend them.`, 'Open it', 'Cancel');
+          const ok = await nav.ask('Open this belt slot?', `You have ${stars} stars. Opening it does not spend them.`, 'Open it', 'Cancel');
           if (!ok) return;
           const res = buildWorkshopItem(w.id);
           if (res.ok) {
@@ -102,7 +102,7 @@ export function createCraftController(nav) {
       btn.className = `belt-pouch${!m ? ' empty' : ''}${selectedSlot === i ? ' selected' : ''}${!m && selectedSlot >= 0 ? ' target' : ''}`;
       btn.dataset.slot = String(i);
       if (m) {
-        btn.innerHTML = `<span class="loop${selectedSlot === i ? ' hot' : ''}" data-loop="loaded">${pic(m, 32, { alt: MATS[m].name })}</span>`;
+        btn.innerHTML = `<span class="loop${selectedSlot === i ? ' hot' : ''}" data-loop="loaded">${pic(m, 28, { alt: MATS[m].name })}</span>`;
         btn.title = MATS[m].name;
       } else {
         btn.innerHTML = `<span class="loop${selectedSlot >= 0 ? ' hot' : ''}" data-loop="empty"></span>`;

@@ -17,7 +17,7 @@ import {
   isDone, isGateWaiting, isUnlocked, nextGoal, restoreSavedBoard, runStarsEarned, zoneStars,
 } from '../state.js';
 import { tipOnce, clearToast } from './onboarding.js';
-import { costHtml, pic } from './render.js';
+import { costHtml, pic, starRow } from './render.js';
 
 function resourceRarity(key, def) {
   if (key === 'wood') {
@@ -88,7 +88,7 @@ export function createMapController(nav) {
       }).join('');
       ctaLabel = 'Go to camp';
     } else {
-      starsHtml = def.starAt.slice(0, 3).map((n, s) => `<span class="mp-star"><i>${'★'.repeat(s + 1)}</i> ${n.toLocaleString()}</span>`).join('')
+      starsHtml = def.starAt.slice(0, 3).map((n, s) => `<span class="mp-star">${starRow(s + 1, 12)} ${n.toLocaleString()}</span>`).join('')
         + (def.ironRich ? `<span class="mp-rich">${pic('iron', 16)}Iron-rich: twice the iron</span>` : '');
       const resKeys = [
         ...(def.base?.log ? ['wood'] : []),
@@ -298,7 +298,7 @@ export function createMapController(nav) {
       const zs = zoneStars(zone), el = document.createElement(open ? 'div' : 'button');
       el.className = open ? 'strata-head' : 'strata-collapsed';
       el.dataset.zone = String(zone);
-      el.innerHTML = `<span class="strata-bar-content"><span class="strata-name sign-t">${ZONES[zone].name}</span><span class="strata-stars">${zs.got} of ${zs.max} <em>★</em></span></span>`;
+      el.innerHTML = `<span class="strata-bar-content"><span class="strata-name sign-t">${ZONES[zone].name}</span><span class="strata-stars">${zs.got} of ${zs.max} ${starRow(1, 12)}</span></span>`;
       if (!open) {
         el.type = 'button';
         el.onclick = () => { expandedZone = zone; renderMap(); };
@@ -320,7 +320,7 @@ export function createMapController(nav) {
       put(btn, unit, at[j][0] - 24, j * ROW, 48, ROW);
       const resume = sb && sb.idx === idx;
       btn.innerHTML = gate ? `<span class="node-face" data-skin="brass">${pic(TOOLS[toolNeeded(expandedZone)].sprite, 25)}</span>`
-        : done && !resume ? `<span class="ntag">${boardTag(idx)}</span><span class="nstars">${'★'.repeat(st)}<em>${'★'.repeat(3 - st)}</em></span>`
+        : done && !resume ? `<span class="ntag">${boardTag(idx)}</span>${starRow(st, 12, 3)}`
         : `<span class="node-face" data-skin="brass"><b class="sign-t">${boardTag(idx)}</b></span>`;
       btn.setAttribute('aria-label', gate ? `${boardTag(idx)}, needs ${TOOLS[toolNeeded(expandedZone)].name}`
         : `${ZONES[expandedZone].name} Board ${j + 1}${done ? `, ${st} stars` : ', available'}${rich.includes(j) ? ', iron-rich' : ''}${resume ? ', in progress' : ''}`);

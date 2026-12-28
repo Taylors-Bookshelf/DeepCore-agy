@@ -5,7 +5,7 @@ import { G } from '../state.js';
 import { SND, buzz, soundAt } from '../audio.js';
 import { stamp } from './px/engine.js';
 import {
-  act, crackTime, cue, freeze, kick, onScreen, pixelDisc, pixelGlow, shake, spawnBlastWave, spawnBlockBreak,
+  CRACK_RIPPLE_S, act, crackTime, cue, freeze, kick, onScreen, pixelDisc, pixelGlow, shake, spawnBlastWave, spawnBlockBreak,
   spawnFalls, spawnLineSweep, spawnSmoke, spawnSparks,
 } from './effects.js';
 
@@ -284,11 +284,11 @@ export function playGear(ev, target, cell) {
     swingHammer(target.c, cell);
     SND.swing();
     soundAt(SWING_S, SND.sledge);
-    const landed = spawnFalls(ev.sledgeMoves, SWING_S + 0.03), crackS = crackTime(ev.lines);
+    const landed = spawnFalls(ev.sledgeMoves, SWING_S + 0.03), crackS = crackTime();
     hit = landed + 0.1 + (ev.lines ? crackS : 0);
     chain(hit + 0.4);
     when = (b) => (ev.rows.includes(b.r) || ev.cols.includes(b.c)
-      ? { at: hit + (ev.rows.includes(b.r) ? b.c : b.r) * 0.016, crack: crackS, power: Math.min(5, ev.lines + 1), from: null }
+      ? { at: hit + (ev.rows.includes(b.r) ? b.c : b.r) * CRACK_RIPPLE_S, crack: crackS, power: Math.min(5, ev.lines + 1), from: null }
       : blown(b));
     if (ev.lines) {
       cue(landed + 0.1, () => spawnLineSweep(ev.rows, ev.cols, cell));

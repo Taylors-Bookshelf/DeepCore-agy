@@ -78,8 +78,16 @@ export function boardScene(z, zone) {
 }
 
 // ---- Under the bench: star lamps, the track, and the gate to daylight ----
-export const lampSpots = (W) => (W < 300 ? [84, 150, 216] : [0.27, 0.5, 0.73].map((f) => Math.round(W * f)));
-export const plateSpots = (W) => { const l = lampSpots(W); return W < 300 ? [78, 214] : [l[0] - 20, l[2] + 20]; };
+// Each star's points are lettered on the beam right above it
+export const BEAM = 16;
+export const lampSpots = (W) => [0.332, 0.536, 0.74].map((f) => Math.round(W * f));
+export const lampY = (sr) => BEAM - 2 + sr;
+// Where the middle of the cart is for a score: under a star's lamp at the very moment that star is earned
+export function cartSpot(W, score, at) {
+  const xs = [32, ...lampSpots(W)], pts = [0, ...at];
+  for (let i = 1; i < pts.length; i++) if (score < pts[i]) return xs[i - 1] + ((xs[i] - xs[i - 1]) * (score - pts[i - 1])) / (pts[i] - pts[i - 1]);
+  return xs.at(-1);
+}
 const tunnels = new Map();
 export function tunnelScene(W, th, sr, zone, stars) {
   const id = [W, th, sr, zone, stars].join();
@@ -89,20 +97,21 @@ export function tunnelScene(W, th, sr, zone, stars) {
   p.rock(0, 0, W, H, { s: 12, seed: 12, k: -0.6, tilt: 0.7 });
   for (let y = T; y < floor; y++) for (let x = 0; x < W; x++) p.dark(x, y, 0.8);
   P.rail(p, 0, W, floor);
-  const posts = [...lx.map((x) => x - 37), ...(W > 360 ? [W - 92] : [])];
+  const posts = [...lx.map((x) => x - 37), ...(W > 480 ? [W - 92] : [])];
   for (const x of posts) {
-    p.plank(x, T + 16, 9, floor - T - 16, { vert: true, seed: x, k: 0.1 });
+    p.plank(x, T + 9, 9, floor - T - 9, { vert: true, seed: x, k: 0.1 });
     for (let q = 0; q < 9; q++) for (let j = 0; j < 4; j++) {
       const k = j === 3 ? -9 : 0.2;
-      p.set(x + 9 + q, T + 30 - q + j, 'wood', 0, j === 0 ? -0.8 : 0, k); p.set(x - 1 - q, T + 30 - q + j, 'wood', 0, j === 0 ? -0.8 : 0, j === 3 ? -9 : -0.2);
+      p.set(x + 9 + q, T + 23 - q + j, 'wood', 0, j === 0 ? -0.8 : 0, k); p.set(x - 1 - q, T + 23 - q + j, 'wood', 0, j === 0 ? -0.8 : 0, j === 3 ? -9 : -0.2);
     }
   }
-  P.gate(p, W - 48, floor, 46, th - 22, stars > 0 ? 1 : 0);
-  p.drop(0, T - 2, W, 21, 8);
-  p.plank(-2, T - 3, W + 4, 23, { seed: 61, k: 0.35, ends: false });
-  for (const x of plateSpots(W)) { p.plate(x - 6, T - 4, 13, 25, { k: 0.2 }); for (const [a, b] of [[-3, 0], [1, 0], [-3, 15], [1, 15]]) p.rivet(x + a, T + b); }
-  lx.forEach((x, i) => P.starLamp(p, x, T + 23 + sr, sr, i < stars, T + 19));
+  P.gate(p, W - 48, floor, 46, th - 17, stars > 0 ? 1 : 0);
+  p.drop(0, T - 2, W, BEAM - 2, 8);
+  p.plank(-2, T - 3, W + 4, BEAM, { seed: 61, k: 0.35, ends: false });
+  for (const x of posts) { p.plate(x - 1, T - 4, 11, BEAM + 2, { k: 0.2 }); p.rivet(x + 3, T - 1); p.rivet(x + 3, T + BEAM - 7); }
+  lamps(p, W, sr, stars);
   P.moss(p, 4, floor + 10, 30, 3); P.moss(p, 120, floor + 11, 22, 5);
+  for (let x = 40; x < W + 60; x += 110) p.light(x, floor - 4, 30, 0.55, 84, floor - 7);
   p.light(W / 2, -57, 55, 0.62, 230); p.light(30, T + 60, 26, 0.35, 90);
   const cv = p.render();
   if (tunnels.size > 8) tunnels.delete(tunnels.keys().next().value);
@@ -110,8 +119,17 @@ export function tunnelScene(W, th, sr, zone, stars) {
   return cv;
 }
 
+const lamps = (p, W, sr, stars, litOnly = false) => lampSpots(W).forEach((x, i) => { if (!litOnly || i < stars) P.starLamp(p, x, 4 + lampY(sr), sr, i < stars, BEAM - 1); });
+// The lit stars once more, on nothing: they hang nearer than the cart, so a full load never hides one you have earned
+export function lampScene(W, sr, stars) {
+  const p = new Px(W, BEAM + sr * 2 + 8, { clear: true });
+  lamps(p, W, sr, stars, true);
+  p.light(W / 2, -57, 55, 0.62, 230);
+  return p.render();
+}
+
 // The cart on its own, so it can roll. Its wheels stand on the last row
-export const CART = { w: 58, h: 52 };
+export const CART = { w: 58, h: 60 };
 export function paintCart(cv, haul, fill) {
   const p = new Px(CART.w, CART.h, { clear: true, amb: 0.2 });
   P.cart(p, 1, CART.h - 1, haul, fill);

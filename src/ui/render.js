@@ -88,17 +88,19 @@ export function box(ctx, x, y, w, h, t) {
   ctx.fillRect(x, y + t, t, h - t * 2);
   ctx.fillRect(x + w - t, y + t, t, h - t * 2);
 }
-// Outline round a whole piece, t thick, outside its blocks
+// One outline round a whole piece, t thick: the piece grown by t, with its own blocks left out
 function outlinePiece(ctx, p, ox, oy, s, t, color) {
-  const has = new Set(p.cells.map(([r, c]) => `${r},${c}`));
+  const blocks = p.cells.map(([r, c]) => [ox + c * s, oy + r * s]);
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(ox - s, oy - s, (p.w + 2) * s, (p.h + 2) * s);
+  blocks.forEach(([x, y]) => ctx.rect(x, y, s, s));
+  ctx.clip('evenodd');
+  ctx.beginPath();
+  blocks.forEach(([x, y]) => ctx.rect(x - t, y - t, s + t * 2, s + t * 2));
   ctx.fillStyle = color;
-  p.cells.forEach(([r, c]) => {
-    const x = ox + c * s, y = oy + r * s;
-    if (!has.has(`${r - 1},${c}`)) ctx.fillRect(x - t, y - t, s + t * 2, t);
-    if (!has.has(`${r + 1},${c}`)) ctx.fillRect(x - t, y + s, s + t * 2, t);
-    if (!has.has(`${r},${c - 1}`)) ctx.fillRect(x - t, y, t, s);
-    if (!has.has(`${r},${c + 1}`)) ctx.fillRect(x + s, y, t, s);
-  });
+  ctx.fill();
+  ctx.restore();
 }
 
 export function renderBoardFrame(canvas, now, dt, overlayState) {
@@ -225,14 +227,13 @@ export function renderNextBay(shrink = 0) {
   else thenBox.innerHTML = '<button type="button" class="then-mystery" id="thenMysteryBtn" aria-label="The piece after next is hidden. Tap to find out more"><span class="sign-t">?</span></button>';
 }
 
-// One size for all three pieces, set by the largest. z: the board screen's layout
-let room = null;
-export function setTrayRoom(z) { room = z; }
+// Tray blocks are one size on a given screen, whatever is in the tray. boardLayout() leaves room for five in a row, both ways
+let trayBlock = 0;
+export function setTrayBlock(size) { trayBlock = size; }
 export function renderTray(hiddenSlot = -1, hintSlot = -1) {
   const b = G.board;
-  if (!b || !room) return;
-  const { u } = metrics, all = b.pieces.filter(Boolean);
-  const cell = Math.max(8, Math.min(room.cell, ...all.map((p) => Math.floor(Math.min((room.w - 4) / p.w, (room.h - 1) / p.h)))));
+  if (!b || !trayBlock) return;
+  const { u } = metrics, cell = trayBlock;
   metrics.trayCell = cell * u;
   document.querySelectorAll('#pieceTray .tray-slot').forEach((slotEl, i) => {
     const cv = slotEl.querySelector('canvas.piece'), p = b.pieces[i];
@@ -256,6 +257,9 @@ export function renderTray(hiddenSlot = -1, hintSlot = -1) {
 
 // A sprite on the art grid, drawn `size` art pixels wide
 export const pic = (id, size, { shape = false, alt = '', cls = '' } = {}) => `<img src="${picUrl(spriteKeyFor(id), size, shape)}" alt="${alt}" class="pix p${size}${cls ? ` ${cls}` : ''}">`;
+
+// A row of stars as pictures: n lit, and dark ones up to `of`
+export const starRow = (n, size = 16, of = n) => `<span class="stars">${pic('hud_star', size).repeat(n)}${pic('hud_star', size, { cls: 'unlit' }).repeat(Math.max(0, of - n))}</span>`;
 
 // One cost: what you have against what you need, with a bar that fills
 export function costHtml(k, have, need) {

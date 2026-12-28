@@ -54,7 +54,8 @@ function portrait(v) {
   const full = uFull >= uSnug * 0.96 || uFull * 256 >= 500;
   const u = full ? uFull : uSnug, W = Math.ceil(vw / u - 0.02), H = Math.ceil(vh / u - 0.02), top = st / u, z = { u, W, H, full };
   const ox = mid(W, 295), spread = Math.min(1, W / 420);
-  const cx = [mid(W, 191 + (W - 295) * 0.62), W >> 1, W - mid(W, 191 + (W - 295) * 0.62)].map(Math.round);
+  // Middles of the three places on the bench. Score and streak stand on the rock either side of a tall piece
+  const reach = 85.5 + (W - 295) * 0.31, cx = [W / 2 - reach, W / 2, W / 2 + reach].map(Math.round);
   if (full) {
     // Spare height goes to the tunnel first, then between the frame and the bench
     const y = Math.round(top + 6), base = H - Math.max(14, Math.round(sb / u + 2)), spare = Math.max(0, base - y - 562), lift = Math.min(16, Math.round(spare * 0.4));
@@ -63,7 +64,7 @@ function portrait(v) {
       top: y - 9,
       pause: [5, y, 35, 34], hint: [W - 40, y, 35, 34], sign: [mid(W, sw), y, sw],
       shelf: [0, y + 38, W], belt: [W > 330 ? ox : 0, y + 76, 164, 46, true], next: [W > 330 ? ox + 174 : W - 125, y + 76, 121, 49, 70, 107, 0],
-      board: [mid(W, 256), y + 107], bench: [0, W, y + 417 + lift, 16, cx], T: y + 478 + lift, sr: 13,
+      board: [mid(W, 256), y + 107], bench: [0, W, y + 428 + lift, 16, cx], T: y + 485 + lift, sr: 13, score: [2, y + 375, W - 4],
     });
     z.th = base - z.T;
   } else {
@@ -73,7 +74,7 @@ function portrait(v) {
       top: y - 8,
       pause: [2, row - 1, 36, 35], hint: [W - 38, row - 1, 36, 35], shelf: [0, y + 8, W],
       belt: [W > 330 ? mid(W, 233) : 41, row + 5, 108, 36, false], next: [W > 330 ? mid(W, 233) + 128 : 151, row + 5, 105, 42, 57, 93, 2],
-      board: [mid(W, 256), y + 92], bench: [0, W, y + 386 + Math.min(10, spare >> 1), 13, cx], T: y + 441 + Math.min(10, spare >> 1), sr: 11,
+      board: [mid(W, 256), y + 92], bench: [0, W, y + 393 + Math.min(10, spare >> 1), 12, cx], T: y + 448 + Math.min(10, spare >> 1), sr: 11, score: [2, y + 358, W - 4],
     });
     z.th = base - z.T;
   }
@@ -89,17 +90,17 @@ function landscape(v, side) {
   const L = W - 300, roomy = L >= 288, left = side === 'left', x = left ? 300 : 0; // x: where the tools column starts
   const T = Math.max(top + 288, base - 96), th = base - T;
   const z = { u, W, H, full: true, wide: true, top: top - 40, col: [x, L], board: [left ? 22 : W - 278, top + 13], T, th, sr: 12, lamp: 0.42, bar: left ? 300 : L - 3 };
-  const y = top + 8, bt = T - 58, cx = [0.18, 0.5, 0.82].map((f) => Math.round(x + L * f));
+  const y = top + 8, bt = T - 58, cx = [1 / 6, 0.5, 5 / 6].map((f) => Math.round(x + L * f)), size = Math.min(24, Math.floor((L / 3 - 3) / 5));
   if (roomy) {
     const p = Math.round((L - 288) / 2);
     Object.assign(z, {
       pause: [x + 5, y, 35, 34], hint: [x + L - 41, y, 35, 34], sign: [x + 46, y, L - 92], shelf: [x, y + 40, L],
-      belt: [x + p, y + 84, 164, 46, true], next: [x + p + 170, y + 84, 121, 49, 70, 107, 0], bench: [x, L, bt, 24, cx],
+      belt: [x + p, y + 84, 164, 46, true], next: [x + p + 170, y + 84, 121, 49, 70, 107, 0], bench: [x, L, bt, size, cx], score: [x + 6, y + 118, L - 12],
     });
   } else {
     Object.assign(z, {
       pause: [x + 5, y, 35, 34], sign: [x + 45, y, L - 49], shelf: [x, y + 40, L],
-      belt: [x + 8, y + 84, 124, 40, false], hint: [x + L - 41, y + 79, 35, 34], next: [x + ((L - 121) >> 1), y + 120, 121, 49, 70, 107, 0], bench: [x, L, bt, 17, cx],
+      belt: [x + 8, y + 84, 124, 40, false], hint: [x + L - 41, y + 79, 35, 34], next: [x + ((L - 121) >> 1), y + 120, 121, 49, 70, 107, 0], bench: [x, L, bt, size, cx], score: [x + 6, y + 152, L - 12],
     });
   }
   return z;
