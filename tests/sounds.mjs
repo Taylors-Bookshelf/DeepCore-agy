@@ -30,6 +30,7 @@ const PLAN = [
   ['prism', 'prism'], ['extract', 'extract'], ['drillRun', 'drillRun', 0.3, 0.06], ['swing', 'swing'], ['rotate', 'rotate'], ['prismKey', 'prismKey'],
   ['cartRoll', 'cartRoll'], ['starGain', 'starGain', 1], ['chestOpen', 'chestOpen'],
   ['chestLand', 'chestLand'],
+  ['puffOpen', 'puffOpen'], ['puffGrab', 'puffGrab'], ['chip-1', 'chip', 1], ['chip-3', 'chip', 3],
 ];
 
 let httpUrl = 'http://localhost:8080', server = null;

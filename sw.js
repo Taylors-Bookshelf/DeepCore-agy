@@ -1,4 +1,4 @@
-const CACHE_NAME = 'deepcore-agy-v3-6-0';
+const CACHE_NAME = 'deepcore-agy-v3-7-0';
 const CORE_ASSETS = [
   './',
   './index.html',
@@ -17,6 +17,7 @@ const CORE_ASSETS = [
   './src/analytics.js',
   './src/assets.js',
   './src/data.js',
+  './src/daily.js',
   './src/core.js',
   './src/meta.js',
   './src/maps.js',
@@ -35,11 +36,13 @@ const CORE_ASSETS = [
   './src/ui/px/board.js',
   './src/ui/px/map.js',
   './src/ui/px/forge.js',
+  './src/ui/px/fossils.js',
   './src/ui/px/cards.js',
   './src/ui/drag.js',
   './src/ui/board.js',
   './src/ui/map.js',
   './src/ui/craft.js',
+  './src/ui/daily.js',
   './src/ui/screens.js',
   './src/ui/onboarding.js',
   './assets/sprites/blocks/block_topsoil.png',
@@ -65,6 +68,7 @@ const CORE_ASSETS = [
   './assets/sprites/specials/icon_blast.png',
   './assets/sprites/specials/icon_sledge.png',
   './assets/sprites/specials/icon_extractor.png',
+  './assets/sprites/specials/icon_puffs.png',
   './assets/sprites/specials/icon_fossil.png',
   './assets/sprites/specials/icon_treasure.png',
   './assets/sprites/specials/icon_treasure_open.png',

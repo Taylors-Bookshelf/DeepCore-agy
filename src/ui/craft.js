@@ -7,7 +7,7 @@ import {
 } from '../data.js';
 import { spriteKeyFor } from '../assets.js';
 import {
-  G, beltCap, beltFreeSlot, boardDefFor, buildWorkshopItem, canAfford, craftRecipe,
+  G, beltCap, beltFreeSlot, boardDefFor, buildWorkshopItem, canAfford, craftLimit, craftRecipe,
   dropBeltSlot, forgeNextTool, forgePrismKey, frontier, isDone, nextGoal, runStarsEarned,
   swapBeltSlots,
 } from '../state.js';
@@ -224,26 +224,27 @@ export function createCraftController(nav) {
   }
 
   // ---- Bench and Potions: one list, one row open at a time ----
+  const LIMITS = { have_one: ['On your belt', 'One at a time'], used: ['All gone', 'Refills after the board you are on'] };
   function renderList(tab) {
     const [boxId, kind, station, verb] = tab === 'equip' ? ['craftPanelEquip', 'equip', 'bench', 'Craft'] : ['craftPanelPotions', 'potion', 'table', 'Brew'];
     const box = el(boxId), built = !!G.run.wk?.[station], w = WORKSHOP[station], full = beltFreeSlot() < 0;
     const list = RECIPES.filter((q) => q.kind === kind);
-    const open = !built ? '' : list.some((q) => q.m === picked[tab]) ? picked[tab] : (list.find((q) => canAfford(q.cost)) || list[0]).m;
+    const open = !built ? '' : list.some((q) => q.m === picked[tab]) ? picked[tab] : (list.find((q) => canAfford(q.cost) && !craftLimit(q)) || list[0]).m;
     const name = (m) => MATS[m].name.replace('Potion of ', '');
     const openRow = (icon, title, text, cost, action) => `<div class="cl-open" data-skin="open"${icon in MATS ? ` data-recipe="${icon}"` : ''}>
         <div class="cl-head"><span class="cl-pic">${pic(icon, 64)}</span><div><strong class="sign-t">${title}</strong><p>${text}</p></div></div>
-        <div class="costs">${Object.entries(cost).map(([k, v]) => costHtml(k, G.bank[k] || 0, v)).join('')}</div>${action}</div>`;
+        <div class="costs">${Object.entries(cost).map(([k, v]) => costHtml(k, G.bank[k] || 0, v)).join('') || '<span class="cost-free">Free to make</span>'}</div>${action}</div>`;
     const row = (q) => {
       const need = Object.keys(q.cost).filter((k) => (G.bank[k] || 0) < q.cost[k]), ok = built && !need.length;
       return `<button type="button" class="cl-row${ok ? ' ready' : ''}${built ? '' : ' locked'}" data-recipe="${q.m}" aria-expanded="false"${built ? '' : ' disabled'}>${pic(q.m, 32)}`
         + `<span class="cl-name"><b class="sign-t">${name(q.m)}</b><span>${q.short}</span></span>`
-        + (!built ? '' : ok ? '<span class="cl-ok">Ready<i class="ic ic-check" aria-hidden="true"></i></span>'
+        + (!built ? '' : ok && craftLimit(q) ? `<span class="cl-need">${LIMITS[craftLimit(q)][0]}</span>` : ok ? '<span class="cl-ok">Ready<i class="ic ic-check" aria-hidden="true"></i></span>'
           : `<span class="cl-need">Needs<span>${need.slice(0, 3).map((k) => pic(k, 20, { alt: DROPS[k][0] })).join('')}</span></span>`)
         + '</button>';
     };
     box.innerHTML = (built ? '' : openRow(w.sprite, w.name, w.desc, w.cost, actionHtml('', 'Build', w.cost)))
       + list.map((q) => (q.m === open
-        ? openRow(q.m, name(q.m), q.desc, q.cost, actionHtml('', verb, q.cost, full ? ['Your belt is full', 'Use or drop an item first'] : null))
+        ? openRow(q.m, name(q.m), q.desc, q.cost, actionHtml('', verb, q.cost, LIMITS[craftLimit(q)] || (full ? ['Your belt is full', 'Use or drop an item first'] : null)))
         : row(q))).join('');
 
     box.querySelectorAll('.cl-row').forEach((btn) => { btn.onclick = () => { picked[tab] = btn.dataset.recipe; renderList(tab); }; });
@@ -263,6 +264,11 @@ export function createCraftController(nav) {
 
   // One tap makes it: only tools, stations and dropping things ask first
   function make(m) {
+    const limit = craftLimit(RECIPES.find((q) => q.m === m));
+    if (limit) {
+      showToast(limit === 'used' ? 'You can fill another bag once the board you are on is done.' : 'You can carry one bag at a time.');
+      return;
+    }
     if (beltFreeSlot() < 0) {
       showToast('Your belt is full. Use or drop an item first.');
       analytics.track('craft_blocked', { m, why: 'belt_full' });
@@ -284,7 +290,7 @@ export function createCraftController(nav) {
     const toolReady = (nextTier > 0 && isDone(Z_START[nextTier] - 1) && canAfford(toolCost(nextTier)))
       || (!G.run.prismKey && isDone(CORE_IDX - 1) && canAfford(PRISM_KEY.cost));
     const equipReady = (!wk.bench && canAfford(WORKSHOP.bench.cost))
-      || (!!wk.bench && beltFreeSlot() >= 0 && RECIPES.some((r) => r.kind === 'equip' && canAfford(r.cost)));
+      || (!!wk.bench && beltFreeSlot() >= 0 && RECIPES.some((r) => r.kind === 'equip' && canAfford(r.cost) && !craftLimit(r)));
     const potionReady = (!wk.table && canAfford(WORKSHOP.table.cost))
       || (!!wk.table && beltFreeSlot() >= 0 && RECIPES.some((r) => r.kind === 'potion' && canAfford(r.cost)));
 

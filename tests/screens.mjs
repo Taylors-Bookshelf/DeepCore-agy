@@ -148,6 +148,7 @@ try {
       dc.test.unlockWorkshop('belt2');
       dc.test.setBelt(['blast', 'drill', null]);
       dc.test.startBoard(9);
+      dc.G.board.hintFrom -= 60000; // Hint is ready, so its countdown is not in the picture
       const layout = [
         ['stone', 'stone', 'coal',  null,   null,    'stone', 'copper', null],
         ['stone', 'ruby',  null,    null,   'stone', 'stone', null,     null],
@@ -212,6 +213,7 @@ try {
       dc.test.setTool(1);
       dc.test.giveBank({ wood: 24, bone: 14, coal: 9, copper: 32, iron: 2, ruby: 1 });
       dc.test.startBoard(9);
+      dc.G.board.hintFrom -= 60000; // Hint is ready, so its countdown is not in the picture
       const sL = dc.SHAPES[dc.SHAPE_STRS.indexOf('#./##')];
       const s2 = dc.SHAPES[dc.SHAPE_STRS.indexOf('##/##')];
       const s3 = dc.SHAPES[dc.SHAPE_STRS.indexOf('###')];
@@ -240,6 +242,7 @@ try {
       const dc = window.__deepcore;
       dc.test.giveBank({ wood: 14, bone: 8, coal: 5, copper: 3 });
       dc.test.startBoard(9);
+      dc.G.board.hintFrom -= 60000; // Hint is ready, so its countdown is not in the picture
       const s1 = dc.SHAPES[dc.SHAPE_STRS.indexOf('#')];
       const s2 = dc.SHAPES[dc.SHAPE_STRS.indexOf('##')];
       const s3 = dc.SHAPES[dc.SHAPE_STRS.indexOf('###')];
@@ -269,6 +272,7 @@ try {
       dc.test.setTool(1);
       dc.test.giveBank({ wood: 24, bone: 14, coal: 9, copper: 32, iron: 2, ruby: 1 });
       dc.test.startBoard(9);
+      dc.G.board.hintFrom -= 60000; // Hint is ready, so its countdown is not in the picture
       const sL = dc.SHAPES[dc.SHAPE_STRS.indexOf('#./##')];
       const s2 = dc.SHAPES[dc.SHAPE_STRS.indexOf('##/##')];
       const s3 = dc.SHAPES[dc.SHAPE_STRS.indexOf('###')];

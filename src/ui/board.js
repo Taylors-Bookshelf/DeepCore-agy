@@ -2,16 +2,17 @@
 // Rules and saving live in state.js. By the time anything here animates, the move is already saved.
 
 import {
-  BELT_MAX, CORE_IDX, DROPS, GEM_KEYS, MATS, PRISM_KEY, RECIPES, ROTATE_STREAK,
+  BELT_MAX, CORE_IDX, DROPS, FOSSILS, GEM_KEYS, HINT_COST, MATS, PRISM_KEY, RECIPES, ROTATE_COST, ROTATE_STREAK,
   STASH_KEYS, TOOLS, WORKSHOP, ZONES, Z_START, jOfIdx, lineName,
   modifierFor, starsFromScore, toolCost, toolNeeded, zoneOfIdx,
 } from '../data.js';
 import { spriteKeyFor } from '../assets.js';
 import {
-  G, abandonBoard, bankCurrentBoard, beltCap, canLuckyDodge, canRotate, computeHint,
-  drinkPotion, isDone, nextHintCost, placePiece, rotatePiece, runStarsEarned, startBoard,
+  G, abandonBoard, bankCurrentBoard, piecesLeft, startDaily, beltCap, canLuckyDodge, canPayRotate, canRotate, computeHint,
+  carveBoard, drinkPotion, hintState, isDone, moveChunk, placePiece, rotatePiece, runStarsEarned, startBoard,
   triggerCartExit, turnsIntoItself, useEquipment, useLuckyDodge,
 } from '../state.js';
+import { dayLabel } from '../daily.js';
 import { SND, buzz, soundAt } from '../audio.js';
 import { analytics } from '../analytics.js';
 import {
@@ -27,6 +28,7 @@ import {
 import { BEAM, CART, boardScene, cartSpot, lampScene, lampSpots, lampY, paintCart, paintFlame, tunnelScene } from './px/board.js';
 import { picUrl, room } from './px/engine.js';
 import { RAY_FRAMES, paintDusk, paintResultStars, rays } from './px/cards.js';
+import { SLAB_H, SLAB_W, paintSlab, pieceSpot } from './px/fossils.js';
 import { boardLayout, fitCanvas, put, setUnit } from './px/view.js';
 import { redress } from './px/skins.js';
 import { createDragManager } from './drag.js';
@@ -45,9 +47,10 @@ export function createBoardController(nav) {
   let comboBannerTimer = 0;
   let boardBannerTimer = 0;
   let whisperTimer = 0;
-  let reveal = null; // a chest or fossil on its way or on show: { chest, waiting: [things to do afterwards], finish }
+  let reveal = null; // a chest or fossil on its way or on show: { waiting: [things to do afterwards], finish }
   let rayTimer = 0;
   let hintTimer = 0;
+  let hintWaitShown = 0; // seconds on the Hint button
   let activeHint = null;
   let dragOverlay = { hiddenSlot: -1, piecePreview: null, equipAim: null };
   let lastCartStars = 0;
@@ -63,6 +66,7 @@ export function createBoardController(nav) {
   let z = null; // where everything is, in art pixels
   let stage = '';
   let flowTimers = [];
+  let sticky = null; // Sticky Fingers at work: { slotIdx, chunks }. The bag is only used up once a chunk has moved
   let gearBusy = false; // a tool is going off: hands off the board until it has
 
   const isDialogOpen = () => !!document.querySelector('dialog[open]');
@@ -172,10 +176,10 @@ export function createBoardController(nav) {
       body: chips
         ? `<div class="haul">${chips}</div>`
         : '<p>Nothing yet. Clear a line to mine what is in it.</p>',
-      foot: stars < 1
+      foot: b.daily ? (b.daily.practice ? 'This is only practice, so it stays here.' : 'This goes to camp when the dig is over.') : stars < 1
         ? `Reach ${b.def.starAt[0].toLocaleString()} points for your first star to take it to camp.`
         : 'If the mine caves in, this cart and these stars are lost.',
-      action: stars < 1 ? null : { label: `Head to camp <span class="star-inset" role="img" aria-label="with ${stars} star${stars > 1 ? 's' : ''}">${starRow(stars)}</span>`, plain: true, run: leaveWithCart },
+      action: b.daily || stars < 1 ? null : { label: `Head to camp <span class="star-inset" role="img" aria-label="with ${stars} star${stars > 1 ? 's' : ''}">${starRow(stars)}</span>`, plain: true, run: leaveWithCart },
     });
     analytics.track('cart_opened', { stars, haul_n: Object.values(b.hand || {}).reduce((x, v) => x + v, 0) });
   }
@@ -243,7 +247,7 @@ export function createBoardController(nav) {
   const drag = createDragManager({
     boardCanvas,
     ghostCanvas,
-    isBlocked: () => G.screen !== 'board' || isDialogOpen() || !G.board || G.board.over || G.board.reached || wheelOutActive || gearBusy || !!reveal?.chest,
+    isBlocked: () => G.screen !== 'board' || isDialogOpen() || !G.board || G.board.over || G.board.reached || wheelOutActive || gearBusy || !!reveal,
     onStateChange: (next) => {
       dragOverlay = next;
       dirty = true;
@@ -251,12 +255,13 @@ export function createBoardController(nav) {
       renderTray(dragOverlay.hiddenSlot, activeHint ? activeHint.i : -1);
     },
     onPieceDrop: (slotIdx, r0, c0) => handlePiecePlace(slotIdx, r0, c0),
+    onChunkDrop: (chunk, r0, c0) => dropChunk(chunk, r0, c0),
     onPieceMiss: () => {
       SND.nudge();
       if (G.board?.warmup?.active) showToast('Almost! Try the glowing gap.', 2200);
     },
     onEquipDrop: (slotIdx, m, target) => handleEquipDrop(slotIdx, m, target),
-    onEquipTap: (slotIdx) => openItemCard(slotIdx),
+    onEquipTap: (slotIdx) => (sticky?.slotIdx === slotIdx ? endSticky() : openItemCard(slotIdx)),
   });
 
   // Wire tray slot pointerdown listeners (ignore taps on the corner Rotate button)
@@ -266,6 +271,7 @@ export function createBoardController(nav) {
       if (e.target.closest('.slot-rotate')) return;
       if (activeHint) clearHint();
       closeCard();
+      endSticky();
       const warm = G.board?.warmup;
       if (warm?.active && warm.slot !== idx) {
         SND.nudge();
@@ -285,12 +291,12 @@ export function createBoardController(nav) {
       const b = G.board;
       const p = b?.pieces[idx];
       if (!p || b.over || b.reached || wheelOutActive || gearBusy) return;
-      if (!b.rerollReady) {
-        showToast(`Clear lines to charge Rotate (${b.rerollCharge || 0} of ${ROTATE_STREAK}).`, 2200);
-        return;
-      }
       if (turnsIntoItself(p)) {
         showToast('Turning this piece would change nothing.', 2000);
+        return;
+      }
+      if (!canPayRotate(b)) {
+        showToast(`Clear lines to charge Rotate, or save up ${ROTATE_COST} points above your last star.`, 2800);
         return;
       }
       if (!canRotate(idx)) {
@@ -298,14 +304,32 @@ export function createBoardController(nav) {
         showToast('Turned that way, nothing would fit. Try another piece.', 2400);
         return;
       }
-      clearHint();
-      rotatePiece(idx);
-      SND.rotate();
-      buzz(20);
-      syncAllBoardUI();
-      spinPiece(idx);
+      if (b.rerollReady) { turnPiece(idx); return; }
+      openCard(btn, {
+        kind: 'pay',
+        title: 'Rotate now?',
+        body: '<p>It is free once clearing lines has filled the arrow.</p>',
+        action: { label: `Pay ${ROTATE_COST} points`, run: () => turnPiece(idx) },
+      });
     });
   });
+
+  function turnPiece(idx) {
+    const done = rotatePiece(idx);
+    if (!done) return;
+    clearHint();
+    SND.rotate();
+    buzz(20);
+    syncAllBoardUI();
+    spinPiece(idx);
+    if (done.cost) showSpent(done.cost);
+  }
+
+  // Points leave the score, and the cart rolls back to match
+  function showSpent(n) {
+    const r = document.getElementById('topBoardScore').getBoundingClientRect();
+    spawnFloatText(r.left + r.width / 2, r.top - 4, `-${n}`, '#F2A65A', 1);
+  }
 
   function spinPiece(slotIdx) {
     const cv = document.querySelector(`#pieceTray .tray-slot[data-slot="${slotIdx}"] canvas.piece`);
@@ -340,6 +364,12 @@ export function createBoardController(nav) {
 
   // Quick tap (<10px) on the board names the block
   boardCanvas.addEventListener('pointerdown', (e) => {
+    if (sticky) {
+      const at = drag.boardCellAt(e.clientX, e.clientY);
+      const chunk = at && sticky.chunks.find((p) => p.cells.some(([r, c]) => p.r0 + r === at.r && p.c0 + c === at.c));
+      if (chunk) { SND.puffGrab(); drag.startChunkDrag(e, chunk); }
+      return;
+    }
     boardTapStart = { x: e.clientX, y: e.clientY };
   });
   boardCanvas.addEventListener('pointerup', (e) => {
@@ -366,7 +396,7 @@ export function createBoardController(nav) {
 
   // iPadOS / desktop keyboard shortcuts on Board
   document.addEventListener('keydown', (e) => {
-    if (G.screen !== 'board' || reveal?.chest) return;
+    if (G.screen !== 'board' || reveal) return;
     const tag = e.target?.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA') return;
     if (e.key === 'Escape') {
@@ -409,13 +439,13 @@ export function createBoardController(nav) {
     const el = document.getElementById('boardBanner');
     if (!b || !el) return;
     if (b.warmup?.active) { el.classList.remove('show'); return; }
-    document.getElementById('bbTag').textContent = `Board ${b.def.j + 1} of 8${b.def.ironRich ? ' · Iron-rich' : ''}`;
+    document.getElementById('bbTag').textContent = b.daily ? dayLabel(b.day) : `Board ${b.def.j + 1} of 8${b.def.ironRich ? ' · Iron-rich' : ''}`;
     document.getElementById('bbName').textContent = b.def.zoneName;
     document.getElementById('bbSub').textContent = `${b.def.target.toLocaleString()} points for your first star`;
     const flavorEl = document.getElementById('bbFlavor');
     if (flavorEl) {
       const mod = modifierFor(b.day);
-      const line = b.def.j === 0
+      const line = b.daily ? (b.daily.rival != null ? `Your friend dug ${b.daily.rival.toLocaleString()}` : '') : b.def.j === 0
         ? (ZONES[b.def.zone]?.note || '')
         : (mod ? `${mod.name} active today!` : '');
       flavorEl.textContent = line;
@@ -513,7 +543,7 @@ export function createBoardController(nav) {
     if (!at.length) return;
 
     const k = starsFromScore(shownScore, at);
-    const on = k >= 1 && !b.over && !b.reached && G.screen === 'board';
+    const on = k >= 1 && !b.daily && !b.over && !b.reached && G.screen === 'board';
     bar.classList.toggle('on', on);
     bar.classList.toggle('off', !on);
     track.classList.toggle('exit-ready', on);
@@ -556,7 +586,8 @@ export function createBoardController(nav) {
   function updateTopMidPill() {
     const b = G.board;
     if (!b) return;
-    document.getElementById('topBoardTag').textContent = `Board ${b.def.j + 1}`;
+    const left = b.daily ? piecesLeft(b) : 0;
+    document.getElementById('topBoardTag').textContent = b.daily ? `${left} piece${left === 1 ? '' : 's'} left${b.daily.rival != null ? ` · Beat ${b.daily.rival.toLocaleString()}` : ''}` : `Board ${b.def.j + 1}`;
     document.getElementById('topLayerName').textContent = b.def.zoneName;
 
     document.getElementById('topBoardScore').textContent = Math.round(shownScore).toLocaleString();
@@ -596,6 +627,7 @@ export function createBoardController(nav) {
 
     if (box) {
       box.innerHTML = '';
+      box.classList.toggle('at-camp', !!b?.daily);
       for (let i = 0; i < BELT_MAX; i++) {
         if (i >= cap) {
           const needStars = lockThresholds[i] || 22;
@@ -628,12 +660,15 @@ export function createBoardController(nav) {
         btn.setAttribute('aria-haspopup', 'dialog');
         btn.setAttribute('aria-expanded', 'false');
         btn.setAttribute('aria-label', M.kind === 'potion' ? M.name : `${M.name}. Drag onto the board to use`);
+        btn.classList.toggle('in-use', sticky?.slotIdx === i);
         btn.innerHTML = `<span class="loop" data-loop="loaded">${pic(m, 28)}</span>`;
 
-        if (M.kind === 'potion') {
+        if (b?.daily) {
+          btn.addEventListener('click', () => showToast('Belts stay at camp for the daily dig, so everyone digs alike.'));
+        } else if (M.kind === 'potion') {
           btn.addEventListener('click', () => openItemCard(i));
         } else {
-          btn.addEventListener('pointerdown', (e) => drag.startEquipDrag(e, m, i));
+          btn.addEventListener('pointerdown', (e) => { if (sticky && sticky.slotIdx !== i) endSticky(); drag.startEquipDrag(e, m, i); });
           btn.addEventListener('click', (e) => { if (e.detail === 0) openItemCard(i); }); // keyboard
         }
         box.append(btn);
@@ -642,19 +677,19 @@ export function createBoardController(nav) {
 
     if (b) {
       const charge = Math.min(ROTATE_STREAK, b.rerollCharge || 0);
-      const ready = !!b.rerollReady && !b.over && !b.reached;
+      const ready = !!b.rerollReady && !b.over && !b.reached, pay = canPayRotate(b) && !b.over && !b.reached;
       // New players meet Rotate once they have started charging it.
       const known = ready || charge > 0 || G.life.rotates > 0 || !!G.life.tips?.rotate_ready;
       document.getElementById('pieceTray').classList.toggle('no-rotate', !known);
       document.querySelectorAll('#pieceTray .slot-rotate').forEach((btn, idx) => {
         const p = b.pieces[idx];
-        const usable = ready && !!p && !turnsIntoItself(p);
+        const turns = !!p && !turnsIntoItself(p), usable = ready && turns;
         btn.classList.toggle('ready', usable);
-        btn.setAttribute('aria-disabled', String(!usable));
-        btn.setAttribute('aria-label', ready ? `Rotate piece ${idx + 1} clockwise` : `Rotate, ${charge} of ${ROTATE_STREAK} charged`);
+        btn.setAttribute('aria-disabled', String(!(pay && turns)));
+        btn.setAttribute('aria-label', ready ? `Rotate piece ${idx + 1} clockwise` : `Rotate piece ${idx + 1} for ${ROTATE_COST} points. ${charge} of ${ROTATE_STREAK} charged`);
         btn.title = ready ? 'Rotate this piece' : `Rotate (${charge}/${ROTATE_STREAK} charged)`;
         const fill = btn.querySelector('.sr-fill');
-        if (fill) fill.style.height = `${ready ? (usable ? 100 : 0) : Math.round((charge / ROTATE_STREAK) * 100)}%`;
+        if (fill) fill.style.height = `calc(var(--u) * ${ready ? (usable ? 15 : 0) : Math.round((charge / ROTATE_STREAK) * 15)})`;
       });
     }
   }
@@ -662,9 +697,9 @@ export function createBoardController(nav) {
   // Potions at work show on the belt with the moves they have left
   function updateActivePotionsUI() {
     const wrap = document.getElementById('activePotions');
-    const active = Object.entries(G.potions).filter(([, left]) => left > 0);
-    wrap.hidden = active.length === 0;
-    wrap.innerHTML = active.map(([k, left]) => {
+    const active = G.board?.daily ? [] : Object.entries(G.potions).filter(([, left]) => left > 0);
+    wrap.hidden = active.length === 0 && !sticky;
+    wrap.innerHTML = (sticky ? `<span class="pot-pill">${pic('puffs', 16)}Move one chunk. Tap the bag to stop</span>` : '') + active.map(([k, left]) => {
       const note = k === 'rescue' ? `${MATS[k].name}: for this whole board` : `${MATS[k].name}: ${left} moves left`;
       return `<span class="pot-pill" data-potion="${k}" role="img" aria-label="${note}" title="${note}">${pic(k, 16)}${k === 'rescue' ? 'On' : left}</span>`;
     }).join('');
@@ -674,12 +709,13 @@ export function createBoardController(nav) {
     const btn = document.getElementById('hintBtn');
     const b = G.board;
     if (!btn || !b) return;
-    const cost = nextHintCost();
-    const can = !!cost && (G.bank.coal || 0) >= cost && !b.over && !b.reached;
-    btn.setAttribute('aria-disabled', String(!can));
-    btn.classList.toggle('is-disabled', !can);
-    btn.setAttribute('aria-label', cost ? `Hint (${cost} coal)` : 'No hints left');
-    btn.title = cost ? `Hint (${cost} coal)` : 'No hints left on this board';
+    const { ready, wait = 0, cost } = hintState(b), say = ready ? (cost ? `Hint for ${cost} points` : 'Show the hint again') : wait ? 'Hint, not ready yet' : 'Hint';
+    btn.setAttribute('aria-disabled', String(!ready));
+    btn.classList.toggle('is-disabled', !ready);
+    btn.setAttribute('aria-label', say);
+    btn.title = say;
+    document.getElementById('hintWait').textContent = wait || '';
+    hintWaitShown = wait;
   }
 
   function updateWarmupUI() {
@@ -706,11 +742,16 @@ export function createBoardController(nav) {
   // A move turned one up. Anything big that follows (points, the results, a cave-in) waits until it has been seen
   function announce(specials) {
     reveal?.finish?.();
-    reveal = { chest: specials.some(isChest), waiting: reveal?.waiting || [], finish: null };
+    reveal = { waiting: reveal?.waiting || [], finish: null };
   }
   function afterReveal(fn) { if (reveal) reveal.waiting.push(fn); else fn(); }
   function endReveal() {
-    const done = reveal?.waiting || [];
+    const done = reveal?.waiting || [], next = reveal?.next || [];
+    if (next.length) {
+      reveal = { waiting: done, finish: null };
+      playSpecialReveal(next);
+      return;
+    }
     reveal = null;
     clearInterval(rayTimer);
     document.getElementById('specialRevealOverlay').hidden = true;
@@ -721,22 +762,26 @@ export function createBoardController(nav) {
   function playSpecialReveal(specials) {
     if (!specials?.length) return;
     if (!reveal || reveal.finish) announce(specials);
-    // One takes the stage, a chest if there is one. Others from the same move fly along with its loot
-    const sp = specials.find(isChest) || specials[0], others = specials.filter((o) => o !== sp);
+    // One takes the stage, a chest if there is one. Fossils wait their turn; other chests from the same move fly along with its loot
+    const sp = specials.find(isChest) || specials[0], others = specials.filter((o) => o !== sp && !o.fossil);
+    reveal.next = specials.filter((o) => o !== sp && o.fossil);
     const chest = isChest(sp), reduce = !!G.settings.reduce;
     const resKey = sp.res || (chest ? 'iron' : 'bone'), count = Math.max(1, sp.n || 1);
     const ov = document.getElementById('specialRevealOverlay');
-    const loot = (n) => `${pic(resKey, 32)}`.repeat(n);
     ov.className = `special-reveal-ov ${chest ? 'is-chest' : 'is-fossil'}`;
     ov.innerHTML = `
-      <strong class="sr-title sign-t">${chest ? 'Buried treasure!' : 'Fossil found!'}</strong>
-      <${chest ? 'button type="button" aria-label="Open the chest"' : 'div'} class="sr-stage" id="srStage">
-        ${chest ? '<canvas class="sr-rays" width="210" height="210" aria-hidden="true"></canvas>' : ''}
-        <img id="srMainImg" src="${picUrl(chest ? 'icon_treasure' : 'icon_fossil', chest ? 96 : 64)}" alt="" class="pix sr-hero">
-        <span id="srLootWrap" class="sr-loot-wrap" hidden>${loot(Math.min(chest ? 5 : 3, count))}</span>
-        <img id="srFrontWall" src="${picUrl('icon_treasure_open_front', 96)}" alt="" class="pix sr-front-wall" hidden>
-      </${chest ? 'button' : 'div'}>
-      <span id="srSay" class="sr-say sr-gain">${chest ? '' : `+${count} ${DROPS[resKey][0]}`}</span>`;
+      <strong id="srTitle" class="sr-title sign-t">${chest ? (sp.title?.startsWith('Streak') ? sp.title : 'Buried treasure!') : 'Fossil found!'}</strong>
+      <button type="button" class="sr-stage" id="srStage" aria-label="${chest ? 'Open the chest' : 'Chisel out the fossil'}">
+        ${chest ? `<canvas class="sr-rays" width="210" height="210" aria-hidden="true"></canvas>
+        <img id="srMainImg" src="${picUrl('icon_treasure', 96)}" alt="" class="pix sr-hero">
+        <span id="srLootWrap" class="sr-loot-wrap" hidden>${pic(resKey, 32).repeat(Math.min(5, count))}</span>
+        <img id="srFrontWall" src="${picUrl('icon_treasure_open_front', 96)}" alt="" class="pix sr-front-wall" hidden>`
+    : `<canvas id="srSlab" class="px sr-slab" width="${SLAB_W}" height="${SLAB_H}" aria-hidden="true"></canvas>
+        <img id="srTool" src="${picUrl(spriteKeyFor(`tool_${TOOLS[G.run.tool || 0].id}`), 32)}" alt="" class="pix p32 sr-tool">
+        <span id="srLootWrap" hidden></span>`}
+      </button>
+      <span id="srSay" class="sr-say sr-gain"></span>
+      <span id="srNote" class="sr-note" aria-live="polite"></span>`;
     ov.hidden = false;
     const stage = document.getElementById('srStage'), say = document.getElementById('srSay'), lootEl = document.getElementById('srLootWrap');
 
@@ -761,14 +806,7 @@ export function createBoardController(nav) {
     reveal.finish = () => { send(); endReveal(); };
     const mine = reveal, step = (fn, ms) => later(() => { if (reveal === mine) fn(); }, ms);
 
-    if (!chest) {
-      SND.find();
-      buzz([25, 35, 55]);
-      step(() => { SND.chestOpen(); stage.classList.add('cracked'); lootEl.hidden = false; }, reduce ? 120 : 320);
-      step(send, reduce ? 240 : 620);
-      step(endReveal, reduce ? 520 : 1220);
-      return;
-    }
+    if (!chest) { chiselOut(sp, { ov, stage, say, count, step, send }); return; }
 
     // The chest drops in, light turns behind it, and it waits for you
     const ray = ov.querySelector('.sr-rays').getContext('2d');
@@ -811,6 +849,54 @@ export function createBoardController(nav) {
     };
   }
 
+  // A new piece of a skeleton, still under rock. Each tap knocks some of it away
+  const CHISEL_TAPS = 3;
+  function chiselOut(sp, { ov, stage, say, count, step, send }) {
+    const { id, part, spare, before, got, whole } = sp.fossil, f = FOSSILS.find((q) => q.id === id), reduce = !!G.settings.reduce;
+    const slab = document.getElementById('srSlab'), tool = document.getElementById('srTool'), title = document.getElementById('srTitle'), note = document.getElementById('srNote');
+    const have = before.map((n, k) => n + (k === part ? 1 : 0)), [px, py] = pieceSpot(id, part);
+    const zone = G.board?.def.zone || 0, paint = (left) => paintSlab(slab, id, have, { cover: part, left, zone });
+    let taps = 0, last = 0;
+    paint(1);
+    tool.style.left = `${px / SLAB_W * 100}%`;
+    tool.style.top = `${py / SLAB_H * 100}%`;
+    stage.classList.add('waiting');
+    say.textContent = 'Tap to chisel';
+    SND.find();
+    buzz([25, 35, 55]);
+    stage.focus({ preventScroll: true });
+
+    ov.onclick = (e) => {
+      const now = performance.now();
+      if (taps >= CHISEL_TAPS || now - last < 90) return;
+      last = now;
+      taps++;
+      stage.classList.remove('waiting');
+      const r = slab.getBoundingClientRect(), at = boardCanvas.getBoundingClientRect(), k = r.width / SLAB_W;
+      // The tool strikes where you tap, if that is on the rock; a key press strikes the middle
+      const inside = e.detail && e.clientX > r.left && e.clientX < r.right && e.clientY > r.top && e.clientY < r.bottom;
+      const x = inside ? e.clientX : r.left + px * k, y = inside ? e.clientY : r.top + py * k;
+      tool.style.left = `${(x - r.left) / r.width * 100}%`;
+      tool.style.top = `${(y - r.top) / r.height * 100}%`;
+      for (const el of [tool, slab]) { el.classList.remove('hit'); void el.offsetWidth; el.classList.add('hit'); }
+      paint(1 - taps / CHISEL_TAPS);
+      SND.chip(taps);
+      buzz(taps < CHISEL_TAPS ? 22 : [30, 30, 70]);
+      spawnSparks(x - at.left, y - at.top, 16 + taps * 8, metrics.cell, { speed: 9, life: 0.8, g: 16, size: 0.13 });
+      if (taps < CHISEL_TAPS) return;
+
+      tool.hidden = true;
+      stage.classList.add('freed');
+      spawnScreenRing(r.left + px * k, r.top + py * k, '#FFF6DE', metrics.cell * 3, 0.5);
+      title.textContent = whole ? 'Skeleton complete!' : spare ? `Spare ${f.parts[part].toLowerCase()}` : f.parts[part];
+      say.textContent = `+${count} ${DROPS.bone[0]}`;
+      note.textContent = spare ? 'You had this piece, so it gives extra bone' : whole ? `Every piece of the ${f.name}. See it in your log` : `${f.name}: ${got} of 5 pieces found`;
+      if (whole) SND.allClear(); else SND.praise();
+      step(send, reduce ? 700 : 1100);
+      step(endReveal, whole ? 3000 : reduce ? 1700 : 1900);
+    };
+  }
+
   // ---- Gameplay Action Handlers ----
   function handlePiecePlace(slotIdx, r0, c0) {
     clearHint();
@@ -819,9 +905,13 @@ export function createBoardController(nav) {
     document.getElementById('boardBanner')?.classList.remove('show');
     const ev = placePiece(slotIdx, r0, c0);
     if (!ev) return;
-
     SND.place();
-    const b = G.board;
+    showMove(ev);
+  }
+
+  // Act out a placed piece or a moved chunk. It is already saved
+  function showMove(ev) {
+    const b = G.board, { slotIdx, r0, c0 } = ev.placed;
     const rect = boardCanvas.getBoundingClientRect();
     const cx = rect.left + rect.width / 2;
     const cy = rect.top + rect.height / 2;
@@ -866,7 +956,7 @@ export function createBoardController(nav) {
 
     if (ev.specials.length) {
       later(() => playSpecialReveal(ev.specials), crackMs);
-      afterReveal(() => tipOnce('special_find', `${ev.specials[0].title}! Rare finds fly straight into your Mine Cart.`));
+      afterReveal(() => tipOnce(ev.specials[0].fossil ? 'fossil_find' : 'special_find', ev.specials[0].fossil ? "Your skeletons are in the miner's log, on the home screen." : `${ev.specials[0].title}! Rare finds fly straight into your Mine Cart.`));
     }
 
     if (ev.gravityCells.length) {
@@ -922,7 +1012,7 @@ export function createBoardController(nav) {
 
     if (ev.rotateCanSave) {
       SND.nudge();
-      showToast('Nothing fits as it is. Rotate a piece to keep digging!', 4200);
+      sayRotateSaves(ev.rotateCanSave);
     } else if (ev.rotateChargedNow) {
       if (!ev.allClear && ev.lines < 2) cue(brk ? brk + 0.7 : 0, () => showComboWord('Rotate ready!'));
       afterReveal(() => tipOnce('rotate_ready', 'Rotate is charged! Tap a glowing arrow to turn that piece.'));
@@ -948,9 +1038,10 @@ export function createBoardController(nav) {
     }
 
     syncAllBoardUI();
-    triggerSlotDropIn(slotIdx);
+    if (slotIdx >= 0) triggerSlotDropIn(slotIdx);
 
-    if (ev.reachedThreeStars) {
+    if (ev.dailyOver) endDaily(ev.dailyOver, showMs);
+    else if (ev.reachedThreeStars) {
       shownScore = b.score;
       updateMineCartUI();
       later(() => afterReveal(() => {
@@ -961,6 +1052,31 @@ export function createBoardController(nav) {
       }), Math.max(280, showMs));
     } else if (ev.caveIn) caveInSoon(showMs, 420);
   }
+
+  // The dig is over: the cart rolls out, or the roof comes in. Then a chest if the streak earned one, then the card
+  function endDaily(out, ms) {
+    const show = () => nav.openDaily(out.day, out);
+    const chest = () => {
+      if (!out.chest) { show(); return; }
+      playSpecialReveal([{ m: 'treasure', title: 'Streak chest!', res: out.chest.k, n: out.chest.n, r: 4, c: 4 }]);
+      afterReveal(show);
+    };
+    later(() => afterReveal(() => {
+      if (out.why === 'stuck') {
+        SND.caveIn();
+        shake(4);
+        buzz([50, 40, 80]);
+        showToast('No room for another piece', 1600);
+        later(chest, G.settings.reduce ? 300 : 1300);
+        return;
+      }
+      SND.mined();
+      buzz([30, 40, 70]);
+      later(() => (out.chest ? chest() : startWheelOut(show)), 200);
+    }), Math.max(280, ms));
+  }
+
+  const sayRotateSaves = (how) => showToast(how === 'paid' ? `Nothing fits as it is. Rotate a piece for ${ROTATE_COST} points to keep digging!` : 'Nothing fits as it is. Rotate a piece to keep digging!', 4200);
 
   function caveInSoon(ms, more) {
     later(() => afterReveal(() => {
@@ -995,7 +1111,39 @@ export function createBoardController(nav) {
     syncAllBoardUI();
   }
 
+  // Open the bag: the rock splits into chunks to grab, until one has been moved or the bag is tapped again
+  function startSticky(slotIdx) {
+    const chunks = carveBoard();
+    if (!chunks.length) { showToast('There is no rock to grab yet.', 2200); return; }
+    clearHint();
+    closeCard();
+    sticky = { slotIdx, chunks };
+    SND.puffOpen();
+    buzz([12, 30, 12]);
+    showComboWord('Sticky fingers!');
+    const r = boardCanvas.getBoundingClientRect();
+    if (!G.settings.reduce) for (let i = 0; i < 3; i++) spawnSparks(r.width * (0.2 + i * 0.3), r.height * 0.5, 14, metrics.cell, { dir: -Math.PI / 2, spread: 5, speed: 7, life: 0.7, g: 12, size: 0.09 });
+    syncAllBoardUI();
+  }
+
+  function endSticky() {
+    if (!sticky) return;
+    sticky = null;
+    syncAllBoardUI();
+  }
+
+  function dropChunk(chunk, r0, c0) {
+    if (!sticky || (chunk.r0 === r0 && chunk.c0 === c0)) return; // put back where it was: the bag stays open
+    const { slotIdx } = sticky, ev = moveChunk(slotIdx, chunk, r0, c0);
+    if (!ev) return;
+    sticky = null;
+    clearToast();
+    SND.place();
+    showMove(ev);
+  }
+
   function handleEquipDrop(slotIdx, m, target) {
+    if (m === 'puffs' && target) { startSticky(slotIdx); return; }
     if (!target) {
       if (m === 'drill') showToast('Drop the Star Drill near a board edge to mine a full row or column.');
       else showToast(`Drop the ${MATS[m].name} on the board to use it.`, 2200);
@@ -1059,7 +1207,7 @@ export function createBoardController(nav) {
     if (ev.rotateCanSave) {
       later(() => {
         SND.nudge();
-        showToast('Nothing fits as it is. Rotate a piece to keep digging!', 4200);
+        sayRotateSaves(ev.rotateCanSave);
       }, show.end * 1000);
     } else if (ev.caveIn) caveInSoon(showMs, 380);
   }
@@ -1067,33 +1215,33 @@ export function createBoardController(nav) {
   // ---- Top Row Buttons, Exit Doorway, Pause Plaque, Results, Cave-In ----
   document.getElementById('pauseBtn').addEventListener('click', openPauseDialog);
 
-  document.getElementById('hintBtn').addEventListener('click', async () => {
-    if (!G.board || G.board.over || G.board.reached) return;
-    const cost = nextHintCost();
-    if (!cost) {
-      showToast('All 3 hints used on this board.', 2200);
-      return;
+  document.getElementById('hintBtn').addEventListener('click', () => {
+    if (!G.board || G.board.over || G.board.reached || wheelOutActive || gearBusy || reveal) return;
+    const { ready, wait, cost } = hintState();
+    if (wait) showToast(`Take a look first. A hint is ready in ${wait} second${wait > 1 ? 's' : ''}.`, 2200);
+    else if (!ready) showToast(`A hint costs ${HINT_COST} points, and points that earned a star are safe. Score a little more first.`, 3000);
+    else if (!cost) showHint();
+    else {
+      openCard(document.getElementById('hintBtn'), {
+        kind: 'pay',
+        title: 'Need a hint?',
+        body: '<p>The best move will glow on the board.</p>',
+        action: { label: `Pay ${cost} points`, run: showHint },
+      });
     }
-    if ((G.bank.coal || 0) < cost) {
-      showToast(`A hint costs ${cost} coal. You have ${G.bank.coal || 0} at camp.`, 2400);
-      return;
-    }
-    const ok = await nav.ask(
-      `Use a hint for ${cost} coal?`,
-      `You have ${(G.bank.coal || 0).toLocaleString()} coal. The best placement will glow on the board.`,
-      'Use hint',
-      'Cancel'
-    );
-    if (!ok) return;
+  });
+
+  function showHint() {
     const h = computeHint();
     if (!h) return;
-    SND.coal();
-    soundAt(0.14, SND.hint);
+    if (h.cost) SND.coal();
+    soundAt(h.cost ? 0.14 : 0, SND.hint);
     activeHint = h;
-    syncAllBoardUI(['coal']);
+    syncAllBoardUI();
+    if (h.cost) showSpent(h.cost);
     clearTimeout(hintTimer);
     hintTimer = setTimeout(clearHint, 4500);
-  });
+  }
 
   document.getElementById('guideBtn').addEventListener('click', () => {
     document.getElementById('pauseDialog').close();
@@ -1111,7 +1259,9 @@ export function createBoardController(nav) {
     const dlg = document.getElementById('pauseDialog');
     document.getElementById('pLayer').textContent = b.def.zoneName;
     const diffLabel = b.diff === 'challenging' ? 'Challenging' : 'Casual';
-    document.getElementById('pSub').textContent = `Board ${b.def.j + 1} of 8 · ${diffLabel}`;
+    document.getElementById('pSub').textContent = b.daily ? `${dayLabel(b.day)}${b.daily.practice ? ' · Practice' : ''} · ${piecesLeft(b)} pieces left` : `Board ${b.def.j + 1} of 8 · ${diffLabel}`;
+    document.getElementById('pauseRestartBtn').hidden = !!b.daily; // the first try is the one that counts
+    document.getElementById('pauseMapBtn').textContent = b.daily ? 'Back home' : 'Back to the map';
     document.getElementById('pPoints').textContent = `${b.score.toLocaleString()} points · ${b.moves} move${b.moves === 1 ? '' : 's'}`;
     const stars = starsFromScore(b.score, b.def.starAt);
     const nextEl = document.getElementById('pNextStar');
@@ -1141,7 +1291,7 @@ export function createBoardController(nav) {
   });
   document.getElementById('pauseMapBtn').addEventListener('click', () => {
     document.getElementById('pauseDialog').close();
-    nav.openMap();
+    if (G.board?.daily) nav.openHome(); else nav.openMap();
   });
   document.getElementById('pauseRestartBtn').addEventListener('click', async () => {
     document.getElementById('pauseDialog').close();
@@ -1329,7 +1479,7 @@ export function createBoardController(nav) {
           shownScore = Math.min(G.board.score, shownScore + Math.max(12, Math.ceil(diff * Math.min(1, dt * 14))));
           needCartRedraw = true;
         } else if (shownScore > G.board.score) {
-          shownScore = G.board.score;
+          shownScore = Math.max(G.board.score, shownScore - Math.max(6, Math.ceil((shownScore - G.board.score) * Math.min(1, dt * 10))));
           needCartRedraw = true;
         }
         if (wheelOutActive) {
@@ -1346,15 +1496,16 @@ export function createBoardController(nav) {
         updateTopMidPill();
         updateMineCartUI();
       }
+      if (hintWaitShown && hintState().wait !== hintWaitShown) updateHintButton();
     }
     // Full speed while something moves; a still board only refreshes its ore glints.
     const b = G.board;
-    const busy = dirty || needCartRedraw || effectsActive() || drag.isDragging() || !!activeHint || !!b?.warmup?.active;
+    const busy = dirty || needCartRedraw || effectsActive() || drag.isDragging() || !!activeHint || !!sticky || !!b?.warmup?.active;
     if (busy || now - lastDraw >= IDLE_FRAME_MS) {
       dirty = false;
       lastDraw = now;
       const fxDt = stepEffects(dt);
-      if (b) renderBoardFrame(boardCanvas, now, fxDt, { ...dragOverlay, hint: activeHint });
+      if (b) renderBoardFrame(boardCanvas, now, fxDt, { ...dragOverlay, hint: activeHint, chunks: sticky?.chunks });
       drawOverlayFx(fxCanvas, metrics.dpr, fxDt);
     }
     rafId = requestAnimationFrame(tick);
@@ -1460,6 +1611,7 @@ export function createBoardController(nav) {
     closeCard();
     clearEffects();
     gearBusy = false;
+    sticky = null;
     flowTimers.forEach(clearTimeout);
     flowTimers = [];
     clearInterval(rayTimer);
@@ -1492,6 +1644,12 @@ export function createBoardController(nav) {
     showBoard(true);
   }
 
+  function enterDaily(day, opts) {
+    resetTransient();
+    startDaily(day, opts);
+    showBoard(true);
+  }
+
   function resumeCurrentBoard() {
     if (!G.board) return;
     resetTransient();
@@ -1500,6 +1658,7 @@ export function createBoardController(nav) {
 
   return {
     enterBoard,
+    enterDaily,
     resumeCurrentBoard,
     relayout,
     syncAllBoardUI,
@@ -1507,6 +1666,8 @@ export function createBoardController(nav) {
     openPauseDialog,
     handlePiecePlace,
     handleEquipDrop,
+    dropChunk,
+    chunks: () => sticky?.chunks || null,
     handleDrinkPotion,
     playSpecialReveal,
     openItemCard,

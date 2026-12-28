@@ -4,23 +4,25 @@
 // 2. Potion of Protection Integrity: triggers synchronously on cave-in, consumes Protection cleanly (prot = 0), restores undo with fresh solvable tray, clears undo, and saves atomically — zero reload soft-lock & zero infinite re-roll exploit!
 // 3. Blast Charge Integrity: collects center AND neighbor Fossils & Buried Treasure cleanly, never deleting them.
 // 4. Zero Special/Potion Points: specials & potions never add or subtract points (that includes lines completed by the Sledgehammer).
+//    One exception: a line you complete yourself by moving a chunk with Sticky Fingers scores like any other.
 // 5. No Missed-Day Setback: returning after any number of days away leaves map progress 100% intact.
 // 6. Rotate: clearing lines charges it (ROTATE_STREAK), one charge turns one tray piece 90 degrees clockwise.
 
 import {
-  BELT_MAX, BOARD_COUNT, CORE_IDX, DROPS, GRAVITY_CHANCE, HINT_COSTS, MATS,
+  BELT_MAX, BOARD_COUNT, CORE_IDX, DROPS, FOSSILS, FOSSIL_SPARE, GRAVITY_CHANCE, HINT_COST, HINT_WAIT_S, ROTATE_COST, MATS,
   POTION_MOVES, PRISM_KEY, RECIPES, ROTATE_STREAK, SCORE, TOOLS, WORKSHOP, ZONES, Z_START,
-  allClearBonus, boardParams, boardTag, ironRichBoards, idxOf, jOfIdx,
-  modifierFor, placePoints, specialHaul, starsFromScore, stepStreak,
+  allClearBonus, boardParams, boardTag, hashStr, ironRichBoards, idxOf, jOfIdx,
+  modifierFor, placePoints, rng, specialHaul, starsFromScore, stepStreak,
   toolCost, toolNeeded, zoneOfIdx,
 } from './data.js';
 import {
   N, ROTATED_SID, SHAPES, SHAPE_STRS, applyMove, bitOf, chooseNext, chooseTray, countHoles,
   dressPiece, hasLockedHole, orePiece, pickBase, rampD, rankMoves, rotatedPiece, solveCount, wildOf,
 } from './core.js';
-import { newLife, touchStreak } from './meta.js';
+import { newLife, streakNow, touchStreak } from './meta.js';
+import { CHEST_DAYS, DAILY_IDX, dailyPlan, dailyStars } from './daily.js';
 import {
-  K_BOARD, K_LIFE, K_PROFILE, K_RUN, K_SETTINGS, lsDel, lsGet, lsHas, lsSet, readBackup,
+  K_BOARD, K_DAILY, K_LIFE, K_PROFILE, K_RUN, K_SETTINGS, lsDel, lsGet, lsHas, lsSet, readBackup,
   sanitizeBelt, sanitizeMat, validBoardSave, writeBackup,
 } from './save.js';
 import { analytics, pacificDay } from './analytics.js';
@@ -267,7 +269,9 @@ export function saveProfile() {
 export function saveBoard() {
   const b = G.board;
   if (!b || !b.pieces) return;
+  if (b.daily && (b.reached || b.daily.practice)) { saveProfile(); return; } // a finished dig keeps its result, and practice is not kept
   const snap = {
+    daily: b.daily || null,
     seed: G.run.seed,
     day: b.day,
     diff: b.diff,
@@ -288,7 +292,9 @@ export function saveBoard() {
     acUsed: b.acUsed,
     acQueue: b.acQueue,
     hintsUsed: b.hintsUsed,
+    hintShown: b.hintShown || null,
     dodgeUsed: b.dodgeUsed,
+    puffsUsed: !!b.puffsUsed,
     rerollCharge: b.rerollCharge,
     rerollReady: b.rerollReady,
     rerollUsed: b.rerollUsed,
@@ -301,7 +307,7 @@ export function saveBoard() {
     lost: b.lost || null,
     undo: b.undo,
   };
-  lsSet(K_BOARD, snap);
+  lsSet(b.daily ? K_DAILY : K_BOARD, snap);
   saveProfile();
 }
 
@@ -322,6 +328,14 @@ export function getSavedBoard() {
   const hasHaul = Object.values(b.hand || {}).some((v) => v > 0);
   const engaged = !!b.touched || b.moves > 0 || !!b.reached || (b.hintsUsed || 0) > 0 || !!b.rerollUsed || !!b.dodgeUsed || hasHaul;
   if (!engaged) return null;
+  return b;
+}
+
+// Today's dig, if it was left half way
+export function getSavedDaily(day = todayKey()) {
+  const b = lsGet(K_DAILY);
+  if (!b) return null;
+  if (!validBoardSave(b) || !b.daily || b.over || b.reached || b.day !== day) return null;
   return b;
 }
 
@@ -356,7 +370,7 @@ export function loadAll() {
 
   const l = loadPart(K_LIFE, 'life', () => true, damaged);
   if (l) {
-    G.life = { ...newLife(), ...l, records: { ...newLife().records, ...(l.records || {}) } };
+    G.life = { ...newLife(), ...l, records: { ...newLife().records, ...(l.records || {}) }, daily: { ...newLife().daily, ...(l.daily || {}) } };
   }
 
   const p = loadPart(K_PROFILE, 'profile', () => true, damaged);
@@ -448,6 +462,7 @@ function dressAndOre(b, shape, setSoFar = []) {
 }
 
 export function dealOne(b, extra = []) {
+  if (b.daily) return structuredClone(dailyPlan(b.day).pieces[b.dealtN++] || null); // the same run of pieces for everyone
   const [lo, hi] = occBits(b.grid);
   const held = (b.pieces || []).filter(Boolean).concat(extra).map((p) => SHAPES[p.sid]);
   const s = chooseNext(lo, hi, held, dealD(b), dealOpts(b));
@@ -456,7 +471,7 @@ export function dealOne(b, extra = []) {
 }
 
 export function dealAhead(b) {
-  if (G.potions.sight > 0 && b.nextPiece && !b.nextPiece2) {
+  if (!b.daily && G.potions.sight > 0 && b.nextPiece && !b.nextPiece2) {
     b.nextPiece2 = dealOne(b, [b.nextPiece]);
   }
 }
@@ -550,11 +565,51 @@ function setupMove1Warmup(b) {
   b.warmup = { active: true, targetRow: 3, targetCol: 2, slot: 0 };
 }
 
+const blankBoard = (idx, day, diff, def) => ({
+  idx,
+  day,
+  diff,
+  def,
+  grid: emptyGrid(),
+  pieces: [null, null, null],
+  nextPiece: null,
+  nextPiece2: null,
+  score: 0,
+  combo: 0,
+  streakDim: false,
+  sinceClear: 0,
+  hand: {},
+  dealt: {},
+  dealtN: 0,
+  moves: 0,
+  bigNext: 0,
+  acUsed: 0,
+  acQueue: [],
+  hintsUsed: 0,
+  hintShown: null,
+  hintFrom: performance.now(),
+  dodgeUsed: false,
+  puffsUsed: false,
+  rerollCharge: 0,
+  rerollReady: false,
+  rerollUsed: false,
+  touched: false,
+  warmup: null,
+  reached: false,
+  decided: true,
+  over: false,
+  caveSettled: true,
+  undo: null,
+  startedAt: performance.now(),
+  lastActAt: performance.now(),
+});
+
 export function startBoard(idx) {
   const diff = G.settings.diff || 'casual';
   const day = G.run.day || todayKey();
   const def = boardDefFor(idx, diff, day);
   // Protection lasts for one board. Restarting that same board keeps it.
+  if (G.board?.daily) G.board = null; // it is saved, and waits
   const restarting = G.board?.idx === idx && !G.board.reached;
   if (!restarting) {
     G.potions.rescue = 0;
@@ -569,41 +624,7 @@ export function startBoard(idx) {
   saveRun();
   saveLife();
 
-  const b = {
-    idx,
-    day,
-    diff,
-    def,
-    grid: emptyGrid(),
-    pieces: [null, null, null],
-    nextPiece: null,
-    nextPiece2: null,
-    score: 0,
-    combo: 0,
-    streakDim: false,
-    sinceClear: 0,
-    hand: {},
-    dealt: {},
-    dealtN: 0,
-    moves: 0,
-    bigNext: 0,
-    acUsed: 0,
-    acQueue: [],
-    hintsUsed: 0,
-    dodgeUsed: false,
-    rerollCharge: 0,
-    rerollReady: false,
-    rerollUsed: false,
-    touched: false,
-    warmup: null,
-    reached: false,
-    decided: true,
-    over: false,
-    caveSettled: true,
-    undo: null,
-    startedAt: performance.now(),
-    lastActAt: performance.now(),
-  };
+  const b = blankBoard(idx, day, diff, def);
 
   if (idx === 0 && !G.life.warmupDone) {
     setupMove1Warmup(b);
@@ -628,11 +649,74 @@ export function startBoard(idx) {
   return b;
 }
 
+// ---- The daily dig ----
+// practice: another go at a day already dug, or an older day from a friend's link. It earns nothing and leaves the score alone
+export function startDaily(day, { practice = false, rival = null } = {}) {
+  const plan = dailyPlan(day);
+  G.board = {
+    ...blankBoard(DAILY_IDX, day, 'casual', plan.def),
+    daily: { practice, rival },
+    grid: plan.grid.map((row) => row.slice()),
+  };
+  const b = G.board;
+  for (let i = 0; i < 3; i++) b.pieces[i] = dealOne(b);
+  b.nextPiece = dealOne(b);
+  saveBoard();
+  analytics.setBoard('Daily');
+  analytics.track('daily_start', { day, practice, rival: rival != null });
+  emit('board_start', b);
+  return b;
+}
+
+export const dailyResult = (day) => G.life.daily?.results?.[day] || null;
+export const dailyStreak = () => streakNow(G.life.daily, todayKey());
+export const piecesLeft = (b) => b.pieces.filter(Boolean).length + (b.nextPiece ? 1 : 0) + Math.max(0, dailyPlan(b.day).pieces.length - b.dealtN);
+
+// The dig is over, because the pieces ran out or the roof came in. Either way the score stands.
+// The first go counts: it keeps the streak, sends what was mined to camp, and earns a chest on days 3 and 7.
+function finishDaily(b, events, why) {
+  b.reached = true;
+  const stars = dailyStars(b.day, b.score), counts = !b.daily.practice && !dailyResult(b.day);
+  const out = { day: b.day, why, score: b.score, stars, counts, left: piecesLeft(b), chest: null, haul: {} };
+  if (counts) {
+    const d = G.life.daily, today = b.day;
+    d.results[today] = { score: b.score, stars, left: out.left, why };
+    // Two months of results is plenty
+    Object.keys(d.results).sort().slice(0, -60).forEach((k) => delete d.results[k]);
+    touchStreak(d, today);
+    touchStreak(G.life, today);
+    out.streak = d.streak.cur;
+    if (CHEST_DAYS.includes((d.streak.cur - 1) % 7 + 1)) {
+      const h = specialHaul('treasure', Math.max(G.life.records.deepest || 0, currentZone()));
+      out.chest = { k: h.k, n: h.n * ((d.streak.cur - 1) % 7 === 6 ? 2 : 1) };
+    }
+    out.haul = { ...b.hand };
+    for (const [k, v] of [...Object.entries(b.hand), ...(out.chest ? [[out.chest.k, out.chest.n]] : [])]) G.bank[k] = (G.bank[k] || 0) + v;
+    G.life.records.bestDaily = Math.max(G.life.records.bestDaily || 0, b.score);
+  }
+  lsDel(K_DAILY);
+  saveProfile();
+  saveBackup();
+  events.dailyOver = out;
+  analytics.track('daily_done', { day: b.day, why, score: b.score, stars, practice: b.daily.practice, streak: out.streak || 0, chest: !!out.chest });
+}
+
+export function leaveDaily() {
+  if (G.board?.daily) G.board = null;
+}
+
+// A friend's score to beat, from a link
+export function setRival(rival) {
+  G.life.daily.rival = rival;
+  saveLife();
+}
+
 export function restoreSavedBoard(snap) {
-  const def = boardDefFor(snap.idx, snap.diff || 'casual', snap.day || G.run.day);
+  const def = snap.daily ? dailyPlan(snap.day).def : boardDefFor(snap.idx, snap.diff || 'casual', snap.day || G.run.day);
   const grid = snap.grid.map((row) => row.map((m) => sanitizeMat(m)));
   const fixPiece = (p) => (p ? { ...p, mats: p.mats.map(sanitizeMat) } : null);
   const b = {
+    daily: snap.daily || null,
     idx: snap.idx,
     day: snap.day || G.run.day,
     diff: snap.diff || 'casual',
@@ -653,7 +737,10 @@ export function restoreSavedBoard(snap) {
     acUsed: snap.acUsed || 0,
     acQueue: Array.isArray(snap.acQueue) ? snap.acQueue.filter(Number.isInteger) : [],
     hintsUsed: snap.hintsUsed || 0,
+    hintShown: snap.hintShown || null,
+    hintFrom: performance.now(),
     dodgeUsed: !!snap.dodgeUsed,
+    puffsUsed: !!snap.puffsUsed,
     rerollCharge: snap.rerollCharge || 0,
     rerollReady: !!snap.rerollReady,
     rerollUsed: !!snap.rerollUsed,
@@ -668,11 +755,12 @@ export function restoreSavedBoard(snap) {
     startedAt: performance.now(),
     lastActAt: performance.now(),
   };
-  if (!b.nextPiece && !b.over && !b.reached) b.nextPiece = dealOne(b);
+  if (!b.daily && !b.nextPiece && !b.over && !b.reached) b.nextPiece = dealOne(b);
   dealAhead(b);
   G.board = b;
-  analytics.setBoard(boardTag(b.idx));
-  analytics.track('board_resume', { idx: b.idx, tag: boardTag(b.idx), score: b.score, moves: b.moves });
+  const tag = b.daily ? 'Daily' : boardTag(b.idx);
+  analytics.setBoard(tag);
+  analytics.track('board_resume', { idx: b.idx, tag, score: b.score, moves: b.moves });
   emit('board_restore', b);
   return b;
 }
@@ -740,9 +828,23 @@ function mineCellSync(b, r, c, events) {
   b.grid[r][c] = null;
 }
 
+// Which piece of which skeleton turned up. One you already have gets a second roll. Pieces are kept even if the roof falls in.
+function findFossil() {
+  const own = G.life.fossils || (G.life.fossils = {}), roll = () => [FOSSILS[Math.floor(Math.random() * FOSSILS.length)], Math.floor(Math.random() * 5)];
+  const have = (f, k) => own[f.id]?.[k] || 0;
+  let [f, part] = roll();
+  if (have(f, part)) [f, part] = roll();
+  const spare = have(f, part) > 0, before = fossilParts(f.id);
+  own[f.id] = before.map((n, k) => n + (k === part ? 1 : 0));
+  const got = own[f.id].filter(Boolean).length;
+  return { id: f.id, part, spare, before, got, whole: !spare && got === f.parts.length };
+}
+export const fossilParts = (id) => Array.from({ length: 5 }, (_, k) => G.life.fossils?.[id]?.[k] || 0);
+
 function specialHitSync(b, m, r, c, events) {
   G.life.seen[m] = true;
-  const h = specialHaul(m, b.def.zone);
+  const h = specialHaul(m, b.def.zone), fossil = m === 'fossil' ? findFossil() : null;
+  if (fossil?.spare) h.n += FOSSIL_SPARE;
   b.hand[h.k] = (b.hand[h.k] || 0) + h.n;
   b.grid[r][c] = null;
   events.broken.push({ r, c, m });
@@ -754,6 +856,7 @@ function specialHitSync(b, m, r, c, events) {
     res: h.k,
     n: h.n,
     sub: `+${h.n} ${DROPS[h.k][0]}`,
+    ...(fossil && { fossil }),
   });
 }
 
@@ -794,6 +897,7 @@ function detonateBlastSync(b, r, c, events) {
 }
 
 function tickPotionsSync(b, events) {
+  if (b.daily) return; // nothing from your belt counts there
   // Protection lasts for the entire board (only luck/sight/gravity tick down per placement)
   for (const key of ['luck', 'sight', 'gravity']) {
     if (G.potions[key] > 0) {
@@ -818,14 +922,17 @@ function checkAllClearSync(b, events, awardPoints = true) {
 }
 
 function checkCaveInAndProtectionSync(b, events) {
+  if (b.daily && !b.pieces.some(Boolean)) { finishDaily(b, events, 'done'); return; }
   const stuck = b.pieces.every((q) => !q || !canPlaceAnywhere(b.grid, q));
   if (!stuck) return;
 
-  // A charged Rotate that makes a piece fit is still a move, so the roof holds.
+  // A Rotate that makes a piece fit, charged or paid for with points, is still a move, so the roof holds.
   if (!b.reached && b.pieces.some((_, i) => canRotate(i, b))) {
-    events.rotateCanSave = true;
+    events.rotateCanSave = b.rerollReady ? 'charged' : 'paid';
     return;
   }
+
+  if (b.daily) { finishDaily(b, events, 'stuck'); return; }
 
   // POTION OF PROTECTION INTEGRITY FIX:
   // Execute synchronously BEFORE animations, consume Protection (rescue = 0), clear undo, deal fresh solvable tray,
@@ -894,11 +1001,16 @@ function playMs(b) {
 function rewind(b) {
   const { beltItem, ...snap } = JSON.parse(JSON.stringify(b.undo));
   Object.assign(b, snap);
-  if (beltItem && !G.belt[beltItem.slotIdx]) G.belt[beltItem.slotIdx] = beltItem.m;
+  b.hintShown = null;
+  if (beltItem && !G.belt[beltItem.slotIdx]) {
+    G.belt[beltItem.slotIdx] = beltItem.m;
+    if (beltItem.m === 'puffs') b.puffsUsed = false;
+  }
   b.undo = null;
 }
 
 function countPlacementStat(b) {
+  if (b.daily) return;
   const pl = G.run.pl || (G.run.pl = { t: 0, z: {}, b: {} });
   pl.t++;
   pl.z[b.def.zone] = (pl.z[b.def.zone] || 0) + 1;
@@ -947,6 +1059,77 @@ function rateMove(b, slotIdx, r0, c0) {
     : { word: 'Great fit!', col: '#5EEAD4' };
 }
 
+// Full lines from a placement or a moved chunk: streak, Rotate charge, points and everything in them
+function clearLinesSync(b, events) {
+  const { rows, cols, lines: n } = events;
+  const prevCombo = b.combo;
+  ({ st: b.combo, dim: b.streakDim } = stepStreak(b.combo, b.streakDim, n));
+  b.sinceClear = 0;
+  events.streakGrew = b.combo > prevCombo;
+
+  // Every clear charges Rotate; streaks and multi-line clears charge it twice as fast.
+  // (Fields keep their old `reroll*` names so saves from before v3.3 still load.)
+  if (!b.rerollReady) {
+    const chargeAdd = (b.combo >= 2 || n >= 2) ? 2 : 1;
+    b.rerollCharge = Math.min(ROTATE_STREAK, (b.rerollCharge || 0) + chargeAdd);
+    if (b.rerollCharge >= ROTATE_STREAK) {
+      b.rerollReady = true;
+      events.rotateChargedNow = true;
+    }
+  }
+
+  if (b.combo > G.life.records.bestCombo) G.life.records.bestCombo = b.combo;
+  if (n > G.life.records.bestLines) G.life.records.bestLines = n;
+
+  const kill = new Set();
+  rows.forEach((r) => { for (let c = 0; c < N; c++) kill.add(r * N + c); });
+  cols.forEach((c) => { for (let r = 0; r < N; r++) kill.add(r * N + c); });
+
+  const blasts = [];
+  kill.forEach((k) => {
+    const r = Math.floor(k / N), c = k % N, m = b.grid[r][c];
+    if (!m) return;
+    if (m === 'blast') { blasts.push([r, c]); return; }
+    if (MATS[m]?.kind === 'special') { specialHitSync(b, m, r, c, events); return; }
+    mineCellSync(b, r, c, events);
+  });
+
+  b.score += placePoints(0, n, b.combo, false).total;
+  for (const [br, bc] of blasts) {
+    if (b.grid[br][bc] === 'blast') detonateBlastSync(b, br, bc, events);
+  }
+  checkAllClearSync(b, events);
+}
+
+// Everything a placement or a moved chunk can set off, for the screen to act out
+const moveEvents = (placed, rating = null) => ({
+  placed,
+  rating,
+  lines: 0,
+  rows: [],
+  cols: [],
+  pointsGained: 0,
+  broken: [],
+  haul: [],
+  gems: 0,
+  prisms: 0,
+  specials: [],
+  blasts: [],
+  gravityCells: [],
+  allClear: 0,
+  streakGrew: false,
+  streakDimmed: false,
+  streakLost: false,
+  rotateChargedNow: false,
+  rotateCanSave: false,
+  potionsExpired: [],
+  reachedThreeStars: false,
+  protectionSaved: false,
+  protLine: null,
+  caveIn: false,
+  warmupCleared: false,
+});
+
 // Synchronous, atomic piece placement! Commits full post-move state & saves BEFORE returning animation events.
 export function placePiece(slotIdx, r0, c0) {
   const b = G.board;
@@ -954,35 +1137,11 @@ export function placePiece(slotIdx, r0, c0) {
   const p = b.pieces[slotIdx];
   if (!p || !fitsAt(b.grid, p, r0, c0)) return null;
 
-  const events = {
-    placed: { slotIdx, r0, c0, p },
-    rating: b.warmup?.active ? null : rateMove(b, slotIdx, r0, c0),
-    lines: 0,
-    rows: [],
-    cols: [],
-    pointsGained: 0,
-    broken: [],
-    haul: [],
-    gems: 0,
-    prisms: 0,
-    specials: [],
-    blasts: [],
-    gravityCells: [],
-    allClear: 0,
-    streakGrew: false,
-    streakDimmed: false,
-    streakLost: false,
-    rotateChargedNow: false,
-    rotateCanSave: false,
-    potionsExpired: [],
-    reachedThreeStars: false,
-    protectionSaved: false,
-    protLine: null,
-    caveIn: false,
-    warmupCleared: false,
-  };
+  const events = moveEvents({ slotIdx, r0, c0, p }, b.warmup?.active ? null : rateMove(b, slotIdx, r0, c0));
 
   b.undo = cloneUndo(b);
+  b.hintShown = null;
+  b.hintFrom = performance.now();
   p.cells.forEach(([r, c], k) => { b.grid[r0 + r][c0 + c] = p.mats[k]; });
   const scoreBefore = b.score;
   b.score += SCORE.block * p.cells.length;
@@ -1004,43 +1163,7 @@ export function placePiece(slotIdx, r0, c0) {
   countPlacementStat(b);
 
   if (n > 0) {
-    const prevCombo = b.combo;
-    ({ st: b.combo, dim: b.streakDim } = stepStreak(b.combo, b.streakDim, n));
-    b.sinceClear = 0;
-    events.streakGrew = b.combo > prevCombo;
-
-    // Every clear charges Rotate; streaks and multi-line clears charge it twice as fast.
-    // (Fields keep their old `reroll*` names so saves from before v3.3 still load.)
-    if (!b.rerollReady) {
-      const chargeAdd = (b.combo >= 2 || n >= 2) ? 2 : 1;
-      b.rerollCharge = Math.min(ROTATE_STREAK, (b.rerollCharge || 0) + chargeAdd);
-      if (b.rerollCharge >= ROTATE_STREAK) {
-        b.rerollReady = true;
-        events.rotateChargedNow = true;
-      }
-    }
-
-    if (b.combo > G.life.records.bestCombo) G.life.records.bestCombo = b.combo;
-    if (n > G.life.records.bestLines) G.life.records.bestLines = n;
-
-    const kill = new Set();
-    rows.forEach((r) => { for (let c = 0; c < N; c++) kill.add(r * N + c); });
-    cols.forEach((c) => { for (let r = 0; r < N; r++) kill.add(r * N + c); });
-
-    const blasts = [];
-    kill.forEach((k) => {
-      const r = Math.floor(k / N), c = k % N, m = b.grid[r][c];
-      if (!m) return;
-      if (m === 'blast') { blasts.push([r, c]); return; }
-      if (MATS[m]?.kind === 'special') { specialHitSync(b, m, r, c, events); return; }
-      mineCellSync(b, r, c, events);
-    });
-
-    b.score += placePoints(0, n, b.combo, false).total;
-    for (const [br, bc] of blasts) {
-      if (b.grid[br][bc] === 'blast') detonateBlastSync(b, br, bc, events);
-    }
-    checkAllClearSync(b, events);
+    clearLinesSync(b, events);
   } else {
     b.sinceClear++;
     const had = b.combo;
@@ -1050,7 +1173,7 @@ export function placePiece(slotIdx, r0, c0) {
   }
 
   // Potion of Gravity (zero points added; mines piece + orthogonal neighbors)
-  if (G.potions.gravity > 0 && Math.random() < GRAVITY_CHANCE) {
+  if (!b.daily && G.potions.gravity > 0 && Math.random() < GRAVITY_CHANCE) {
     const hit = new Set();
     p.cells.forEach(([r, c]) => {
       const R = r0 + r, C = c0 + c;
@@ -1088,16 +1211,10 @@ export function placePiece(slotIdx, r0, c0) {
   }
   dealAhead(b);
 
-  // Check 3-star auto-completion
-  const stars = starsFromScore(b.score, b.def.starAt);
-  if (b.def.starAt.length && stars >= 3) {
+  if (wonThreeStars(b, events)) {
     tickPotionsSync(b, events);
-    b.reached = true;
-    b.decided = false;
-    events.reachedThreeStars = true;
     saveBoard();
     trackPlace(b, p, n);
-    analytics.track('board_three_stars', { idx: b.idx, score: b.score, moves: b.moves });
     emit('place', events);
     return events;
   }
@@ -1113,6 +1230,16 @@ export function placePiece(slotIdx, r0, c0) {
   trackPlace(b, p, n);
   emit('place', events);
   return events;
+}
+
+// The third star ends the board by itself
+function wonThreeStars(b, events) {
+  if (b.daily || !b.def.starAt.length || starsFromScore(b.score, b.def.starAt) < 3) return false;
+  b.reached = true;
+  b.decided = false;
+  events.reachedThreeStars = true;
+  analytics.track('board_three_stars', { idx: b.idx, score: b.score, moves: b.moves });
+  return true;
 }
 
 function trackPlace(b, p, lines) {
@@ -1131,10 +1258,19 @@ function trackPlace(b, p, lines) {
 // A square with ore in it can turn, because that moves the ore.
 export const turnsIntoItself = (p) => ROTATED_SID[p.sid] === p.sid && rotatedPiece(p).mats.every((m, k) => m === p.mats[k]);
 
+// Points that can be spent without losing a star already earned
+export function sparePoints(b = G.board) {
+  const at = b?.def?.starAt || [], got = starsFromScore(b?.score || 0, at);
+  return (b?.score || 0) - (got ? at[got - 1] : 0);
+}
+
+// Free with a full charge, otherwise paid for with points.
+export const canPayRotate = (b = G.board) => !!b && (b.rerollReady || sparePoints(b) >= ROTATE_COST);
+
 // Allowed only when it leaves a legal move somewhere, so a turn can never cause a cave-in.
 export function canRotate(slotIdx, b = G.board) {
   const p = b?.pieces?.[slotIdx];
-  if (!p || !b.rerollReady || turnsIntoItself(p)) return false;
+  if (!p || !canPayRotate(b) || turnsIntoItself(p)) return false;
   return canPlaceAnywhere(b.grid, rotatedPiece(p))
     || b.pieces.some((q, i) => i !== slotIdx && q && canPlaceAnywhere(b.grid, q));
 }
@@ -1143,21 +1279,26 @@ export function rotatePiece(slotIdx) {
   const b = G.board;
   if (!b || b.over || b.reached || !canRotate(slotIdx, b)) return false;
   b.pieces[slotIdx] = rotatedPiece(b.pieces[slotIdx]);
-  b.rerollReady = false;
-  b.rerollCharge = 0;
+  const cost = b.rerollReady ? 0 : ROTATE_COST;
+  if (cost) b.score -= cost; // the charge so far is kept
+  else {
+    b.rerollReady = false;
+    b.rerollCharge = 0;
+  }
+  b.hintShown = null;
   b.touched = true;
   b.undo = null;
   G.life.rotates = (G.life.rotates || 0) + 1;
   saveBoard();
-  analytics.track('piece_rotated', { idx: b.idx, slot: slotIdx, sid: b.pieces[slotIdx].sid, score: b.score, moves: b.moves });
+  analytics.track('piece_rotated', { idx: b.idx, slot: slotIdx, sid: b.pieces[slotIdx].sid, cost, score: b.score, moves: b.moves });
   emit('rotate', { board: b, slotIdx });
-  return true;
+  return { cost };
 }
 
 // Drink a potion from the belt (zero points added or subtracted)
 export function drinkPotion(slotIdx) {
   const b = G.board;
-  if (!b || b.over || b.reached) return { ok: false, reason: 'inactive' };
+  if (!b || b.over || b.reached || b.daily) return { ok: false, reason: 'inactive' };
   const m = G.belt[slotIdx];
   if (!m || MATS[m]?.kind !== 'potion') return { ok: false, reason: 'invalid' };
   if (G.potions[m] > 0) return { ok: false, reason: 'already_active', m };
@@ -1205,7 +1346,7 @@ export function extractorCluster(grid, r, c) {
 // Synchronous, atomic equipment activation (never scores, including lines the Sledgehammer completes)
 export function useEquipment(slotIdx, target) {
   const b = G.board;
-  if (!b || b.over || b.reached) return null;
+  if (!b || b.over || b.reached || b.daily) return null;
   const m = G.belt[slotIdx];
   if (!m || MATS[m]?.kind !== 'equip') return null;
 
@@ -1329,6 +1470,7 @@ export function useEquipment(slotIdx, target) {
     checkAllClearSync(b, events, false);
   }
 
+  b.hintShown = null;
   checkCaveInAndProtectionSync(b, events);
   saveBoard();
   analytics.track('equipment_used', { m, idx: b.idx, score: b.score });
@@ -1336,34 +1478,97 @@ export function useEquipment(slotIdx, target) {
   return events;
 }
 
-// Hints (5 / 10 / 20 coal, max 3 per board)
-export function nextHintCost() {
+// ---- Bag of Cheesy Puffs: Sticky Fingers ----
+const CHUNK_MAX = 5;
+
+// Splits all the rock on the board into connected chunks of up to five blocks. The same board always splits the same way.
+export function carveBoard(b = G.board) {
+  const rnd = rng(hashStr(`${b.day}/${b.idx}/${b.moves}`)), free = new Map(), chunks = [];
+  for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) if (b.grid[r][c]) free.set(r * N + c, rnd());
+  const around = (k) => [k >= N ? k - N : -1, k < N * (N - 1) ? k + N : -1, k % N ? k - 1 : -1, k % N < N - 1 ? k + 1 : -1].filter((q) => q >= 0);
+  const openSides = (k) => around(k).filter((q) => free.has(q)).length;
+  const best = (list, score) => list.reduce((a, q) => (score(q) > score(a) ? q : a));
+  while (free.size) {
+    // Start in the tightest corner, so nothing is left over on its own, and grow into a compact shape
+    const chunk = [], add = (k) => { chunk.push(k); near.delete(k); free.delete(k); around(k).forEach((q) => { if (free.has(q)) near.add(q); }); }, near = new Set();
+    const luck = new Map(free);
+    add(best([...free.keys()], (k) => luck.get(k) - openSides(k) * 2));
+    while (chunk.length < CHUNK_MAX && near.size) add(best([...near], (k) => luck.get(k) + around(k).filter((q) => chunk.includes(q)).length - openSides(k)));
+    const rs = chunk.map((k) => Math.floor(k / N)), cs = chunk.map((k) => k % N), r0 = Math.min(...rs), c0 = Math.min(...cs);
+    chunks.push({
+      r0, c0, h: Math.max(...rs) - r0 + 1, w: Math.max(...cs) - c0 + 1,
+      cells: chunk.map((_, i) => [rs[i] - r0, cs[i] - c0]), mats: chunk.map((_, i) => b.grid[rs[i]][cs[i]]),
+    });
+  }
+  return chunks;
+}
+
+export function gridWithout(grid, p) {
+  const g = grid.map((row) => row.slice());
+  p.cells.forEach(([r, c]) => { g[p.r0 + r][p.c0 + c] = null; });
+  return g;
+}
+
+// Put one chunk down somewhere else and use up the bag. Moving earns nothing; a line it completes scores as usual.
+export function moveChunk(slotIdx, p, r0, c0) {
   const b = G.board;
-  if (!b) return null;
-  return HINT_COSTS[b.hintsUsed] || null;
+  if (!b || b.over || b.reached || b.daily || G.belt[slotIdx] !== 'puffs' || (r0 === p.r0 && c0 === p.c0)) return null;
+  if (p.cells.some(([r, c], k) => b.grid[p.r0 + r]?.[p.c0 + c] !== p.mats[k])) return null;
+  const grid = gridWithout(b.grid, p);
+  if (!fitsAt(grid, p, r0, c0)) return null;
+
+  const events = moveEvents({ slotIdx: -1, r0, c0, p }), before = b.score;
+  b.undo = { ...cloneUndo(b), beltItem: { slotIdx, m: 'puffs' } }; // it can end in a cave-in, so a rescue hands it back
+  G.belt[slotIdx] = null;
+  G.life.seen.puffs = true;
+  b.puffsUsed = true;
+  b.touched = true;
+  b.hintShown = null;
+  b.grid = grid;
+  p.cells.forEach(([r, c], k) => { grid[r0 + r][c0 + c] = p.mats[k]; });
+  const { rows, cols } = linesNow(grid);
+  Object.assign(events, { rows, cols, lines: rows.length + cols.length });
+  if (events.lines) clearLinesSync(b, events);
+  events.pointsGained = b.score - before;
+  if (!wonThreeStars(b, events)) checkCaveInAndProtectionSync(b, events);
+  saveBoard();
+  analytics.track('equipment_used', { m: 'puffs', idx: b.idx, lines: events.lines, score: b.score });
+  emit('equipment_used', events);
+  return events;
+}
+
+// A hint is ready a while after each placement and costs points. Seeing the same one again is free.
+export function hintState(b = G.board) {
+  if (!b || b.over || b.reached) return { ready: false };
+  if (b.hintShown) return { ready: true, cost: 0 };
+  const wait = Math.ceil(HINT_WAIT_S - (performance.now() - (b.hintFrom || 0)) / 1000);
+  if (wait > 0) return { ready: false, wait };
+  if (sparePoints(b) < HINT_COST) return { ready: false, short: true };
+  return { ready: true, cost: HINT_COST };
 }
 
 export function computeHint() {
-  const b = G.board;
-  const cost = nextHintCost();
-  if (!b || !cost || (G.bank.coal || 0) < cost) return null;
+  const b = G.board, { ready, cost } = hintState(b);
+  if (!ready) return null;
+  if (!cost) return { ...b.hintShown, cost };
   const [lo, hi] = occBits(b.grid);
   const ranked = rankMoves(lo, hi, b.pieces.map((p) => (p ? SHAPES[p.sid] : null)), b.nextPiece ? SHAPES[b.nextPiece.sid] : null);
   if (!ranked.length) return null;
-  G.bank.coal -= cost;
+  b.score -= cost;
   b.hintsUsed++;
   b.touched = true;
   G.life.hints++;
-  saveBoard();
   const best = ranked[0];
+  b.hintShown = { i: best.i, r0: best.pl.r0, c0: best.pl.c0 };
+  saveBoard();
   analytics.track('hint_used', { idx: b.idx, cost, sid: b.pieces[best.i].sid });
-  return { i: best.i, r0: best.pl.r0, c0: best.pl.c0, cost };
+  return { ...b.hintShown, cost };
 }
 
 // Mine Cart Exit (at 1★+) & Banking the Board
 export function triggerCartExit() {
   const b = G.board;
-  if (!b || b.over || b.reached) return false;
+  if (!b || b.over || b.reached || b.daily) return false; // the daily dig ends when the pieces do
   if (starsFromScore(b.score, b.def.starAt) < 1) return false;
   b.reached = true;
   b.decided = false;
@@ -1537,6 +1742,13 @@ export function buildWorkshopItem(id) {
   return { ok: true, item: w };
 }
 
+// Why this can't be made right now, apart from what it costs: 'have_one' on the belt already, or 'used' on the board you are in the middle of
+export function craftLimit(rc) {
+  if (!rc.max) return null;
+  if (G.belt.filter((m) => m === rc.m).length >= rc.max) return 'have_one';
+  return getSavedBoard()?.puffsUsed ? 'used' : null;
+}
+
 export function craftRecipe(m) {
   const rc = RECIPES.find((r) => r.m === m);
   if (!rc) return { ok: false, reason: 'invalid' };
@@ -1544,6 +1756,8 @@ export function craftRecipe(m) {
   const req = rc.kind === 'equip' ? 'bench' : 'table';
   if (!wk[req]) return { ok: false, reason: 'needs_station', station: WORKSHOP[req].name };
   if (!canAfford(rc.cost)) return { ok: false, reason: 'short', cost: rc.cost };
+  const limit = craftLimit(rc);
+  if (limit) return { ok: false, reason: limit };
   const slot = beltFreeSlot();
   if (slot < 0) return { ok: false, reason: 'belt_full' };
   spendCost(rc.cost);

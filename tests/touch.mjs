@@ -18,7 +18,13 @@ const { browser, baseUrl } = await launchBrowser(httpUrl);
 let passed = 0;
 let failed = 0;
 
+// Every test opens its own page, so they can be shared out: SHARD=1/3 runs every third one. ONLY=word runs those with the word in their name
+const { ONLY = '', SHARD = '1/1' } = process.env;
+const [part, parts] = SHARD.split('/').map(Number);
+let count = 0;
+
 async function test(name, fn) {
+  if (!name.includes(ONLY) || count++ % parts !== part - 1) return;
   try { await fn(); console.log(`  ✓ ${name}`); passed++; } catch (err) { console.error(`  ✗ ${name}\n    ${err.message}`); failed++; }
 }
 
@@ -51,6 +57,7 @@ async function open(w, h, before = null) {
     await touch('touchEnd', []);
     await page.waitForTimeout(120);
   };
+  page.touchAt = (type, x, y) => touch(type, type === 'touchEnd' ? [] : [{ x, y }]);
   page.dragTo = async (sel, x1, y1) => {
     const { x, y } = await page.center(sel);
     await touch('touchStart', [{ x, y }]);
@@ -263,7 +270,7 @@ await test('A charged Rotate that would make a piece fit holds off the cave-in',
   });
   assert.equal(s.over, false, 'Rotate can still save this board');
   const turned = await page.evaluate(() => window.__deepcore.test.rotate(1));
-  assert.equal(turned, true);
+  assert.deepEqual(turned, { cost: 0 }, 'A charged turn is free');
   await ctx.close();
 });
 
@@ -383,6 +390,164 @@ await test('Closing the app on the cave-in card keeps the Lucky Dodge offer', as
   assert.ok(s.note.includes('6 Coal'), `The card must name the real loss: ${s.note}`);
   await page.tapOn('#luckyDodgeBtn');
   assert.deepEqual(await page.evaluate(() => [window.__deepcore.G.board.over, window.__deepcore.G.board.hand.coal]), [false, 3]);
+  await ctx.close();
+});
+
+const later = (ms) => new Promise((r) => setTimeout(r, ms));
+
+await test('Rotate can be paid for in points, never with points that earned a star', async () => {
+  const { ctx, page } = await open(393, 852);
+  await setBoard(page, { pieces: ['#/#/#', '#', '#'] });
+  const poor = await page.evaluate(() => { const d = window.__deepcore; d.test.setScore(d.G.board.def.starAt[0] + 100); return d.test.rotate(0); });
+  assert.equal(poor, false, '100 points past a star cannot pay 150');
+  const start = await page.evaluate(() => { const d = window.__deepcore; d.G.board.rerollCharge = 3; d.test.setScore(d.G.board.def.starAt[0] + 200); return d.G.board.score; });
+  await later(400);
+  await page.tapOn('[data-rotate-slot="0"]');
+  assert.equal(await page.evaluate(() => window.__deepcore.G.board.score), start, 'One tap only asks');
+  await page.tapOn('.board-card .bc-act');
+  const s = await page.evaluate(() => { const b = window.__deepcore.G.board; return [b.score, b.pieces[0].w, b.pieces[0].h, b.rerollCharge]; });
+  assert.deepEqual(s, [start - 150, 3, 1, 3], 'Paying turns the piece and keeps the charge');
+  await ctx.close();
+});
+
+await test('A hint waits 15 seconds, costs 100 points once, and no coal', async () => {
+  const { ctx, page } = await open(393, 852);
+  await setBoard(page);
+  await page.evaluate(() => { const d = window.__deepcore; d.G.board.hand = { coal: 4 }; d.test.setScore(600); d.test.syncUI(); });
+  await later(300);
+  assert.match(await page.evaluate(() => document.getElementById('hintWait').textContent), /^1[2-5]$/);
+  await page.tapOn('#hintBtn');
+  assert.equal(await page.evaluate(() => window.__deepcore.G.board.score), 600, 'No hint before its time');
+  await page.evaluate(() => { const d = window.__deepcore; d.G.board.hintFrom -= 15000; d.test.syncUI(); });
+  for (let i = 0; i < 2; i++) {
+    await page.tapOn('#hintBtn');
+    if (!i) await page.tapOn('.board-card .bc-act');
+    await later(150);
+    const s = await page.evaluate(() => { const b = window.__deepcore.G.board; return [b.score, b.hand.coal, !!document.querySelector('.tray-slot.hint')]; });
+    assert.deepEqual(s, [500, 4, true], i ? 'Seeing the same hint again is free' : 'The hint costs 100 points');
+  }
+  await ctx.close();
+});
+
+await test('Sticky Fingers: a chunk dragged by finger lands, finishes a line, and uses the bag once', async () => {
+  const { ctx, page } = await open(393, 852);
+  await setBoard(page, { belt: ['puffs', null, null] });
+  await page.evaluate(() => { const d = window.__deepcore; for (let c = 0; c < 7; c++) d.test.setCell(4, c, 'deep'); d.test.setCell(2, 7, 'copper'); });
+  const at = async (r, c) => page.evaluate(([y, x]) => { const q = document.getElementById('boardCanvas').getBoundingClientRect(); return [q.left + (x + 0.5) * q.width / 8, q.top + (y + 0.5) * q.height / 8]; }, [r, c]);
+  await page.dragTo('.belt-pouch[data-mat="puffs"]', ...await at(3, 3));
+  await later(200);
+  assert.ok(await page.evaluate(() => window.__deepcore.test.chunks()?.length > 1), 'The board must come apart in chunks');
+  const [x, y] = await at(2, 7), lift = await page.evaluate(() => window.__deepcore.test.chunks().find((k) => k.r0 === 2 && k.c0 === 7).cells.length);
+  assert.equal(lift, 1);
+  // The chunk rides above the finger, so aim by where it is drawn
+  await page.touchAt('touchStart', x, y);
+  await page.touchAt('touchMove', x, y + 12);
+  await later(300);
+  const g = await page.center('#ghostCanvas'), [tx, ty] = await at(4, 7);
+  for (let i = 1; i <= 8; i++) { await page.touchAt('touchMove', x + (tx - g.x) * i / 8, y + 12 + (ty - g.y) * i / 8); await later(25); }
+  await later(250);
+  const g2 = await page.center('#ghostCanvas');
+  await page.touchAt('touchMove', x + (tx - g.x) + (tx - g2.x), y + 12 + (ty - g.y) + (ty - g2.y));
+  await later(200);
+  await page.touchAt('touchEnd');
+  await later(900);
+  const s = await page.evaluate(() => { const { board: b, belt } = window.__deepcore.G; return { row: b.grid[4].filter(Boolean).length, from: b.grid[2][7], bag: belt[0], copper: b.hand.copper, scored: b.score > 0, moves: b.moves, open: !!window.__deepcore.test.chunks() }; });
+  assert.deepEqual(s, { row: 0, from: null, bag: null, copper: 1, scored: true, moves: 0, open: false });
+  assert.deepEqual(page.errors, []);
+  await ctx.close();
+});
+
+await test('A fossil takes three taps, and its piece joins the skeleton even before that', async () => {
+  const { ctx, page } = await open(393, 852);
+  await setBoard(page, { pieces: ['###', '#', '#'] });
+  await page.evaluate(() => { const d = window.__deepcore; ['deep', 'deep', 'fossil', 'deep', 'deep'].forEach((m, c) => d.test.setCell(3, c, m)); d.test.setCell(7, 7, 'deep'); });
+  await page.dragTo('.tray-slot[data-slot="0"]', ...await dropPoint(page, 0, 3, 5));
+  await later(1500);
+  const look = () => page.evaluate(() => ({ open: !document.getElementById('specialRevealOverlay').hidden, found: Object.values(window.__deepcore.G.life.fossils).flat().reduce((a, b) => a + b, 0), freed: !!document.querySelector('.sr-stage.freed') }));
+  assert.deepEqual(await look(), { open: true, found: 1, freed: false });
+  await page.tapOn('#srStage'); await page.tapOn('#srStage');
+  assert.deepEqual(await look(), { open: true, found: 1, freed: false }, 'Two taps are not enough');
+  await page.tapOn('#srStage');
+  assert.equal((await look()).freed, true);
+  await later(2600);
+  assert.equal((await look()).open, false);
+  await page.again();
+  assert.equal((await look()).found, 1, 'The piece is saved');
+  assert.deepEqual(page.errors, []);
+  await ctx.close();
+});
+
+// Plays the open daily dig to its end with the best-looking moves
+const digAll = (page) => page.evaluate(async () => {
+  const { bitOf, rankMoves, SHAPES } = await import('/src/core.js'), d = window.__deepcore;
+  for (let i = 0; i < 40 && d.G.board && !d.G.board.reached; i++) {
+    let lo = 0, hi = 0;
+    d.G.board.grid.forEach((row, r) => row.forEach((m, c) => { if (m) { const [a, b] = bitOf(r, c); lo |= a; hi |= b; } }));
+    const b = d.G.board, m = rankMoves(lo >>> 0, hi >>> 0, b.pieces.map((p) => p && SHAPES[p.sid]), b.nextPiece && SHAPES[b.nextPiece.sid])[0];
+    d.test.place(m.i, m.pl.r0, m.pl.c0);
+    await new Promise((r) => setTimeout(r, 15));
+  }
+  return { score: d.G.board.score, moves: d.G.board.moves };
+});
+
+await test('The daily dig: 30 pieces, saved half way, first try counts, streak and chest on day three', async () => {
+  const { ctx, page } = await open(393, 852);
+  await page.evaluate(() => {
+    const d = window.__deepcore, today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' });
+    d.G.life.warmupDone = true;
+    d.G.life.daily.streak = { cur: 2, best: 2, last: new Date(Date.parse(today) - 864e5).toISOString().slice(0, 10) };
+    d.test.setSettings({ reduce: true }); d.test.startBoard(2); d.G.board.hand = { bone: 1 }; d.test.setScore(77); d.test.openHome();
+  });
+  const camp = await page.evaluate(() => localStorage.getItem('deepcore-agy-board'));
+  await page.tapOn('#homeDailyBtn');
+  await page.tapOn('#dayMainBtn');
+  const first = await page.evaluate(() => { const b = window.__deepcore.G.board; const p = b.pieces.findIndex((q) => q); for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) if (b.moves === 0) window.__deepcore.test.place(p, r, c); return [b.moves, b.score, JSON.stringify(b.grid)]; });
+  assert.equal(first[0], 1);
+  await page.again();
+  assert.equal(await page.evaluate(() => document.getElementById('homeDailyNote').textContent), 'Half way');
+  await page.tapOn('#homeDailyBtn');
+  await page.tapOn('#dayMainBtn');
+  assert.deepEqual(await page.evaluate(() => { const b = window.__deepcore.G.board; return [b.moves, b.score, JSON.stringify(b.grid)]; }), first, 'A dig left half way must come back as it was');
+  await digAll(page);
+  await later(1200);
+  await page.tapOn('#srStage');
+  await page.waitForSelector('#dailyDialog[open]');
+  const s = await page.evaluate(() => { const { life, bank } = window.__deepcore.G; const [res] = Object.values(life.daily.results); return { streak: life.daily.streak.cur, score: res.score, ore: Object.values(bank).reduce((a, b) => a + b, 0) > 0, camp: localStorage.getItem('deepcore-agy-board'), half: localStorage.getItem('deepcore-agy-daily') }; });
+  assert.deepEqual([s.streak, s.ore, s.half], [3, true, null]);
+  assert.equal(s.camp, camp, 'The board left on the map must not change');
+  await page.tapOn('#dayAgainBtn');
+  await later(200);
+  const again = await page.evaluate(() => [window.__deepcore.G.board.daily.practice, JSON.stringify(window.__deepcore.G.bank)]);
+  await digAll(page);
+  await page.waitForSelector('#dailyDialog[open]');
+  assert.deepEqual(await page.evaluate(() => [true, JSON.stringify(window.__deepcore.G.bank)]), again, 'Practice earns nothing');
+  assert.equal(await page.evaluate(() => Object.values(window.__deepcore.G.life.daily.results)[0].score), s.score, 'Practice leaves the score alone');
+  assert.deepEqual(page.errors, []);
+  await ctx.close();
+});
+
+await test('Every day gives everyone the same dig, and challenge links are checked before use', async () => {
+  const D = await import('../src/daily.js');
+  const { ctx, page } = await open(393, 852);
+  const days = Array.from({ length: 40 }, (_, i) => new Date(Date.UTC(2026, 11, 28) + i * 864e5).toISOString().slice(0, 10));
+  const here = days.map((d) => JSON.stringify(D.dailyPlan(d)));
+  const there = await page.evaluate(async (list) => { const M = await import('/src/daily.js'); return list.map((d) => JSON.stringify(M.dailyPlan(d))); }, days);
+  assert.deepEqual(there, here, 'The browser and this machine must agree on every day');
+  assert.equal(new Set(here.map((p) => JSON.stringify(JSON.parse(p).pieces))).size, days.length, 'No two days alike');
+  // Recorded so that a later change cannot quietly give people different digs on the same day
+  const { hashStr } = await import('../src/data.js');
+  assert.equal(hashStr(here.join()), 2818176365, 'The daily digs changed. If that is meant, players on old and new versions will not match that day');
+  for (const [hash, want] of [
+    ['#dig=2026-12-28.2300', { day: '2026-12-28', score: 2300 }], ['#dig=2026-12-29.2300', null], ['#dig=2026-02-31.10', null],
+    ['#dig=2026-12-28.999999', null], ['#dig=2026-12-28.<b>', null], ['#dig=2020-01-01.5', null], ['', null],
+  ]) assert.deepEqual(D.readChallenge(hash, '2026-12-28'), want, hash);
+  const text = D.dailyShareText({ day: '2026-12-28', score: 2410, stars: 2, streak: 3, url: 'https://example.test/' });
+  assert.deepEqual(D.readChallenge(new URL(text.split('\n').pop()).hash, '2026-12-28'), { day: '2026-12-28', score: 2410 }, 'A shared link must open');
+  // A brand-new player can follow a link straight to the dig
+  await page.evaluate(() => { location.hash = `#dig=${new Date().toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' })}.1234`; });
+  await page.waitForSelector('#dailyDialog[open]');
+  assert.deepEqual(await page.evaluate(() => [document.getElementById('dayRival').textContent, location.hash]), ['Your friend dug 1,234. Beat it!', '']);
+  assert.deepEqual(page.errors, []);
   await ctx.close();
 });
 

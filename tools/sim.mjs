@@ -3,7 +3,7 @@
 // real stepStreak (streakGrace = 1), zero double-counted stars, and zero nonexistent boards.
 
 import {
-  MATS, ROTATE_STREAK, SCORE, ZONES, allClearBonus, boardParams, ironRichBoards, idxOf,
+  MATS, ROTATE_COST, ROTATE_STREAK, SCORE, ZONES, allClearBonus, boardParams, ironRichBoards, idxOf,
   placePoints, rng, specialHaul, starsFromScore, stepStreak,
 } from '../src/data.js';
 import {
@@ -115,11 +115,13 @@ export function simulateBoard({
     const [lo, hi] = occBits(grid);
     const ranked = rankMoves(lo, hi, pieces.map((p) => (p ? SHAPES[p.sid] : null)), nextPiece ? SHAPES[nextPiece.sid] : null);
     if (!ranked.length) {
-      // A charged Rotate saves the board if one turn makes a piece fit
-      if (rotateCharge >= ROTATE_STREAK) {
+      // A Rotate saves the board if one turn makes a piece fit: free when charged, else paid from points above the last star
+      const got = starsFromScore(score, def.starAt), spare = score - (got ? def.starAt[got - 1] : 0), free = rotateCharge >= ROTATE_STREAK;
+      if (free || spare >= ROTATE_COST) {
         const i = pieces.findIndex((p) => SHAPES[ROTATED_SID[p.sid]].pl.some((q) => !(lo & q.lo) && !(hi & q.hi)));
         if (i >= 0) {
-          rotateCharge = 0;
+          if (free) rotateCharge = 0;
+          else score -= ROTATE_COST;
           pieces[i] = rotatedPiece(pieces[i]);
           continue;
         }

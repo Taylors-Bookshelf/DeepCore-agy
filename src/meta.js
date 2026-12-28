@@ -1,5 +1,5 @@
-// Meta-game helpers: lifetime profile, Discovery Log, Pacific day math, save codes, share text.
-import { ZONES, idxOf, MODIFIERS } from './data.js';
+// Meta-game helpers: lifetime profile, Discovery Log, Pacific day math, save codes.
+import { ZONES, MODIFIERS } from './data.js';
 
 export function newLife() {
   return {
@@ -15,8 +15,10 @@ export function newLife() {
     rotates: 0,
     runs: 0,
     streak: { cur: 0, best: 0, last: '' },
+    daily: { streak: { cur: 0, best: 0, last: '' }, results: {}, rival: null },
     mined: {},
     seen: {},
+    fossils: {},
     zones: { '0': true },
     twists: {},
     tips: {},
@@ -46,26 +48,6 @@ export function touchStreak(life, today) {
 export function streakNow(life, today) {
   const s = life?.streak || { cur: 0, last: '' };
   return (s.last === today || s.last === prevDay(today)) ? s.cur : 0;
-}
-
-export function shareText({ day, run, zone, tool, total, streak, fragments, url }) {
-  const done = new Set(run.done || []);
-  const rows = [];
-  ZONES.forEach((z, zi) => {
-    if (z.core) return;
-    let row = '';
-    for (let k = 0; k < z.boards; k++) {
-      const i = idxOf(zi, k);
-      row += done.has(i) ? '🟧' : '⬛';
-    }
-    rows.push(row);
-  });
-  const [y, m, d] = String(day).split('-').map(Number);
-  const when = new Date(Date.UTC(y, m - 1, d)).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
-  const head = `Deepcore Blocks · ${when}` + (fragments ? ' ' + '✦'.repeat(fragments) : '');
-  const line2 = `${zone} · ${tool}`;
-  const line3 = `${total.toLocaleString()} pts` + (streak > 1 ? ` · ${streak}-day streak` : '');
-  return [head, line2, line3, ...rows, url || ''].filter(Boolean).join('\n');
 }
 
 const b64 = (s) => (typeof btoa === 'function'
@@ -118,7 +100,7 @@ export const LOG = [
   { id: 'crust', name: 'Crust Rock', sprite: 'block_crust', group: 'Rock and earth', kind: 'mined', note: 'Crystal-veined stone above the Ancient Core.' },
 
   { id: 'bone', name: 'Bone', sprite: 'ore_bone', group: 'Ore', kind: 'mined', note: 'Ancient bones buried in topsoil and deep fossils.' },
-  { id: 'coal', name: 'Coal', sprite: 'ore_coal', group: 'Ore', kind: 'mined', note: 'Fires the forge and fuels hints.' },
+  { id: 'coal', name: 'Coal', sprite: 'ore_coal', group: 'Ore', kind: 'mined', note: 'Fires the forge and packs a blast charge.' },
   { id: 'copper', name: 'Copper', sprite: 'ore_copper', group: 'Ore', kind: 'mined', note: 'Bright ductile ore from Limestone caves.' },
   { id: 'iron', name: 'Iron', sprite: 'ore_iron', group: 'Ore', kind: 'mined', note: 'Heavy ore forged into sturdy picks and steel.' },
   { id: 'gold', name: 'Gold', sprite: 'ore_gold', group: 'Ore', kind: 'mined', note: 'Gleaming seams prized for potions and keys.' },
@@ -137,12 +119,13 @@ export const LOG = [
   { id: 'tool_diamond', name: 'Diamond Tools', sprite: 'tool_diamond', group: 'Tools forged', kind: 'seen', note: 'Opens Magmastone and The Crust.' },
   { id: 'prism_key', name: 'Prism Key', sprite: 'icon_prism_key', group: 'Tools forged', kind: 'seen', note: 'Unlocks the Ancient Core.' },
 
-  { id: 'fossil', name: 'Fossil', sprite: 'icon_fossil', group: 'Specials & Potions', kind: 'seen', note: 'Rare find yielding a cache of Bone.' },
+  { id: 'fossil', name: 'Fossil', sprite: 'icon_fossil', group: 'Specials & Potions', kind: 'seen', note: 'Rare find. Chisel out a piece of a skeleton and a cache of Bone.' },
   { id: 'treasure', name: 'Buried Treasure', sprite: 'icon_treasure', group: 'Specials & Potions', kind: 'seen', note: 'Hidden chest brimming with ore or gems.' },
   { id: 'drill', name: 'Star Drill', sprite: 'icon_drill', group: 'Specials & Potions', kind: 'seen', note: 'Clears one full row or column.' },
   { id: 'blast', name: 'Blast Charge', sprite: 'icon_blast', group: 'Specials & Potions', kind: 'seen', note: 'Mines a 3×3 patch cleanly.' },
   { id: 'sledgehammer', name: 'Sledgehammer', sprite: 'icon_sledge', group: 'Specials & Potions', kind: 'seen', note: 'Drops 3 columns down to settle the rock.' },
   { id: 'extractor', name: 'Matter Extractor', sprite: 'icon_extractor', group: 'Specials & Potions', kind: 'seen', note: 'Pulls connected ore and gems straight to your haul.' },
+  { id: 'puffs', name: 'Bag of Cheesy Puffs', sprite: 'icon_puffs', group: 'Specials & Potions', kind: 'seen', note: 'Sticky fingers pick up one chunk of rock and move it.' },
   { id: 'rescue', name: 'Potion of Protection', sprite: 'icon_protection', group: 'Specials & Potions', kind: 'seen', note: 'Catches one cave-in and deals a fresh tray.' },
   { id: 'luck', name: 'Potion of Fortune', sprite: 'icon_fortune', group: 'Specials & Potions', kind: 'seen', note: 'Draws friendlier shapes and twice the finds.' },
   { id: 'sight', name: 'Potion of Sight', sprite: 'icon_sight', group: 'Specials & Potions', kind: 'seen', note: 'Reveals two pieces ahead in the NEXT bay.' },
