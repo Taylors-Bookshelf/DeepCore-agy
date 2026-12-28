@@ -2,13 +2,13 @@
 // Implements Modern Web Guidance native <dialog> light-dismiss fallback for Safari.
 
 import {
-  CORE_IDX, DROPS, FOSSILS, FRAG_BONUS, FRAG_MAX, HINT_COST, HINT_WAIT_S, MATS, PRISM_KEY,
+  CORE_IDX, DROPS, FRAG_BONUS, FRAG_MAX, HINT_COST, HINT_WAIT_S, MATS, PRISM_KEY,
   RECIPES, ROTATE_COST, SCORE, TOOLS, WORKSHOP, ZONES, boardTag, modifierFor, zoneOfIdx,
 } from '../data.js';
 import { LOG, decodeSave, discovered, encodeSave, streakNow } from '../meta.js';
 import { spriteImg, spriteKeyFor } from '../assets.js';
 import {
-  G, completeAncientCore, currentZone, dailyResult, fossilParts, frontier, getSavedBoard, getSavedDaily, isUnlocked, nextGoal, restoreSavedBoard,
+  G, completeAncientCore, currentZone, dailyResult, fossilRewards, frontier, getSavedBoard, getSavedDaily, isUnlocked, nextGoal, restoreSavedBoard,
   runStarsEarned, runTotalScore, saveProfile, saveRun, saveSettings, todayKey,
 } from '../state.js';
 import { K_BOARD, K_LIFE, K_PROFILE, K_RUN, K_SETTINGS, clearAllGameStorage, lsDel, lsGet, lsSet, setSuppressWrites } from '../save.js';
@@ -18,7 +18,8 @@ import { clearToast, showToast } from './onboarding.js';
 import { pic } from './render.js';
 import { paintFlame } from './px/board.js';
 import { paintHome } from './px/home.js';
-import { SLAB_H, SLAB_W, paintSlab } from './px/fossils.js';
+import { PERFECT } from '../daily.js';
+import { CHESTS, LADDER } from '../rewards.js';
 import { fitCanvas, put, readView, setUnit, unitOf } from './px/view.js';
 import { redress, syncLevers } from './px/skins.js';
 import { picUrl } from './px/engine.js';
@@ -132,6 +133,10 @@ export function createScreensController(nav) {
 
     const dug = dailyResult(todayKey());
     document.getElementById('homeDailyBtn').hidden = !G.life.warmupDone && !dug && !G.life.daily.rival;
+    const gifts = fossilRewards();
+    document.getElementById('homeFossilBtn').hidden = !Object.keys(G.life.fossils || {}).length && !G.life.warmupDone;
+    document.getElementById('homeFossilBtn').classList.toggle('gift', gifts > 0);
+    document.getElementById('homeFossilNote').textContent = gifts ? 'Reward!' : '';
     document.getElementById('homeDailyNote').textContent = dug ? dug.score.toLocaleString() : getSavedDaily() ? 'Half way' : 'New';
 
     renderGoal();
@@ -226,6 +231,7 @@ export function createScreensController(nav) {
   });
 
   document.getElementById('homeDailyBtn').addEventListener('click', () => nav.openDaily());
+  document.getElementById('homeFossilBtn').addEventListener('click', () => nav.openFossils());
   document.getElementById('homeMapBtn').addEventListener('click', () => nav.openMap());
   document.getElementById('homeGoal').addEventListener('click', () => nav.openCraft());
   document.getElementById('homeSettingsBtn').addEventListener('click', openSettings);
@@ -534,8 +540,10 @@ export function createScreensController(nav) {
 
       <h3 class="guide-sec-h sign-t">Daily dig</h3>
       <div class="guide-card">
-        <p>One board a day with 30 pieces, the same for everyone. Belts and boosts stay at camp, and your first try is the one that counts. Three stars means you matched the foreman.</p>
-        <p>Dig on days in a row for a chest on the third and seventh. Send your score to a friend and their link opens the same dig.</p>
+        <p>One board a day with 30 pieces, the same for everyone, and one kind of ore for each day of the week. Belts and boosts stay at camp, and your first try is the one that counts.</p>
+        <p>You are scored out of ${PERFECT.toLocaleString()}. That is a perfect dig, with every block cleared, and there is always a way to do it. Ore counts three times as much as rock. Three stars takes 900.</p>
+        <p>A longer streak digs through deeper rock, and earns chests:</p>
+        <ul class="guide-ladder">${LADDER.map((r) => `<li><b>${r.day} days</b> ${CHESTS[r.chest].name}: ${CHESTS[r.chest].says.toLowerCase()}${r.gear ? ', plus a free item for your belt. The same again every 10 days' : ''}</li>`).join('')}</ul>
       </div>
 
       <h3 class="guide-sec-h sign-t">Scoring</h3>
@@ -573,7 +581,7 @@ export function createScreensController(nav) {
       <h3 class="guide-sec-h sign-t">Rare finds</h3>
       <div class="guide-card">
         ${pic('icon_fossil', 32)}
-        <div><strong>Fossil</strong><p>Twinkles gold in the rock. Clear its line or blast it, then chisel out a piece of a skeleton and 6–10 Bone. A piece you already have gives extra Bone. See your skeletons in the miner's log.</p></div>
+        <div><strong>Fossil</strong><p>Twinkles gold in the rock. Clear its line or blast it, then chisel out a piece of a skeleton and 6–10 Bone. A piece you already have gives extra Bone. Your skeletons are in Fossil finds, on the home screen. Finish one for a reward.</p></div>
       </div>
       <div class="guide-card">
         ${pic('icon_treasure', 32)}
@@ -692,12 +700,7 @@ export function createScreensController(nav) {
     } else {
       const got = LOG.filter((e) => discovered(G.life, e)).length;
       const groups = [...new Set(LOG.map((e) => e.group))];
-      const slabs = FOSSILS.map((f) => {
-        const n = fossilParts(f.id).filter(Boolean).length;
-        return `<figure class="slab"><canvas class="px" width="${SLAB_W}" height="${SLAB_H}" data-fossil="${f.id}" role="img" aria-label="${n ? f.name : 'Unknown skeleton'}, ${n} of 5 pieces"></canvas><figcaption><b>${n ? f.name : '???'}</b><span>${n === 5 ? 'Complete' : `${n} of 5`}</span></figcaption></figure>`;
-      }).join('');
       bodyEl.innerHTML = `<p class="modal-note">${got} of ${LOG.length} discovered. Dig deeper and make things at camp to find the rest.</p>`
-        + `<h3 class="guide-sec-h sign-t">Skeletons</h3>${slabs}`
         + groups.map((grp) => {
           const items = LOG.filter((e) => e.group === grp);
           return `<h3 class="guide-sec-h sign-t">${grp}</h3><div class="log-grid">`
@@ -712,7 +715,6 @@ export function createScreensController(nav) {
             }).join('')
             + `</div>`;
         }).join('');
-      bodyEl.querySelectorAll('[data-fossil]').forEach((cv) => paintSlab(cv, cv.dataset.fossil, fossilParts(cv.dataset.fossil)));
     }
     bodyEl.scrollTop = 0;
     const dlg = document.getElementById('logDialog');

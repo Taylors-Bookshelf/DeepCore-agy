@@ -24,6 +24,8 @@ import { createBoardController } from './ui/board.js';
 import { createMapController } from './ui/map.js';
 import { createCraftController } from './ui/craft.js';
 import { createDailyController } from './ui/daily.js';
+import { createFossilController } from './ui/fossils.js';
+import { createChestController } from './ui/chest.js';
 import { createScreensController, installDialogLightDismissFallback } from './ui/screens.js';
 import { clearToast } from './ui/onboarding.js';
 import { readView, setUnit } from './ui/px/view.js';
@@ -100,6 +102,8 @@ async function boot() {
   let craftCtrl = null;
   let screensCtrl = null;
   let dailyCtrl = null;
+  let fossilCtrl = null;
+  let chestCtrl = null;
 
   const nav = {
     showScreen(which) {
@@ -139,6 +143,15 @@ async function boot() {
     openDaily(day, run) {
       dailyCtrl.open(day, run);
     },
+    openFossils(id) {
+      fossilCtrl.open(id);
+    },
+    openChest(title, reward) {
+      return chestCtrl.open(title, reward);
+    },
+    refreshHome() {
+      screensCtrl.renderHome();
+    },
     resumeBoard() {
       boardCtrl.resumeCurrentBoard();
     },
@@ -164,6 +177,8 @@ async function boot() {
   mapCtrl = createMapController(nav);
   craftCtrl = createCraftController(nav);
   dailyCtrl = createDailyController(nav);
+  fossilCtrl = createFossilController(nav);
+  chestCtrl = createChestController();
 
   watchViewport(() => { updateOrientationLock(); measure(); boardCtrl.settle(); });
   window.addEventListener('pagehide', () => {

@@ -67,9 +67,10 @@
       </button>
       <button id="homeContinueBtn" type="button" class="px-btn-gold btn-lg" hidden><b>Continue</b><small></small></button>
       <button id="homePlayBtn" type="button" class="px-btn-gold btn-lg"><b>Start digging</b><small></small></button>
-      <div class="btn-row-2">
-        <button id="homeDailyBtn" type="button" class="px-btn btn-md" hidden><span>Daily dig</span><b id="homeDailyNote"></b></button>
+      <div class="home-more">
         <button id="homeMapBtn" type="button" class="px-btn btn-md" hidden>Mine map</button>
+        <button id="homeDailyBtn" type="button" class="px-btn btn-md" hidden><span>Daily dig</span><b id="homeDailyNote"></b></button>
+        <button id="homeFossilBtn" type="button" class="px-btn btn-md" hidden><span>Fossil finds</span><b id="homeFossilNote"></b></button>
       </div>
     </div>
 
@@ -315,10 +316,13 @@
       <h1 id="dayTitle" class="sign-t">Daily dig</h1>
       <p id="dayNote" class="day-note"></p>
       <p id="dayRival" class="day-rival"></p>
-      <div id="dayHaul" class="haul"></div>
+      <table id="dayTally" class="day-tally">
+        <thead><tr><td></td><th scope="col">You</th><th scope="col">Perfect</th></tr></thead>
+        <tbody id="dayTallyRows"></tbody>
+      </table>
       <div id="dayTrackWrap">
-        <ol id="dayTrack" class="day-track" aria-hidden="true"></ol>
-        <p id="dayTrackNote" class="dim-t"></p>
+        <h2 id="dayTrackNote" class="lbl"></h2>
+        <ol id="dayTrack" class="day-ladder"></ol>
       </div>
       <button id="dayMainBtn" type="button" class="px-btn-gold btn-lg">Start digging</button>
       <div class="btn-row-2">
@@ -393,6 +397,22 @@
       <div id="logTabs" class="tab-bar" role="tablist"></div>
       <div id="logBody" class="sheet-body"></div>
     </div>
+  </dialog>
+
+  <dialog id="fossilDialog" class="px-dialog" closedby="any" aria-labelledby="fossilTitle">
+    <div class="ui-card sheet-card sheet-tall" data-skin="panel" tabindex="-1">
+      <div class="modal-top">
+        <button id="fossilBackBtn" type="button" class="top-icon-btn" aria-label="Back to all fossils" hidden><i class="ic ic-back" aria-hidden="true"></i></button>
+        <h1 id="fossilTitle" class="sign-t">Fossil finds</h1>
+        <button id="fossilCloseBtn" type="button" class="top-icon-btn" aria-label="Close fossil finds"><i class="ic ic-close" aria-hidden="true"></i></button>
+      </div>
+      <div id="fossilBody" class="sheet-body"></div>
+    </div>
+  </dialog>
+
+  <!-- A chest from a streak or a finished skeleton -->
+  <dialog id="chestDialog" class="px-dialog chest-dialog" aria-labelledby="chestTitle">
+    <div id="chestBody" class="special-reveal-ov is-chest"></div>
   </dialog>
 
   <!-- A new tool, fresh off the anvil -->

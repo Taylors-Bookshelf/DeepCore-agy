@@ -2,17 +2,18 @@
 // Rules and saving live in state.js. By the time anything here animates, the move is already saved.
 
 import {
-  BELT_MAX, CORE_IDX, DROPS, FOSSILS, GEM_KEYS, HINT_COST, MATS, PRISM_KEY, RECIPES, ROTATE_COST, ROTATE_STREAK,
+  BELT_MAX, CORE_IDX, DROPS, GEM_KEYS, MATS, PRISM_KEY, RECIPES, ROTATE_STREAK,
   STASH_KEYS, TOOLS, WORKSHOP, ZONES, Z_START, jOfIdx, lineName,
   modifierFor, starsFromScore, toolCost, toolNeeded, zoneOfIdx,
 } from '../data.js';
 import { spriteKeyFor } from '../assets.js';
 import {
-  G, abandonBoard, bankCurrentBoard, piecesLeft, startDaily, beltCap, canLuckyDodge, canPayRotate, canRotate, computeHint,
+  G, abandonBoard, bankCurrentBoard, piecesLeft, startDaily, beltCap, canLuckyDodge, canPayRotate, canRotate, computeHint, hintCost, rotateCost,
   carveBoard, drinkPotion, hintState, isDone, moveChunk, placePiece, rotatePiece, runStarsEarned, startBoard,
   triggerCartExit, turnsIntoItself, useEquipment, useLuckyDodge,
 } from '../state.js';
-import { dayLabel } from '../daily.js';
+import { dailyPlan, dayLabel, oreName } from '../daily.js';
+import { fossilById } from '../fossils.js';
 import { SND, buzz, soundAt } from '../audio.js';
 import { analytics } from '../analytics.js';
 import {
@@ -296,7 +297,7 @@ export function createBoardController(nav) {
         return;
       }
       if (!canPayRotate(b)) {
-        showToast(`Clear lines to charge Rotate, or save up ${ROTATE_COST} points above your last star.`, 2800);
+        showToast(`Clear lines to charge Rotate, or save up ${rotateCost()} points above your last star.`, 2800);
         return;
       }
       if (!canRotate(idx)) {
@@ -309,7 +310,7 @@ export function createBoardController(nav) {
         kind: 'pay',
         title: 'Rotate now?',
         body: '<p>It is free once clearing lines has filled the arrow.</p>',
-        action: { label: `Pay ${ROTATE_COST} points`, run: () => turnPiece(idx) },
+        action: { label: `Pay ${rotateCost()} points`, run: () => turnPiece(idx) },
       });
     });
   });
@@ -441,7 +442,7 @@ export function createBoardController(nav) {
     if (b.warmup?.active) { el.classList.remove('show'); return; }
     document.getElementById('bbTag').textContent = b.daily ? dayLabel(b.day) : `Board ${b.def.j + 1} of 8${b.def.ironRich ? ' · Iron-rich' : ''}`;
     document.getElementById('bbName').textContent = b.def.zoneName;
-    document.getElementById('bbSub').textContent = `${b.def.target.toLocaleString()} points for your first star`;
+    document.getElementById('bbSub').textContent = b.daily ? `Perfect: ${dailyPlan(b.day).blocks} blocks and ${dailyPlan(b.day).oreN} ${oreName(b.day)}` : `${b.def.target.toLocaleString()} points for your first star`;
     const flavorEl = document.getElementById('bbFlavor');
     if (flavorEl) {
       const mod = modifierFor(b.day);
@@ -686,7 +687,7 @@ export function createBoardController(nav) {
         const turns = !!p && !turnsIntoItself(p), usable = ready && turns;
         btn.classList.toggle('ready', usable);
         btn.setAttribute('aria-disabled', String(!(pay && turns)));
-        btn.setAttribute('aria-label', ready ? `Rotate piece ${idx + 1} clockwise` : `Rotate piece ${idx + 1} for ${ROTATE_COST} points. ${charge} of ${ROTATE_STREAK} charged`);
+        btn.setAttribute('aria-label', ready ? `Rotate piece ${idx + 1} clockwise` : `Rotate piece ${idx + 1} for ${rotateCost()} points. ${charge} of ${ROTATE_STREAK} charged`);
         btn.title = ready ? 'Rotate this piece' : `Rotate (${charge}/${ROTATE_STREAK} charged)`;
         const fill = btn.querySelector('.sr-fill');
         if (fill) fill.style.height = `calc(var(--u) * ${ready ? (usable ? 15 : 0) : Math.round((charge / ROTATE_STREAK) * 15)})`;
@@ -770,7 +771,7 @@ export function createBoardController(nav) {
     const ov = document.getElementById('specialRevealOverlay');
     ov.className = `special-reveal-ov ${chest ? 'is-chest' : 'is-fossil'}`;
     ov.innerHTML = `
-      <strong id="srTitle" class="sr-title sign-t">${chest ? (sp.title?.startsWith('Streak') ? sp.title : 'Buried treasure!') : 'Fossil found!'}</strong>
+      <strong id="srTitle" class="sr-title sign-t">${chest ? 'Buried treasure!' : 'Fossil found!'}</strong>
       <button type="button" class="sr-stage" id="srStage" aria-label="${chest ? 'Open the chest' : 'Chisel out the fossil'}">
         ${chest ? `<canvas class="sr-rays" width="210" height="210" aria-hidden="true"></canvas>
         <img id="srMainImg" src="${picUrl('icon_treasure', 96)}" alt="" class="pix sr-hero">
@@ -852,7 +853,7 @@ export function createBoardController(nav) {
   // A new piece of a skeleton, still under rock. Each tap knocks some of it away
   const CHISEL_TAPS = 3;
   function chiselOut(sp, { ov, stage, say, count, step, send }) {
-    const { id, part, spare, before, got, whole } = sp.fossil, f = FOSSILS.find((q) => q.id === id), reduce = !!G.settings.reduce;
+    const { id, part, spare, before, got, whole } = sp.fossil, f = fossilById(id), reduce = !!G.settings.reduce;
     const slab = document.getElementById('srSlab'), tool = document.getElementById('srTool'), title = document.getElementById('srTitle'), note = document.getElementById('srNote');
     const have = before.map((n, k) => n + (k === part ? 1 : 0)), [px, py] = pieceSpot(id, part);
     const zone = G.board?.def.zone || 0, paint = (left) => paintSlab(slab, id, have, { cover: part, left, zone });
@@ -890,7 +891,7 @@ export function createBoardController(nav) {
       spawnScreenRing(r.left + px * k, r.top + py * k, '#FFF6DE', metrics.cell * 3, 0.5);
       title.textContent = whole ? 'Skeleton complete!' : spare ? `Spare ${f.parts[part].toLowerCase()}` : f.parts[part];
       say.textContent = `+${count} ${DROPS.bone[0]}`;
-      note.textContent = spare ? 'You had this piece, so it gives extra bone' : whole ? `Every piece of the ${f.name}. See it in your log` : `${f.name}: ${got} of 5 pieces found`;
+      note.textContent = spare ? 'You had this piece, so it gives extra bone' : whole ? `A reward is waiting in Fossil finds, on the home screen` : `${f.name}: ${got} of ${f.parts.length} pieces found`;
       if (whole) SND.allClear(); else SND.praise();
       step(send, reduce ? 700 : 1100);
       step(endReveal, whole ? 3000 : reduce ? 1700 : 1900);
@@ -956,7 +957,7 @@ export function createBoardController(nav) {
 
     if (ev.specials.length) {
       later(() => playSpecialReveal(ev.specials), crackMs);
-      afterReveal(() => tipOnce(ev.specials[0].fossil ? 'fossil_find' : 'special_find', ev.specials[0].fossil ? "Your skeletons are in the miner's log, on the home screen." : `${ev.specials[0].title}! Rare finds fly straight into your Mine Cart.`));
+      afterReveal(() => tipOnce(ev.specials[0].fossil ? 'fossil_find' : 'special_find', ev.specials[0].fossil ? 'Your skeletons are in Fossil finds, on the home screen.' : `${ev.specials[0].title}! Rare finds fly straight into your Mine Cart.`));
     }
 
     if (ev.gravityCells.length) {
@@ -1006,7 +1007,7 @@ export function createBoardController(nav) {
         shake(4);
         buzz([40, 30, 80]);
         spawnAllClearWave(cx, cy, rect.width, rect, metrics.cell);
-        showComboWord(`ALL CLEAR! +${ev.allClear}`);
+        showComboWord(b.daily ? 'ALL CLEAR!' : `ALL CLEAR! +${ev.allClear}`);
       });
     }
 
@@ -1057,9 +1058,7 @@ export function createBoardController(nav) {
   function endDaily(out, ms) {
     const show = () => nav.openDaily(out.day, out);
     const chest = () => {
-      if (!out.chest) { show(); return; }
-      playSpecialReveal([{ m: 'treasure', title: 'Streak chest!', res: out.chest.k, n: out.chest.n, r: 4, c: 4 }]);
-      afterReveal(show);
+      nav.openChest(`${out.streak} days in a row!`, out.reward).then(show);
     };
     later(() => afterReveal(() => {
       if (out.why === 'stuck') {
@@ -1072,11 +1071,11 @@ export function createBoardController(nav) {
       }
       SND.mined();
       buzz([30, 40, 70]);
-      later(() => (out.chest ? chest() : startWheelOut(show)), 200);
+      later(() => (out.reward ? chest() : startWheelOut(show)), 200);
     }), Math.max(280, ms));
   }
 
-  const sayRotateSaves = (how) => showToast(how === 'paid' ? `Nothing fits as it is. Rotate a piece for ${ROTATE_COST} points to keep digging!` : 'Nothing fits as it is. Rotate a piece to keep digging!', 4200);
+  const sayRotateSaves = (how) => showToast(how === 'paid' ? `Nothing fits as it is. Rotate a piece for ${rotateCost()} points to keep digging!` : 'Nothing fits as it is. Rotate a piece to keep digging!', 4200);
 
   function caveInSoon(ms, more) {
     later(() => afterReveal(() => {
@@ -1219,7 +1218,7 @@ export function createBoardController(nav) {
     if (!G.board || G.board.over || G.board.reached || wheelOutActive || gearBusy || reveal) return;
     const { ready, wait, cost } = hintState();
     if (wait) showToast(`Take a look first. A hint is ready in ${wait} second${wait > 1 ? 's' : ''}.`, 2200);
-    else if (!ready) showToast(`A hint costs ${HINT_COST} points, and points that earned a star are safe. Score a little more first.`, 3000);
+    else if (!ready) showToast(`A hint costs ${hintCost()} points, and points that earned a star are safe. Score a little more first.`, 3000);
     else if (!cost) showHint();
     else {
       openCard(document.getElementById('hintBtn'), {

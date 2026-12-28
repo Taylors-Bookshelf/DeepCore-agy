@@ -19,6 +19,7 @@ export function newLife() {
     mined: {},
     seen: {},
     fossils: {},
+    fossilsPaid: {},
     zones: { '0': true },
     twists: {},
     tips: {},

@@ -510,7 +510,10 @@ await test('The daily dig: 30 pieces, saved half way, first try counts, streak a
   assert.deepEqual(await page.evaluate(() => { const b = window.__deepcore.G.board; return [b.moves, b.score, JSON.stringify(b.grid)]; }), first, 'A dig left half way must come back as it was');
   await digAll(page);
   await later(1200);
-  await page.tapOn('#srStage');
+  await page.tapOn('#chestStage');
+  await later(700);
+  assert.match(await page.evaluate(() => document.getElementById('chestSay').textContent), /^\+\d+ (Coal|Copper|Iron|Gold|Ruby|Emerald)$/, 'Day three is a small chest');
+  await page.tapOn('#chestSay');
   await page.waitForSelector('#dailyDialog[open]');
   const s = await page.evaluate(() => { const { life, bank } = window.__deepcore.G; const [res] = Object.values(life.daily.results); return { streak: life.daily.streak.cur, score: res.score, ore: Object.values(bank).reduce((a, b) => a + b, 0) > 0, camp: localStorage.getItem('deepcore-agy-board'), half: localStorage.getItem('deepcore-agy-daily') }; });
   assert.deepEqual([s.streak, s.ore, s.half], [3, true, null]);
@@ -534,19 +537,100 @@ await test('Every day gives everyone the same dig, and challenge links are check
   const there = await page.evaluate(async (list) => { const M = await import('/src/daily.js'); return list.map((d) => JSON.stringify(M.dailyPlan(d))); }, days);
   assert.deepEqual(there, here, 'The browser and this machine must agree on every day');
   assert.equal(new Set(here.map((p) => JSON.stringify(JSON.parse(p).pieces))).size, days.length, 'No two days alike');
+  // One ore a day, Monday to Sunday, and nothing else in the pieces
+  assert.deepEqual(days.slice(0, 7).map((d) => D.dailyPlan(d).ore), ['coal', 'copper', 'iron', 'gold', 'ruby', 'emerald', 'diamond']);
+  for (const d of days) { const p = D.dailyPlan(d), all = p.pieces.flatMap((q) => q.mats); assert.deepEqual([[...new Set(all)].sort(), all.filter((m) => m === p.ore).length, all.length + p.rock.length], [[p.ore, 'rock'].sort(), p.oreN, p.blocks], d); }
+  assert.deepEqual([0, 2, 3, 6, 7, 10, 11, 15, 16, 20, 21, 90].map((n) => D.dailyDef(days[0], n).rock), ['stone', 'stone', 'deep', 'deep', 'granite', 'granite', 'obsidian', 'obsidian', 'ember', 'ember', 'crust', 'crust'], 'The rock follows the streak');
   // Recorded so that a later change cannot quietly give people different digs on the same day
   const { hashStr } = await import('../src/data.js');
-  assert.equal(hashStr(here.join()), 2818176365, 'The daily digs changed. If that is meant, players on old and new versions will not match that day');
+  assert.equal(hashStr(here.join()), 3012268982, 'The daily digs changed. If that is meant, players on old and new versions will not match that day');
   for (const [hash, want] of [
-    ['#dig=2026-12-28.2300', { day: '2026-12-28', score: 2300 }], ['#dig=2026-12-29.2300', null], ['#dig=2026-02-31.10', null],
-    ['#dig=2026-12-28.999999', null], ['#dig=2026-12-28.<b>', null], ['#dig=2020-01-01.5', null], ['', null],
+    ['#dig=2026-12-28.830', { day: '2026-12-28', score: 830 }], ['#dig=2026-12-28.1000', { day: '2026-12-28', score: 1000 }], ['#dig=2026-12-29.830', null], ['#dig=2026-02-31.10', null],
+    ['#dig=2026-12-28.1001', null], ['#dig=2026-12-28.<b>', null], ['#dig=2020-01-01.5', null], ['', null],
   ]) assert.deepEqual(D.readChallenge(hash, '2026-12-28'), want, hash);
-  const text = D.dailyShareText({ day: '2026-12-28', score: 2410, stars: 2, streak: 3, url: 'https://example.test/' });
-  assert.deepEqual(D.readChallenge(new URL(text.split('\n').pop()).hash, '2026-12-28'), { day: '2026-12-28', score: 2410 }, 'A shared link must open');
+  const text = D.dailyShareText({ day: '2026-12-28', score: 841, stars: 2, streak: 3, url: 'https://example.test/' });
+  assert.deepEqual(D.readChallenge(new URL(text.split('\n').pop()).hash, '2026-12-28'), { day: '2026-12-28', score: 841 }, 'A shared link must open');
   // A brand-new player can follow a link straight to the dig
-  await page.evaluate(() => { location.hash = `#dig=${new Date().toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' })}.1234`; });
+  await page.evaluate(() => { location.hash = `#dig=${new Date().toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' })}.734`; });
   await page.waitForSelector('#dailyDialog[open]');
-  assert.deepEqual(await page.evaluate(() => [document.getElementById('dayRival').textContent, location.hash]), ['Your friend dug 1,234. Beat it!', '']);
+  assert.deepEqual(await page.evaluate(() => [document.getElementById('dayRival').textContent, location.hash]), ['Your friend dug 734. Beat it!', '']);
+  assert.deepEqual(page.errors, []);
+  await ctx.close();
+});
+
+await test('Every daily dig has a perfect 1,000, and the real game agrees', async () => {
+  const { readFileSync } = await import('node:fs'), D = await import('../src/daily.js'), { DIG_SALTS } = await import('../src/digs.js'), { applyMove } = await import('../src/core.js');
+  const proofs = readFileSync(new URL('./digs.txt', import.meta.url), 'utf8').trim().split('\n').map((l) => l.match(/../g).map((m) => parseInt(m, 36)));
+  assert.equal(proofs.length, D.DIG_COUNT);
+  proofs.forEach((moves, slot) => {
+    const dig = D.layDig(slot, parseInt(DIG_SALTS.slice(slot * 2, slot * 2 + 2), 36)), tray = dig.shapes.slice(0, 3);
+    let [lo, hi] = D.bitsOf(dig.rock);
+    assert.equal(moves.length, D.DAILY_PIECES);
+    moves.forEach((m, i) => {
+      const pl = tray[m >> 6].pl.find((q) => q.r0 === ((m >> 3) & 7) && q.c0 === (m & 7));
+      assert.ok(pl && !(lo & pl.lo) && !(hi & pl.hi), `Dig ${slot}, move ${i + 1} does not fit`);
+      [lo, hi] = applyMove(lo, hi, pl.lo, pl.hi);
+      tray[m >> 6] = dig.shapes[i + 3] || null;
+    });
+    assert.deepEqual([lo, hi], [0, 0], `Dig ${slot} is not cleared to the last block`);
+  });
+  const { ctx, page } = await open(393, 852);
+  for (const day of ['2026-12-28', '2027-01-03']) {
+    const got = await page.evaluate(([d, moves]) => {
+      const t = window.__deepcore;
+      t.test.setSettings({ reduce: true });
+      t.test.startDaily(d, { practice: true });
+      for (const m of moves) t.test.place(m >> 6, (m >> 3) & 7, m & 7);
+      return [t.G.board.score, t.G.board.daily.cleared, t.G.board.reached];
+    }, [day, proofs[D.dailyPlan(day).slot]]);
+    assert.deepEqual(got, [1000, D.dailyPlan(day).blocks, true], day);
+  }
+  assert.deepEqual(page.errors, []);
+  await ctx.close();
+});
+
+await test('Streak chests come on the right days, with the right things in them', async () => {
+  const R = await import('../src/rewards.js');
+  assert.deepEqual(Array.from({ length: 60 }, (_, i) => i + 1).filter((d) => R.rungFor(d)), [3, 7, 14, 20, 30, 40, 50, 60]);
+  assert.deepEqual([0, 3, 13, 14, 20, 34].map((n) => R.nextRung(n).day), [3, 7, 14, 20, 30, 40]);
+  assert.deepEqual([3, 7, 14, 20, 30].map((d) => [R.rungFor(d).chest, !!R.rungFor(d).gear]), [['small', false], ['miner', false], ['deep', false], ['deep', true], ['deep', true]]);
+  const odds = {};
+  for (const kind of Object.keys(R.CHESTS)) { odds[kind] = {}; for (let i = 0; i < 20000; i++) { const { k, n } = R.openChest(kind); assert.ok(n >= 1 && Number.isInteger(n)); odds[kind][k] = (odds[kind][k] || 0) + 1 / 20000; } }
+  const share = (kind, keys) => keys.reduce((a, k) => a + (odds[kind][k] || 0), 0);
+  assert.equal(Object.values(odds).some((o) => o.wood || o.bone), false, 'Never branches or bone');
+  assert.ok(share('small', ['coal', 'copper', 'iron']) > 0.9);
+  assert.ok(share('miner', ['gold', 'ruby', 'emerald', 'diamond']) > 0.75);
+  assert.equal(share('deep', ['coal', 'copper', 'iron', 'gold']), 0, 'A deep chest never holds everyday ore');
+  assert.equal(R.GIFTS.length, 8);
+  assert.equal(R.GIFTS.some((g) => g.m === 'puffs'), false, 'The free bag is no gift');
+});
+
+await test('A finished skeleton: a notice at home, one chest, then its page. A full belt gets the makings instead', async () => {
+  const { ctx, page } = await open(393, 852);
+  await page.evaluate(() => {
+    const { G, test: t } = window.__deepcore;
+    G.life.warmupDone = true; G.life.fossils = { trilo: [1, 2, 1], rex: [1, 0, 0, 0, 0] }; G.belt = ['drill', null, null]; G.bank = {};
+    t.setSettings({ reduce: true }); t.openHome();
+  });
+  assert.equal(await page.evaluate(() => document.getElementById('homeFossilNote').textContent), 'Reward!');
+  await page.tapOn('#homeFossilBtn');
+  const rows = await page.evaluate(() => [...document.querySelectorAll('#fossilBody .slab')].map((e) => [e.dataset.open, e.disabled]));
+  assert.deepEqual([rows.length, rows[0], rows.filter(([, off]) => off).length], [8, ['trilo', false], 6], 'The one with a reward comes first, and those not begun cannot be opened');
+  await page.evaluate(() => { Math.random = () => 0.999; }); // the last rung: a deep chest and an item
+  await page.tapOn('[data-open="trilo"]');
+  await later(100);
+  await page.tapOn('#chestStage');
+  await later(700);
+  const { RECIPES } = await import('../src/data.js'), last = RECIPES.filter((q) => Object.keys(q.cost).length).pop();
+  const got = await page.evaluate(() => { const { bank, belt } = window.__deepcore.G; return { bank, belt }; });
+  assert.deepEqual(got, { bank: { ...last.cost, prismore: 3 }, belt: ['drill', null, null] });
+  await page.tapOn('#chestSay');
+  assert.deepEqual(await page.evaluate(() => [document.getElementById('fossilTitle').textContent, document.querySelectorAll('.fossil-facts dt').length]), ['Trilobite', 3]);
+  await page.tapOn('#fossilBackBtn');
+  await page.tapOn('[data-open="trilo"]');
+  assert.deepEqual(await page.evaluate(() => [document.getElementById('chestDialog').open, window.__deepcore.G.bank]), [false, got.bank], 'It pays once');
+  await page.tapOn('#fossilCloseBtn');
+  assert.equal(await page.evaluate(() => document.getElementById('homeFossilNote').textContent), '');
   assert.deepEqual(page.errors, []);
   await ctx.close();
 });

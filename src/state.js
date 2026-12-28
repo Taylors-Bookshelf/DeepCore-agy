@@ -9,7 +9,7 @@
 // 6. Rotate: clearing lines charges it (ROTATE_STREAK), one charge turns one tray piece 90 degrees clockwise.
 
 import {
-  BELT_MAX, BOARD_COUNT, CORE_IDX, DROPS, FOSSILS, FOSSIL_SPARE, GRAVITY_CHANCE, HINT_COST, HINT_WAIT_S, ROTATE_COST, MATS,
+  BELT_MAX, BOARD_COUNT, CORE_IDX, DAILY_HINT_COST, DAILY_ROTATE_COST, DROPS, FOSSIL_SPARE, GRAVITY_CHANCE, HINT_COST, HINT_WAIT_S, ROTATE_COST, MATS,
   POTION_MOVES, PRISM_KEY, RECIPES, ROTATE_STREAK, SCORE, TOOLS, WORKSHOP, ZONES, Z_START,
   allClearBonus, boardParams, boardTag, hashStr, ironRichBoards, idxOf, jOfIdx,
   modifierFor, placePoints, rng, specialHaul, starsFromScore, stepStreak,
@@ -20,7 +20,9 @@ import {
   dressPiece, hasLockedHole, orePiece, pickBase, rampD, rankMoves, rotatedPiece, solveCount, wildOf,
 } from './core.js';
 import { newLife, streakNow, touchStreak } from './meta.js';
-import { CHEST_DAYS, DAILY_IDX, dailyPlan, dailyStars } from './daily.js';
+import { DAILY_IDX, dailyDef, dailyPlan, dailyStars, dailyWorth, dress } from './daily.js';
+import { FOSSILS, fossilById } from './fossils.js';
+import { anyRung, openChest, pickGift, rungFor } from './rewards.js';
 import {
   K_BOARD, K_DAILY, K_LIFE, K_PROFILE, K_RUN, K_SETTINGS, lsDel, lsGet, lsHas, lsSet, readBackup,
   sanitizeBelt, sanitizeMat, validBoardSave, writeBackup,
@@ -462,7 +464,10 @@ function dressAndOre(b, shape, setSoFar = []) {
 }
 
 export function dealOne(b, extra = []) {
-  if (b.daily) return structuredClone(dailyPlan(b.day).pieces[b.dealtN++] || null); // the same run of pieces for everyone
+  if (b.daily) { // the same run of pieces for everyone
+    const p = dailyPlan(b.day).pieces[b.dealtN++];
+    return p ? dress(p, b.def.rock) : null;
+  }
   const [lo, hi] = occBits(b.grid);
   const held = (b.pieces || []).filter(Boolean).concat(extra).map((p) => SHAPES[p.sid]);
   const s = chooseNext(lo, hi, held, dealD(b), dealOpts(b));
@@ -652,13 +657,13 @@ export function startBoard(idx) {
 // ---- The daily dig ----
 // practice: another go at a day already dug, or an older day from a friend's link. It earns nothing and leaves the score alone
 export function startDaily(day, { practice = false, rival = null } = {}) {
-  const plan = dailyPlan(day);
+  const streak = digStreak(), def = dailyDef(day, streak);
   G.board = {
-    ...blankBoard(DAILY_IDX, day, 'casual', plan.def),
-    daily: { practice, rival },
-    grid: plan.grid.map((row) => row.slice()),
+    ...blankBoard(DAILY_IDX, day, 'casual', def),
+    daily: { practice, rival, streak, cleared: 0, spent: 0 },
   };
   const b = G.board;
+  dailyPlan(day).rock.forEach(([r, c]) => { b.grid[r][c] = def.rock; });
   for (let i = 0; i < 3; i++) b.pieces[i] = dealOne(b);
   b.nextPiece = dealOne(b);
   saveBoard();
@@ -670,35 +675,69 @@ export function startDaily(day, { practice = false, rival = null } = {}) {
 
 export const dailyResult = (day) => G.life.daily?.results?.[day] || null;
 export const dailyStreak = () => streakNow(G.life.daily, todayKey());
+// The streak today's dig belongs to, whether or not it is dug yet. It decides which rock you see
+export const digStreak = () => dailyStreak() + (dailyResult(todayKey()) ? 0 : 1);
+const oreIn = (b) => b.hand[dailyPlan(b.day).ore] || 0;
+export const dailyTally = (b) => ({ cleared: b.daily.cleared, ore: oreIn(b) });
+// Out of 1,000: how much of the perfect dig has been cleared, less anything paid for hints and turns
+const scoreDaily = (b) => { b.score = Math.max(0, dailyWorth(b.day, b.daily.cleared, oreIn(b)) - b.daily.spent); };
 export const piecesLeft = (b) => b.pieces.filter(Boolean).length + (b.nextPiece ? 1 : 0) + Math.max(0, dailyPlan(b.day).pieces.length - b.dealtN);
 
 // The dig is over, because the pieces ran out or the roof came in. Either way the score stands.
-// The first go counts: it keeps the streak, sends what was mined to camp, and earns a chest on days 3 and 7.
+// The first go counts: it keeps the streak, sends what was mined to camp, and earns a chest on the days in LADDER.
 function finishDaily(b, events, why) {
   b.reached = true;
-  const stars = dailyStars(b.day, b.score), counts = !b.daily.practice && !dailyResult(b.day);
-  const out = { day: b.day, why, score: b.score, stars, counts, left: piecesLeft(b), chest: null, haul: {} };
+  const stars = dailyStars(b.score), counts = !b.daily.practice && !dailyResult(b.day);
+  const out = { day: b.day, why, score: b.score, stars, counts, left: piecesLeft(b), ...dailyTally(b), reward: null };
   if (counts) {
     const d = G.life.daily, today = b.day;
-    d.results[today] = { score: b.score, stars, left: out.left, why };
+    d.results[today] = { score: b.score, stars, left: out.left, why, cleared: out.cleared, ore: out.ore };
     // Two months of results is plenty
     Object.keys(d.results).sort().slice(0, -60).forEach((k) => delete d.results[k]);
     touchStreak(d, today);
     touchStreak(G.life, today);
     out.streak = d.streak.cur;
-    if (CHEST_DAYS.includes((d.streak.cur - 1) % 7 + 1)) {
-      const h = specialHaul('treasure', Math.max(G.life.records.deepest || 0, currentZone()));
-      out.chest = { k: h.k, n: h.n * ((d.streak.cur - 1) % 7 === 6 ? 2 : 1) };
-    }
-    out.haul = { ...b.hand };
-    for (const [k, v] of [...Object.entries(b.hand), ...(out.chest ? [[out.chest.k, out.chest.n]] : [])]) G.bank[k] = (G.bank[k] || 0) + v;
+    for (const [k, v] of Object.entries(b.hand)) G.bank[k] = (G.bank[k] || 0) + v;
+    out.reward = giveRung(rungFor(d.streak.cur));
     G.life.records.bestDaily = Math.max(G.life.records.bestDaily || 0, b.score);
   }
   lsDel(K_DAILY);
   saveProfile();
   saveBackup();
   events.dailyOver = out;
-  analytics.track('daily_done', { day: b.day, why, score: b.score, stars, practice: b.daily.practice, streak: out.streak || 0, chest: !!out.chest });
+  analytics.track('daily_done', { day: b.day, why, score: b.score, stars, practice: b.daily.practice, streak: out.streak || 0, chest: out.reward?.chest || '' });
+}
+
+// Everything a rung of the streak ladder holds, put away at once: ore to camp, the item on the belt.
+// With no room on the belt, the item comes as what it is made of.
+function giveRung(rung) {
+  if (!rung) return null;
+  const { k, n } = openChest(rung.chest), add = (key, v) => { G.bank[key] = (G.bank[key] || 0) + v; }, out = { day: rung.day, chest: rung.chest, k, n };
+  add(k, n);
+  if (rung.gear) {
+    const gift = pickGift(), slot = beltFreeSlot();
+    out.gear = { m: gift.m, slot, parts: slot < 0 ? { ...gift.cost } : null };
+    G.life.seen[gift.m] = true;
+    if (slot >= 0) G.belt[slot] = gift.m;
+    else Object.entries(gift.cost).forEach(([key, v]) => add(key, v));
+  }
+  return out;
+}
+
+// ---- Fossil finds ----
+export const fossilWhole = (id) => fossilParts(id).every(Boolean);
+export const fossilReward = (id) => fossilWhole(id) && !G.life.fossilsPaid?.[id];
+export const fossilRewards = () => FOSSILS.filter((f) => fossilReward(f.id)).length;
+// A finished skeleton pays once, with any of the streak rewards
+export function claimFossil(id) {
+  if (!fossilReward(id)) return null;
+  G.life.fossilsPaid = { ...G.life.fossilsPaid, [id]: true };
+  const reward = giveRung(anyRung());
+  saveProfile();
+  saveBackup();
+  emit('fossil_claimed', { id, reward });
+  analytics.track('fossil_claimed', { id, chest: reward.chest, res: reward.k, n: reward.n });
+  return reward;
 }
 
 export function leaveDaily() {
@@ -712,7 +751,7 @@ export function setRival(rival) {
 }
 
 export function restoreSavedBoard(snap) {
-  const def = snap.daily ? dailyPlan(snap.day).def : boardDefFor(snap.idx, snap.diff || 'casual', snap.day || G.run.day);
+  const def = snap.daily ? dailyDef(snap.day, snap.daily.streak) : boardDefFor(snap.idx, snap.diff || 'casual', snap.day || G.run.day);
   const grid = snap.grid.map((row) => row.map((m) => sanitizeMat(m)));
   const fixPiece = (p) => (p ? { ...p, mats: p.mats.map(sanitizeMat) } : null);
   const b = {
@@ -815,6 +854,7 @@ export function boardLoss(b) {
 function mineCellSync(b, r, c, events) {
   const m = b.grid[r][c];
   if (!m) return;
+  if (b.daily) b.daily.cleared++;
   const M = MATS[m];
   G.life.mined[m] = (G.life.mined[m] || 0) + 1;
   G.run.mined[m] = (G.run.mined[m] || 0) + 1;
@@ -828,18 +868,24 @@ function mineCellSync(b, r, c, events) {
   b.grid[r][c] = null;
 }
 
-// Which piece of which skeleton turned up. One you already have gets a second roll. Pieces are kept even if the roof falls in.
-function findFossil() {
-  const own = G.life.fossils || (G.life.fossils = {}), roll = () => [FOSSILS[Math.floor(Math.random() * FOSSILS.length)], Math.floor(Math.random() * 5)];
-  const have = (f, k) => own[f.id]?.[k] || 0;
-  let [f, part] = roll();
-  if (have(f, part)) [f, part] = roll();
-  const spare = have(f, part) > 0, before = fossilParts(f.id);
-  own[f.id] = before.map((n, k) => n + (k === part ? 1 : 0));
+// Which piece of which skeleton turned up. Mostly one you still need, and half of those for the skeleton nearest to done,
+// so that one gets finished before the next is begun. Pieces are kept even if the roof falls in.
+function findFossil(rnd = Math.random) {
+  const own = G.life.fossils || (G.life.fossils = {}), from = (list) => list[Math.floor(rnd() * list.length)];
+  const all = FOSSILS.flatMap((f) => f.parts.map((_, part) => ({ f, part, n: fossilParts(f.id)[part] })));
+  let list = all.filter((q) => !q.n);
+  if (!list.length || rnd() < 0.2) list = all;
+  else if (rnd() < 0.5) {
+    const toGo = (q) => list.filter((o) => o.f === q.f).length, begun = list.filter((q) => fossilParts(q.f.id).some(Boolean));
+    const least = Math.min(...begun.map(toGo));
+    if (begun.length) list = begun.filter((q) => toGo(q) === least);
+  }
+  const { f, part, n } = from(list), before = fossilParts(f.id);
+  own[f.id] = before.map((v, k) => v + (k === part ? 1 : 0));
   const got = own[f.id].filter(Boolean).length;
-  return { id: f.id, part, spare, before, got, whole: !spare && got === f.parts.length };
+  return { id: f.id, part, spare: n > 0, before, got, whole: !n && got === f.parts.length };
 }
-export const fossilParts = (id) => Array.from({ length: 5 }, (_, k) => G.life.fossils?.[id]?.[k] || 0);
+export const fossilParts = (id) => fossilById(id).parts.map((_, k) => G.life.fossils?.[id]?.[k] || 0);
 
 function specialHitSync(b, m, r, c, events) {
   G.life.seen[m] = true;
@@ -913,7 +959,7 @@ function checkAllClearSync(b, events, awardPoints = true) {
   if (b.grid.every((row) => row.every((v) => !v))) {
     b.bigNext = 3;
     if (awardPoints) {
-      const bonus = allClearBonus(b.def.starAt);
+      const bonus = b.daily ? 1 : allClearBonus(b.def.starAt); // the daily dig pays for blocks, not for tricks
       b.score += bonus;
       events.allClear = bonus;
       analytics.track('all_clear', { idx: b.idx, bonus, score: b.score });
@@ -1199,6 +1245,7 @@ export function placePiece(slotIdx, r0, c0) {
     }
   }
 
+  if (b.daily) scoreDaily(b);
   events.pointsGained = b.score - scoreBefore;
 
   // Rolling tray refill (atomic BEFORE saving so slot is NEVER null in saved state!)
@@ -1264,8 +1311,16 @@ export function sparePoints(b = G.board) {
   return (b?.score || 0) - (got ? at[got - 1] : 0);
 }
 
+// What a turn or a hint costs on this board
+export const rotateCost = (b = G.board) => (b?.daily ? DAILY_ROTATE_COST : ROTATE_COST);
+export const hintCost = (b = G.board) => (b?.daily ? DAILY_HINT_COST : HINT_COST);
+function spend(b, cost) {
+  b.score -= cost;
+  if (b.daily) b.daily.spent += cost;
+}
+
 // Free with a full charge, otherwise paid for with points.
-export const canPayRotate = (b = G.board) => !!b && (b.rerollReady || sparePoints(b) >= ROTATE_COST);
+export const canPayRotate = (b = G.board) => !!b && (b.rerollReady || sparePoints(b) >= rotateCost(b));
 
 // Allowed only when it leaves a legal move somewhere, so a turn can never cause a cave-in.
 export function canRotate(slotIdx, b = G.board) {
@@ -1279,8 +1334,8 @@ export function rotatePiece(slotIdx) {
   const b = G.board;
   if (!b || b.over || b.reached || !canRotate(slotIdx, b)) return false;
   b.pieces[slotIdx] = rotatedPiece(b.pieces[slotIdx]);
-  const cost = b.rerollReady ? 0 : ROTATE_COST;
-  if (cost) b.score -= cost; // the charge so far is kept
+  const cost = b.rerollReady ? 0 : rotateCost(b);
+  if (cost) spend(b, cost); // the charge so far is kept
   else {
     b.rerollReady = false;
     b.rerollCharge = 0;
@@ -1543,8 +1598,8 @@ export function hintState(b = G.board) {
   if (b.hintShown) return { ready: true, cost: 0 };
   const wait = Math.ceil(HINT_WAIT_S - (performance.now() - (b.hintFrom || 0)) / 1000);
   if (wait > 0) return { ready: false, wait };
-  if (sparePoints(b) < HINT_COST) return { ready: false, short: true };
-  return { ready: true, cost: HINT_COST };
+  if (sparePoints(b) < hintCost(b)) return { ready: false, short: true };
+  return { ready: true, cost: hintCost(b) };
 }
 
 export function computeHint() {
@@ -1554,7 +1609,7 @@ export function computeHint() {
   const [lo, hi] = occBits(b.grid);
   const ranked = rankMoves(lo, hi, b.pieces.map((p) => (p ? SHAPES[p.sid] : null)), b.nextPiece ? SHAPES[b.nextPiece.sid] : null);
   if (!ranked.length) return null;
-  b.score -= cost;
+  spend(b, cost);
   b.hintsUsed++;
   b.touched = true;
   G.life.hints++;

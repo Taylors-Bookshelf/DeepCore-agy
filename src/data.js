@@ -212,11 +212,6 @@ export const toolNeeded = (z) => Math.min(z, TOOLS.length - 1);
 
 export const FOSSIL_BONE = [6, 10];
 export const FOSSIL_SPARE = 4; // extra bone when you already have that piece
-export const FOSSILS = [
-  { id: 'rex', name: 'Tyrannosaur', parts: ['Skull', 'Neck and arms', 'Ribs', 'Legs', 'Tail'] },
-  { id: 'ptero', name: 'Pteranodon', parts: ['Skull', 'Left wing', 'Right wing', 'Ribs', 'Legs'] },
-  { id: 'ichthy', name: 'Ichthyosaur', parts: ['Skull', 'Backbone', 'Ribs', 'Flippers', 'Tail fin'] },
-];
 export const TREASURE = [
   ['iron', 5, 9, 0.34, 0.20],
   ['gold', 4, 7, 0.30, 0.24],
@@ -250,12 +245,18 @@ export function specialHaul(m, zi, rnd = Math.random) {
   };
 }
 
+// ---- The daily dig's streak: [days in a row, layer whose rock you dig] ----
+export const MIN_STREAK_ROCK = 1;
+export const STREAK_ROCK = [[3, 2], [7, 3], [11, 4], [16, 5], [21, 6]];
+
 export const POTION_MOVES = 15;
 export const GRAVITY_CHANCE = 0.25;
 export const ROTATE_STREAK = 8; // Charge needed for one free Rotate (a clear adds 1; streak or multi-line clears add 2)
 // Paid from the board's own score, but never from a star already earned
 export const ROTATE_COST = 150;
 export const HINT_COST = 100;
+export const DAILY_ROTATE_COST = 40; // the daily dig is scored out of 1,000
+export const DAILY_HINT_COST = 25;
 export const HINT_WAIT_S = 15; // seconds after a placement before a hint is ready
 
 // Complete craft set (Confirmed Decision: all 4 equipment + all 4 potions + Workbench + Brewing Table + Prism Key)

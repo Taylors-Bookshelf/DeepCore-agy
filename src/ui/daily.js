@@ -1,6 +1,6 @@
 // The daily dig's one card: before you start, half way, and when it is over. Also sends and reads challenge links.
-import { DROPS, STASH_KEYS, starsFromScore } from '../data.js';
-import { CHEST_DAYS, DAILY_PIECES, dailyPlan, dailyShareText, dayLabel, readChallenge } from '../daily.js';
+import { DAILY_PIECES, DAILY_STARS, PERFECT, dailyPlan, dailyShareText, dailyStars, dayLabel, oreName, readChallenge } from '../daily.js';
+import { CHESTS, LADDER, nextRung } from '../rewards.js';
 import { G, dailyResult, dailyStreak, getSavedDaily, piecesLeft, restoreSavedBoard, setRival, todayKey } from '../state.js';
 import { analytics } from '../analytics.js';
 import { pic } from './render.js';
@@ -14,15 +14,23 @@ export function createDailyController(nav) {
   const dlg = el('dailyDialog');
   let day = '', out = null, leaving = false;
 
-  // Days in a row, seven to a row of pips. Chests wait on the third and the seventh
-  function showTrack() {
-    const n = dailyStreak(), dug = !!dailyResult(day), done = n ? (n - 1) % 7 + 1 : 0, at = !dug && done === 7 ? 0 : done;
-    el('dayTrack').innerHTML = Array.from({ length: 7 }, (_, i) => {
-      const chest = CHEST_DAYS.includes(i + 1);
-      return `<li data-skin="well" class="${i < at ? '' : 'unlit'}">${pic(chest ? 'icon_treasure' : 'hud_star', chest ? 24 : 16)}</li>`;
+  // Every chest a streak can earn, so you can see what is worth coming back for
+  function showLadder() {
+    const n = dailyStreak(), next = nextRung(n), togo = next.day - n, dug = !!dailyResult(day);
+    el('dayTrackNote').textContent = n ? `${n} day${n > 1 ? 's' : ''} in a row${dug ? '' : '. Dig today to keep it'}` : 'Dig every day for chests';
+    el('dayTrack').innerHTML = LADDER.map((r, i) => {
+      const last = i === LADDER.length - 1, at = last && next.day > r.day ? next.day : r.day, got = n >= at, on = at === next.day;
+      const says = r.gear ? 'Deep chest and a free item' : CHESTS[r.chest].says;
+      return `<li class="${got ? 'got' : on ? 'next' : ''}">${pic('icon_treasure', 24)}<span><b>${last ? `Day ${at}, then every 10` : `Day ${at}`}</b>${says}</span><i>${got ? 'Done' : on ? (togo === 1 ? (dug ? 'Tomorrow' : 'Today') : `${togo} days`) : ''}</i></li>`;
     }).join('');
-    const togo = (CHEST_DAYS.find((d) => d > at) || CHEST_DAYS[0] + 7) - at;
-    el('dayTrackNote').textContent = `${n > 1 ? `${n} days in a row. ` : ''}${dug ? `Next chest in ${togo} day${togo > 1 ? 's' : ''}` : togo === 1 ? 'Dig today for a chest' : `${togo} days in a row earns a chest`}`;
+  }
+
+  // Yours beside the best there is. Every daily board can be cleared to the last block
+  function showTally(shown) {
+    const { blocks, ore, oreN } = dailyPlan(day), name = oreName(day);
+    el('dayTally').classList.toggle('alone', !shown);
+    el('dayTallyRows').innerHTML = [['Blocks cleared', shown?.cleared, blocks, ''], [name[0].toUpperCase() + name.slice(1), shown?.ore, oreN, pic(ore, 20)]]
+      .map(([what, mine, best, icon]) => `<tr><th scope="row"><span>${icon}${what}</span></th><td>${mine ?? ''}</td><td>${best}</td></tr>`).join('');
   }
 
   // run: the dig that has just finished, if one has
@@ -30,16 +38,16 @@ export function createDailyController(nav) {
     clearToast();
     day = forDay;
     out = run;
-    const today = day === todayKey(), kept = dailyResult(day), saved = getSavedDaily(day), { def } = dailyPlan(day);
+    const today = day === todayKey(), kept = dailyResult(day), saved = getSavedDaily(day);
     const shown = run || kept, stars = shown ? shown.stars : 0, rival = G.life.daily.rival?.day === day ? G.life.daily.rival.score : null;
     const sendable = shown && (!run || run.counts || !today);
 
     paintResultStars(el('dayStars'), stars);
     el('dayMarks').setAttribute('aria-label', `${stars} of 3 stars`);
-    [...el('dayMarks').children].forEach((m, i) => { m.textContent = num(def.starAt[i]); m.className = i < stars ? 'got' : ''; });
+    [...el('dayMarks').children].forEach((m, i) => { m.textContent = num(DAILY_STARS[i]); m.className = i < stars ? 'got' : ''; });
 
     el('dayTag').textContent = shown ? `${run && !run.counts ? 'Practice' : 'Daily dig'} · ${dayLabel(day)}` : dayLabel(day);
-    el('dayTitle').textContent = shown ? `${num(shown.score)} points` : 'Daily dig';
+    el('dayTitle').textContent = shown ? shown.score === PERFECT ? 'Perfect dig!' : `${num(shown.score)} of ${num(PERFECT)}` : 'Daily dig';
     const left = run ? run.left : 0;
     el('dayNote').textContent = run && !run.counts && kept ? `Your score that counts is still ${num(kept.score)}.`
       : run?.why === 'stuck' ? `The roof came in with ${left} piece${left > 1 ? 's' : ''} to go.`
@@ -54,12 +62,9 @@ export function createDailyController(nav) {
     el('dayRival').textContent = rival == null ? '' : !shown ? `Your friend dug ${num(rival)}. Beat it!`
       : gap > 0 ? `You beat your friend by ${num(gap)}!` : gap ? `Your friend is ${num(-gap)} ahead` : 'Level with your friend!';
 
-    const haul = run?.counts ? STASH_KEYS.filter((k) => run.haul[k] > 0) : [];
-    el('dayHaul').hidden = !haul.length;
-    el('dayHaul').innerHTML = haul.map((k) => `<span class="haul-item" role="img" aria-label="${run.haul[k]} ${DROPS[k][0]}">${pic(k, 20)}<b>+${run.haul[k]}</b></span>`).join('');
-
+    showTally(shown);
     el('dayTrackWrap').hidden = !today || (!!run && !run.counts);
-    if (today) showTrack();
+    if (today) showLadder();
 
     const onBoard = G.screen === 'board';
     el('dayMainBtn').textContent = sendable ? 'Challenge a friend' : shown ? 'Dig it again' : saved ? 'Keep digging' : 'Start digging';
@@ -84,7 +89,7 @@ export function createDailyController(nav) {
     const shown = out?.counts || !dailyResult(day) ? out : dailyResult(day);
     if (!shown) return;
     const text = dailyShareText({
-      day, score: shown.score, stars: starsFromScore(shown.score, dailyPlan(day).def.starAt),
+      day, score: shown.score, stars: dailyStars(shown.score),
       streak: day === todayKey() ? dailyStreak() : 0, url: location.origin + location.pathname,
     });
     analytics.track('daily_share', { day, score: shown.score });
