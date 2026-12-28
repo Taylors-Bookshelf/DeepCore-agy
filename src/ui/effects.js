@@ -49,16 +49,16 @@ let cartTargetProvider = null;
 
 // Clearing a line plays: cracks spread -> block breaks into falling rubble -> ore flies to the cart.
 // Gems pause in between to swell and sparkle. Purely visual: the board is already saved and playable.
-// The more lines at once, the longer the rock groans and the harder it goes.
-const CRACK_S = [0.42, 0.42, 0.5, 0.58, 0.64, 0.68];
-const CRACK_RIPPLE_S = 0.016;
+// The rock gives way almost at once, however many lines go. More lines show in how hard it goes, never in a wait.
+const CRACK_S = 0.08;
+export const CRACK_RIPPLE_S = 0.007;
 export const GEM_POP_S = 0.62;
-export const crackTime = (lines = 1) => (isReduce() ? 0 : CRACK_S[Math.min(5, Math.max(1, lines))]);
+export const crackTime = () => (isReduce() ? 0 : CRACK_S);
 
 // When the block at (r, c) actually breaks, in seconds after the move.
-export function breakTime(r, c, rows = [], lines = 1) {
+export function breakTime(r, c, rows = []) {
   if (isReduce()) return 0;
-  return crackTime(lines) + (rows.includes(r) ? c : r) * CRACK_RIPPLE_S;
+  return CRACK_S + (rows.includes(r) ? c : r) * CRACK_RIPPLE_S;
 }
 
 const COMBO_LOOK = { 2: '#7FE8FF', 3: '#FFD23F', 4: '#FF7AD9', 5: '#B8FF7A' };

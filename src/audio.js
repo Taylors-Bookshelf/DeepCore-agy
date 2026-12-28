@@ -604,8 +604,8 @@ export const SND = {
     marS(12, 0.13, 0.05, 2200);
   },
   // Fractures racing through rock, then the blocks giving way. More lines: more cracks, a deeper break, a longer slide of rubble
-  crack: (breakAt = 0.42, lines = 1) => {
-    const n = Math.min(5, lines), ticks = 5 + (n - 1) * 3;
+  crack: (breakAt = 0.08, lines = 1) => {
+    const n = Math.min(5, lines), ticks = 2 + n;
     for (let j = 0; j < ticks; j++) {
       const f = 1 - Math.pow(1 - (j + 1) / (ticks + 1), 1.5); // closer and closer together
       click(f * breakAt, 0.018 + 0.026 * f, 1700 + Math.random() * 1500, 0.018, 0.9);
@@ -698,6 +698,8 @@ export const SND = {
     [12, 16, 19, 24, 19].forEach((s, j) => kal(s, 0.12 + j * 0.09, 0.08));
     glints(0.6, 4, 0.018);
   },
+  // A heavy chest dropping onto the rock
+  chestLand: () => { thump(0, 0.13, 58); wood(-5, 0.01, 0.08); stone(jit(-6, 0.3), 0.05, 0.06); wood(2, 0.16, 0.035); },
   // The lid: SND.find plays the tune
   chestOpen: () => { stone(jit(-4, 0.3), 0, 0.07); wood(7, 0.1, 0.07); },
   // Original DeepCore: a rare find's pieces landing, each a step higher

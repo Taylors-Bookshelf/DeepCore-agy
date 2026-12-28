@@ -469,7 +469,6 @@ export const AC_PLAN = [
 
 export const allClearBonus = (starAt) => (starAt && starAt[2] ? Math.round((starAt[2] * 0.05) / 10) * 10 : SCORE.allClear);
 export const starsFromScore = (score, at) => (at || []).reduce((n, v) => n + (score >= v ? 1 : 0), 0);
-export const starBonus = (stars, line1) => Math.max(0, stars - 1) * Math.round((line1 * 0.1) / 10) * 10;
 
 // Calibrated per-board ore budgets (verified by tools/economy-check.mjs so typical 1★-2★ players
 // land at ~1-2 replays per layer across all 6 gates including Prism Key, and 3★ players land at 0 replays).

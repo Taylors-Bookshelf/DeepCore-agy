@@ -3,8 +3,8 @@
 
 import {
   BELT_MAX, CORE_IDX, DROPS, GEM_KEYS, MATS, PRISM_KEY, RECIPES, ROTATE_STREAK,
-  STASH_KEYS, TOOLS, WORKSHOP, ZONES, Z_START, boardTag, jOfIdx, lineName,
-  modifierFor, starBonus, starsFromScore, toolCost, toolNeeded, zoneOfIdx,
+  STASH_KEYS, TOOLS, WORKSHOP, ZONES, Z_START, jOfIdx, lineName,
+  modifierFor, starsFromScore, toolCost, toolNeeded, zoneOfIdx,
 } from '../data.js';
 import { spriteKeyFor } from '../assets.js';
 import {
@@ -15,18 +15,18 @@ import {
 import { SND, buzz, soundAt } from '../audio.js';
 import { analytics } from '../analytics.js';
 import {
-  GEM_POP_S, act, breakTime, clearEffects, crackTime, cue, drawOverlayFx, effectsActive, freeze, kick, setCartTargetProvider,
+  GEM_POP_S, act, breakTime, clearEffects, crackTime, cue, drawOverlayFx, effectsActive, kick, setCartTargetProvider,
   shake, spawnAllClearWave, spawnBlastWave, spawnBlockBreak, spawnComboBorder, spawnFloatText,
-  spawnLineSweep, spawnOreArc, spawnPlaceSettle, spawnProtectionShield, spawnScreenRing, stepEffects,
+  spawnLineSweep, spawnOreArc, spawnSparks, spawnPlaceSettle, spawnProtectionShield, spawnScreenRing, stepEffects,
 } from './effects.js';
 import { playGear } from './gear.js';
 import {
-  STORE_GEMS, STORE_ORES, metrics, pic, renderBoardFrame, renderNextBay, renderTray, setTrayRoom, sizeBoardCanvas,
-  storeItemsHtml,
+  STORE_GEMS, STORE_ORES, metrics, pic, renderBoardFrame, renderNextBay, renderTray, setTrayBlock, sizeBoardCanvas,
+  starRow, storeItemsHtml,
 } from './render.js';
-import { boardScene, lampSpots, paintCart, paintFlame, plateSpots, tunnelScene } from './px/board.js';
+import { BEAM, CART, boardScene, cartSpot, lampScene, lampSpots, lampY, paintCart, paintFlame, tunnelScene } from './px/board.js';
 import { picUrl, room } from './px/engine.js';
-import { paintDusk, paintResultStars } from './px/cards.js';
+import { RAY_FRAMES, paintDusk, paintResultStars, rays } from './px/cards.js';
 import { boardLayout, fitCanvas, put, setUnit } from './px/view.js';
 import { redress } from './px/skins.js';
 import { createDragManager } from './drag.js';
@@ -45,7 +45,8 @@ export function createBoardController(nav) {
   let comboBannerTimer = 0;
   let boardBannerTimer = 0;
   let whisperTimer = 0;
-  let revealTimer = 0;
+  let reveal = null; // a chest or fossil on its way or on show: { chest, waiting: [things to do afterwards], finish }
+  let rayTimer = 0;
   let hintTimer = 0;
   let activeHint = null;
   let dragOverlay = { hiddenSlot: -1, piecePreview: null, equipAim: null };
@@ -101,7 +102,7 @@ export function createBoardController(nav) {
     cardEl.dataset.kind = kind;
     cardEl.setAttribute('aria-label', title);
     cardEl.innerHTML = `
-      <div class="bc-head"><strong class="sign-t">${title}</strong>
+      <div class="bc-head"><strong class="${kind === 'cart' ? 'lbl' : 'sign-t'}">${title}</strong>
         <button type="button" class="card-x" aria-label="Close"><i class="ic ic-close" aria-hidden="true"></i></button></div>
       <div class="bc-body">${body}</div>
       ${foot ? `<p class="bc-foot">${foot}</p>` : ''}
@@ -153,9 +154,10 @@ export function createBoardController(nav) {
     analytics.track('item_card', { m });
   }
 
-  function haulChips(hand) {
+  // What was mined: one row of pictures and numbers. Names are there for screen readers and on hover
+  function haulChips(hand, plus = '') {
     return STASH_KEYS.filter((k) => (hand?.[k] || 0) > 0)
-      .map((k) => `<span class="haul-item">${pic(k, 25)}<b>${hand[k]}</b><span>${DROPS[k][0]}</span></span>`)
+      .map((k) => `<span class="haul-item" role="img" aria-label="${hand[k]} ${DROPS[k][0]}" title="${DROPS[k][0]}">${pic(k, 20)}<b>${plus}${hand[k]}</b></span>`)
       .join('');
   }
 
@@ -171,9 +173,9 @@ export function createBoardController(nav) {
         ? `<div class="haul">${chips}</div>`
         : '<p>Nothing yet. Clear a line to mine what is in it.</p>',
       foot: stars < 1
-        ? `Reach ${b.def.starAt[0].toLocaleString()} points for your first ★ to take it to camp.`
+        ? `Reach ${b.def.starAt[0].toLocaleString()} points for your first star to take it to camp.`
         : 'If the mine caves in, this cart and these stars are lost.',
-      action: stars < 1 ? null : { label: `Head to camp with ${'★'.repeat(stars)}`, plain: true, run: leaveWithCart },
+      action: stars < 1 ? null : { label: `Head to camp <span class="star-inset" role="img" aria-label="with ${stars} star${stars > 1 ? 's' : ''}">${starRow(stars)}</span>`, plain: true, run: leaveWithCart },
     });
     analytics.track('cart_opened', { stars, haul_n: Object.values(b.hand || {}).reduce((x, v) => x + v, 0) });
   }
@@ -241,7 +243,7 @@ export function createBoardController(nav) {
   const drag = createDragManager({
     boardCanvas,
     ghostCanvas,
-    isBlocked: () => G.screen !== 'board' || isDialogOpen() || !G.board || G.board.over || G.board.reached || wheelOutActive || gearBusy,
+    isBlocked: () => G.screen !== 'board' || isDialogOpen() || !G.board || G.board.over || G.board.reached || wheelOutActive || gearBusy || !!reveal?.chest,
     onStateChange: (next) => {
       dragOverlay = next;
       dirty = true;
@@ -288,7 +290,7 @@ export function createBoardController(nav) {
         return;
       }
       if (turnsIntoItself(p)) {
-        showToast('This piece is the same from every side.', 2000);
+        showToast('Turning this piece would change nothing.', 2000);
         return;
       }
       if (!canRotate(idx)) {
@@ -364,7 +366,7 @@ export function createBoardController(nav) {
 
   // iPadOS / desktop keyboard shortcuts on Board
   document.addEventListener('keydown', (e) => {
-    if (G.screen !== 'board') return;
+    if (G.screen !== 'board' || reveal?.chest) return;
     const tag = e.target?.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA') return;
     if (e.key === 'Escape') {
@@ -409,7 +411,7 @@ export function createBoardController(nav) {
     if (b.warmup?.active) { el.classList.remove('show'); return; }
     document.getElementById('bbTag').textContent = `Board ${b.def.j + 1} of 8${b.def.ironRich ? ' · Iron-rich' : ''}`;
     document.getElementById('bbName').textContent = b.def.zoneName;
-    document.getElementById('bbSub').textContent = `${b.def.target.toLocaleString()} points for your first ★`;
+    document.getElementById('bbSub').textContent = `${b.def.target.toLocaleString()} points for your first star`;
     const flavorEl = document.getElementById('bbFlavor');
     if (flavorEl) {
       const mod = modifierFor(b.day);
@@ -435,13 +437,18 @@ export function createBoardController(nav) {
     return [rect.left + (c + 0.5) * metrics.cell, rect.top + (r + 0.5) * metrics.cell];
   }
 
-  // More ore, fuller cart. Only what has already landed shows
+  // The load grows with the stars: loose pieces, a mound by the second star, a heap by the third.
+  // What is in it is what has been mined and has already landed
   function renderMineCartCanvas() {
     const cv = document.querySelector('#cartBar .cart');
+    const at = G.board?.def.starAt || [];
     const hand = G.board?.hand || {};
     const kinds = STASH_KEYS.filter((k) => (hand[k] || 0) > 0).sort((a, c) => hand[c] - hand[a]);
     const total = kinds.reduce((a, k) => a + hand[k], 0) - cartInFlight;
-    const fill = total > 0 ? Math.min(1, Math.max(1, Math.ceil(total / 3)) / 8) : 0;
+    const got = starsFromScore(shownScore, at), from = got ? at[got - 1] : 0;
+    const way = got >= 3 ? 3 : got + (at.length ? (shownScore - from) / (at[got] - from) : 0);
+    const pieces = way < 1 ? 1 + 4 * way : way < 2 ? 5 + 5 * (way - 1) : 10 + 5 * (way - 2);
+    const fill = total > 0 ? Math.round(pieces) / 15 : 0;
     const id = `${kinds}/${fill}`;
     if (cv.dataset.id === id) return;
     cv.dataset.id = id;
@@ -485,8 +492,8 @@ export function createBoardController(nav) {
 
   // Crack and break every block a move mined; returns when the last of the show is over (ms).
   function playBreaks(ev) {
-    const lines = Math.max(1, ev.lines), brk = ev.broken.length ? crackTime(lines) : 0;
-    const delayOf = ({ r, c }) => breakTime(r, c, ev.rows, lines);
+    const lines = Math.max(1, ev.lines), brk = ev.broken.length ? crackTime() : 0;
+    const delayOf = ({ r, c }) => breakTime(r, c, ev.rows);
     ev.broken.forEach(({ r, c, m }) => spawnBlockBreak(r, c, m, G.board.def.rock, metrics.cell, delayOf({ r, c }), { power: Math.min(5, lines) }));
     mineShow(ev, delayOf, brk);
     if (brk) SND.crack(brk, lines);
@@ -512,9 +519,9 @@ export function createBoardController(nav) {
     track.classList.toggle('exit-ready', on);
     track.classList.toggle('three-stars', k >= 3);
 
-    const f = Math.max(0, Math.min(1, shownScore / Math.max(1, at[2])));
-    // The cart rolls from the left edge to the gate; a lamp lights over the track for each star
-    bar.querySelector('.cart').style.left = `${(3 + f * (z.W - 109)) * z.u}px`;
+    // The cart rolls towards the gate, and is right under a star when it earns it
+    bar.querySelector('.cart').style.left = `${Math.round(cartSpot(z.W, shownScore, at) - CART.w / 2) * z.u}px`;
+    renderMineCartCanvas();
 
     const prevK = lastCartStars < 0 ? k : lastCartStars;
     if (k !== lastCartStars) {
@@ -524,7 +531,7 @@ export function createBoardController(nav) {
       if (gained) {
         SND.starGain(k);
         const host = document.getElementById('screenBoard').getBoundingClientRect();
-        for (let i = prevK; i < k; i++) spawnScreenRing(host.left + lampSpots(z.W)[i] * z.u, host.top + (z.T + 23 + z.sr) * z.u, '#FFD460', z.sr * 2.4 * z.u, 0.5);
+        for (let i = prevK; i < k; i++) spawnScreenRing(host.left + lampSpots(z.W)[i] * z.u, host.top + (z.T + lampY(z.sr)) * z.u, '#FFD460', z.sr * 2.4 * z.u, 0.5);
       }
     }
 
@@ -540,7 +547,7 @@ export function createBoardController(nav) {
       bar.setAttribute('aria-label', on ? `Mine cart, ${k} star${k > 1 ? 's' : ''}. Open to see your haul or head to camp` : 'Mine cart. Open to see your haul');
       if (on && k === 1 && b.moves > 0) {
         document.getElementById('boardBanner')?.classList.remove('show');
-        tipOnce('cart_exit', 'First star! Tap the cart to head to camp, or keep mining for more.');
+        afterReveal(() => tipOnce('cart_exit', 'First star! Tap the cart to head to camp, or keep mining for more.'));
       }
     }
   }
@@ -554,9 +561,12 @@ export function createBoardController(nav) {
 
     document.getElementById('topBoardScore').textContent = Math.round(shownScore).toLocaleString();
     const at = b.def.starAt || [];
-    const stars = starsFromScore(shownScore, at);
-    document.getElementById('topNextStar').textContent = !at.length ? ''
-      : stars < 3 ? `${stars ? 'Next' : 'First'} star ${at[stars].toLocaleString()}` : 'All 3 stars';
+    const stars = starsFromScore(shownScore, at), marks = document.getElementById('starMarks');
+    marks.setAttribute('aria-label', !at.length ? '' : stars < 3 ? `${stars} of 3 stars. Next at ${at[stars].toLocaleString()} points` : 'All 3 stars');
+    [...marks.children].forEach((el, i) => {
+      el.textContent = at.length ? at[i].toLocaleString() : '';
+      el.className = i < stars ? 'got' : i === stars ? 'next' : '';
+    });
 
     const streakEl = document.getElementById('topStreakChip');
     const n = b.combo || 0;
@@ -593,9 +603,9 @@ export function createBoardController(nav) {
           locked.type = 'button';
           locked.className = 'belt-pouch locked';
           locked.setAttribute('aria-label', `Belt slot ${i + 1}, locked until ${needStars} stars`);
-          locked.title = `Opens at camp with ${needStars}★`;
+          locked.title = `Opens at camp with ${needStars} stars`;
           locked.innerHTML = `<span class="loop" data-loop="sewn"><span class="belt-lock-star">${pic('hud_star', 12)}${needStars}</span></span>`;
-          locked.onclick = () => showToast(`This belt slot opens at camp once you have ${needStars}★.`);
+          locked.onclick = () => showToast(`This belt slot opens at camp once you have ${needStars} stars.`);
           box.append(locked);
           continue;
         }
@@ -618,7 +628,7 @@ export function createBoardController(nav) {
         btn.setAttribute('aria-haspopup', 'dialog');
         btn.setAttribute('aria-expanded', 'false');
         btn.setAttribute('aria-label', M.kind === 'potion' ? M.name : `${M.name}. Drag onto the board to use`);
-        btn.innerHTML = `<span class="loop" data-loop="loaded">${pic(m, 32)}</span>`;
+        btn.innerHTML = `<span class="loop" data-loop="loaded">${pic(m, 28)}</span>`;
 
         if (M.kind === 'potion') {
           btn.addEventListener('click', () => openItemCard(i));
@@ -690,95 +700,115 @@ export function createBoardController(nav) {
     renderTray(dragOverlay.hiddenSlot, activeHint ? activeHint.i : -1);
   }
 
-  // ---- Center-Stage Fossil & Open Buried Treasure Discovery Sequence ----
+  // ---- Rare finds. The loot is already saved; this is only the unwrapping ----
+  const isChest = (sp) => sp.m === 'treasure';
+
+  // A move turned one up. Anything big that follows (points, the results, a cave-in) waits until it has been seen
+  function announce(specials) {
+    reveal?.finish?.();
+    reveal = { chest: specials.some(isChest), waiting: reveal?.waiting || [], finish: null };
+  }
+  function afterReveal(fn) { if (reveal) reveal.waiting.push(fn); else fn(); }
+  function endReveal() {
+    const done = reveal?.waiting || [];
+    reveal = null;
+    clearInterval(rayTimer);
+    document.getElementById('specialRevealOverlay').hidden = true;
+    renderMineCartCanvas();
+    done.forEach((fn) => fn());
+  }
+
   function playSpecialReveal(specials) {
-    if (!specials || !specials.length) return;
+    if (!specials?.length) return;
+    if (!reveal || reveal.finish) announce(specials);
+    // One takes the stage, a chest if there is one. Others from the same move fly along with its loot
+    const sp = specials.find(isChest) || specials[0], others = specials.filter((o) => o !== sp);
+    const chest = isChest(sp), reduce = !!G.settings.reduce;
+    const resKey = sp.res || (chest ? 'iron' : 'bone'), count = Math.max(1, sp.n || 1);
     const ov = document.getElementById('specialRevealOverlay');
-    if (!ov) return;
-    const sp = specials[0];
-    const isTreasure = sp.m === 'treasure';
-    const reduce = !!G.settings.reduce;
-    const resKey = sp.res || (isTreasure ? 'iron' : 'bone');
-    const count = Math.max(1, sp.n || 1);
-    const resLabel = DROPS[resKey]?.[0] || resKey;
-
-    clearTimeout(revealTimer);
-    ov.hidden = false;
-    ov.className = `special-reveal-ov show ${isTreasure ? 'is-treasure' : 'is-fossil'}`;
+    const loot = (n) => `${pic(resKey, 32)}`.repeat(n);
+    ov.className = `special-reveal-ov ${chest ? 'is-chest' : 'is-fossil'}`;
     ov.innerHTML = `
-      <strong class="sr-title sign-t">${isTreasure ? 'Buried treasure!' : 'Fossil found!'}</strong>
-      <div class="sr-stage" id="srStage">
-        <img id="srMainImg" src="${picUrl(isTreasure ? 'icon_treasure' : 'icon_fossil', 64)}" alt="" class="pix sr-hero">
-        <div id="srLootWrap" class="sr-loot-wrap" hidden>
-          ${count >= 3 ? `<img src="${picUrl(spriteKeyFor(resKey), 32)}" alt="" class="pix sr-loot-sub sr-loot-l">` : ''}
-          <img src="${picUrl(spriteKeyFor(resKey), 32)}" alt="" class="pix sr-loot-main">
-          ${count >= 2 ? `<img src="${picUrl(spriteKeyFor(resKey), 32)}" alt="" class="pix sr-loot-sub${count >= 3 ? ' sr-loot-r' : ''}">` : ''}
-        </div>
-        <img id="srFrontWall" src="${picUrl('icon_treasure_open_front', 64)}" alt="" class="pix sr-front-wall" hidden>
-      </div>
-      <span class="sr-gain">+${count} ${resLabel}</span>
-    `;
+      <strong class="sr-title sign-t">${chest ? 'Buried treasure!' : 'Fossil found!'}</strong>
+      <${chest ? 'button type="button" aria-label="Open the chest"' : 'div'} class="sr-stage" id="srStage">
+        ${chest ? '<canvas class="sr-rays" width="210" height="210" aria-hidden="true"></canvas>' : ''}
+        <img id="srMainImg" src="${picUrl(chest ? 'icon_treasure' : 'icon_fossil', chest ? 96 : 64)}" alt="" class="pix sr-hero">
+        <span id="srLootWrap" class="sr-loot-wrap" hidden>${loot(Math.min(chest ? 5 : 3, count))}</span>
+        <img id="srFrontWall" src="${picUrl('icon_treasure_open_front', 96)}" alt="" class="pix sr-front-wall" hidden>
+      </${chest ? 'button' : 'div'}>
+      <span id="srSay" class="sr-say sr-gain">${chest ? '' : `+${count} ${DROPS[resKey][0]}`}</span>`;
+    ov.hidden = false;
+    const stage = document.getElementById('srStage'), say = document.getElementById('srSay'), lootEl = document.getElementById('srLootWrap');
 
-    SND.find();
-    buzz([25, 35, 55]);
-
-    const tCrack = reduce ? 120 : 320;
-    const tLaunch = reduce ? 240 : 620;
-    const tDone = reduce ? 520 : 1220;
-
-    setTimeout(() => {
-      if (ov.hidden || G.screen !== 'board') return;
-      SND.chestOpen();
-      const stage = document.getElementById('srStage');
-      if (stage) stage.classList.add('cracked');
-
-      if (isTreasure) {
-        setTimeout(() => {
-          if (ov.hidden || G.screen !== 'board') return;
-          const mainImg = document.getElementById('srMainImg');
-          const lootWrap = document.getElementById('srLootWrap');
-          const frontWall = document.getElementById('srFrontWall');
-          if (mainImg) mainImg.src = picUrl('icon_treasure_open', 64);
-          if (lootWrap) lootWrap.hidden = false;
-          if (frontWall) frontWall.hidden = false;
-        }, reduce ? 40 : 110);
-      } else {
-        const lootWrap = document.getElementById('srLootWrap');
-        if (lootWrap) lootWrap.hidden = false;
-      }
-    }, tCrack);
-
-    // Launch the EXACT rolled count of enlarged pieces lifting UP out of the open chest / fossil & arching smoothly DOWN into the Mine Cart!
-    setTimeout(() => {
-      if (ov.hidden || G.screen !== 'board') return;
-      const stage = document.getElementById('srStage');
-      const r = stage ? stage.getBoundingClientRect() : { left: window.innerWidth / 2 - 70, top: window.innerHeight * 0.38, width: 140, height: 140 };
-      const sx = r.left + r.width / 2;
-      const sy = r.top + r.height * 0.44;
+    // Everything in it lifts out and drops into the cart, once
+    let sent = false;
+    const send = () => {
+      if (sent) return;
+      sent = true;
+      const r = stage.getBoundingClientRect(), sx = r.left + r.width / 2, sy = r.top + r.height * 0.4;
+      lootEl.hidden = true;
+      cartInFlight += count;
       for (let i = 0; i < count; i++) {
-        const spread = (i - (count - 1) / 2) * 18;
-        spawnOreArc(resKey, resKey, sx + (Math.random() - 0.5) * 14, sy, i * 0.06, () => {
-          landInCart(i, true);
-        }, { liftY: 54, startSize: 38, endSize: 20, spreadX: spread, dur: 0.62 });
+        spawnOreArc(resKey, resKey, sx + (Math.random() - 0.5) * 14, sy, i * 0.05, () => landInCart(i, true),
+          { liftY: 54, startSize: 38, endSize: 20, spreadX: (i - (count - 1) / 2) * 18, dur: 0.62 });
       }
-      // Also launch arcs directly from any additional specials cleared on the same move
-      specials.slice(1).forEach((extra, sIdx) => {
-        const ek = extra.res || (extra.m === 'treasure' ? 'iron' : 'bone');
-        const en = Math.max(1, extra.n || 1);
-        const [esx, esy] = cellCenterScreen(extra.r, extra.c);
-        for (let i = 0; i < Math.min(8, en); i++) {
-          spawnOreArc(ek, ek, esx, esy, (sIdx + 1) * 0.08 + i * 0.045, () => {
-            landInCart(i);
-          });
-        }
+      others.forEach((o, j) => {
+        const k = o.res || 'bone', n = Math.min(8, Math.max(1, o.n || 1)), [x, y] = cellCenterScreen(o.r, o.c);
+        cartInFlight += n;
+        for (let i = 0; i < n; i++) spawnOreArc(k, k, x, y, (j + 1) * 0.08 + i * 0.045, () => landInCart(i));
       });
-    }, tLaunch);
+    };
+    reveal.finish = () => { send(); endReveal(); };
+    const mine = reveal, step = (fn, ms) => later(() => { if (reveal === mine) fn(); }, ms);
 
-    revealTimer = setTimeout(() => {
-      ov.classList.remove('show');
-      ov.hidden = true;
-      renderMineCartCanvas();
-    }, tDone);
+    if (!chest) {
+      SND.find();
+      buzz([25, 35, 55]);
+      step(() => { SND.chestOpen(); stage.classList.add('cracked'); lootEl.hidden = false; }, reduce ? 120 : 320);
+      step(send, reduce ? 240 : 620);
+      step(endReveal, reduce ? 520 : 1220);
+      return;
+    }
+
+    // The chest drops in, light turns behind it, and it waits for you
+    const ray = ov.querySelector('.sr-rays').getContext('2d');
+    let frame = 0, ready = false, opened = false;
+    const turn = () => { ray.clearRect(0, 0, 210, 210); ray.drawImage(rays(frame), 0, 0); frame = (frame + 1) % RAY_FRAMES; };
+    const spin = (ms) => { clearInterval(rayTimer); if (!reduce) rayTimer = setInterval(turn, ms); };
+    stage.classList.add('falling');
+    step(() => {
+      ready = true;
+      stage.classList.replace('falling', 'waiting');
+      say.textContent = 'Tap to open';
+      SND.chestLand();
+      shake(4);
+      buzz([40, 30, 20]);
+      turn();
+      spin(150);
+      stage.focus({ preventScroll: true });
+    }, reduce ? 0 : 340);
+
+    ov.onclick = () => {
+      if (!ready || opened) return;
+      opened = true;
+      stage.classList.replace('waiting', 'opened');
+      document.getElementById('srMainImg').src = picUrl('icon_treasure_open', 96);
+      document.getElementById('srFrontWall').hidden = false;
+      lootEl.hidden = false;
+      [...lootEl.children].forEach((el, i) => { el.style.animationDelay = `${i * 60}ms`; });
+      say.textContent = `+${count} ${DROPS[resKey][0]}`;
+      SND.chestOpen();
+      soundAt(0.05, SND.find);
+      shake(3);
+      buzz([30, 30, 70]);
+      spin(60);
+      const r = stage.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height * 0.5;
+      const at = boardCanvas.getBoundingClientRect(); // sparks are placed from the board's corner
+      spawnSparks(x - at.left, y - at.top, 46, metrics.cell, { dir: -Math.PI / 2, spread: 2.4, speed: 12, life: 1.1, g: 9, size: 0.12 });
+      spawnScreenRing(x, y, '#FFD460', metrics.cell * 4.4, 0.5);
+      step(send, reduce ? 500 : 1050);
+      step(endReveal, reduce ? 700 : 1300);
+    };
   }
 
   // ---- Gameplay Action Handlers ----
@@ -805,10 +835,10 @@ export function createBoardController(nav) {
     if (ev.lines > 0) spawnLineSweep(ev.rows, ev.cols, metrics.cell);
     const showMs = playBreaks(ev);
     // The rock gives way at `brk`. Everything that celebrates the clear waits for that moment
-    const brk = ev.broken.length ? crackTime(ev.lines) : 0;
+    const brk = ev.broken.length ? crackTime() : 0;
     const crackMs = brk * 1000;
     const atBreak = (fn) => cue(brk, fn);
-    const revealMs = ev.specials.length ? crackMs + (G.settings.reduce ? 520 : 1220) : 0;
+    if (ev.specials.length) announce(ev.specials);
 
     const brokenCenter = () => {
       if (!ev.broken.length) return cellCenterScreen(ev.placed.r0, ev.placed.c0);
@@ -818,11 +848,9 @@ export function createBoardController(nav) {
       return [Math.max(rect.left + 74, Math.min(rect.right - 74, px)), py];
     };
 
-    // A chest or fossil reveal goes first; the points wait their turn.
+    // A chest or fossil goes first; the points wait their turn.
     const pts = `+${ev.pointsGained}${b.combo > 1 ? ` · Streak ${b.combo}` : ''}`;
-    const scorePopup = (x, y, dur) => (revealMs
-      ? later(() => spawnFloatText(x, y, pts, '#FEF08A', dur), revealMs - crackMs)
-      : spawnFloatText(x, y, pts, '#FEF08A', dur));
+    const scorePopup = (x, y, dur) => afterReveal(() => spawnFloatText(x, y, pts, '#FEF08A', dur));
 
     if (ev.blasts.length) {
       soundAt(brk, SND.blastBoom);
@@ -838,7 +866,7 @@ export function createBoardController(nav) {
 
     if (ev.specials.length) {
       later(() => playSpecialReveal(ev.specials), crackMs);
-      tipOnce('special_find', `${ev.specials[0].title}! Rare finds fly straight into your Mine Cart.`);
+      afterReveal(() => tipOnce('special_find', `${ev.specials[0].title}! Rare finds fly straight into your Mine Cart.`));
     }
 
     if (ev.gravityCells.length) {
@@ -866,7 +894,7 @@ export function createBoardController(nav) {
           buzz(n >= 4 ? [40, 30, 40, 30, 90] : n >= 3 ? [40, 30, 70] : 50);
           spawnScreenRing(fx, fy, '#FFD257', rect.width * (0.26 + n * 0.1), 0.4 + n * 0.05);
           // Let the rock go first, then the word
-          cue(0.2, () => showComboWord(`${lineName(ev.lines)} +${ev.pointsGained}`, Math.min(2, n - 2)));
+          cue(0.1, () => showComboWord(`${lineName(ev.lines)} +${ev.pointsGained}`, Math.min(2, n - 2)));
         } else {
           buzz(18);
           if (b.combo >= 3) {
@@ -897,11 +925,11 @@ export function createBoardController(nav) {
       showToast('Nothing fits as it is. Rotate a piece to keep digging!', 4200);
     } else if (ev.rotateChargedNow) {
       if (!ev.allClear && ev.lines < 2) cue(brk ? brk + 0.7 : 0, () => showComboWord('Rotate ready!'));
-      tipOnce('rotate_ready', 'Rotate is charged! Tap a glowing arrow to turn that piece.');
+      afterReveal(() => tipOnce('rotate_ready', 'Rotate is charged! Tap a glowing arrow to turn that piece.'));
     }
 
     if (ev.warmupCleared) {
-      tipOnce('haul_intro', 'Nice! Ore from cleared lines rides in your cart. Tap the cart to peek.');
+      afterReveal(() => tipOnce('haul_intro', 'Nice! Ore from cleared lines rides in your cart. Tap the cart to peek.'));
     }
 
     if (ev.potionsExpired.length) {
@@ -925,21 +953,24 @@ export function createBoardController(nav) {
     if (ev.reachedThreeStars) {
       shownScore = b.score;
       updateMineCartUI();
-      later(() => {
+      later(() => afterReveal(() => {
         if (!G.board?.reached || G.board.decided) return;
         SND.mined();
         buzz([30, 40, 70]);
         startWheelOut(() => openResultDialog());
-      }, Math.max(280, showMs, revealMs + 300));
-    } else if (ev.caveIn) {
-      later(SND.caveIn, showMs);
-      later(() => { if (G.board?.over) showCaveInOverlay(); }, showMs + (G.settings.reduce ? 120 : 420));
-    }
+      }), Math.max(280, showMs));
+    } else if (ev.caveIn) caveInSoon(showMs, 420);
   }
 
-  // Two lines or more going at once: a held breath, light across the board, dust rolling out
+  function caveInSoon(ms, more) {
+    later(() => afterReveal(() => {
+      SND.caveIn();
+      later(() => { if (G.board?.over) showCaveInOverlay(); }, G.settings.reduce ? 120 : more);
+    }), ms);
+  }
+
+  // Two lines or more going at once: light across the board and dust rolling out
   function breakTogether(n, ev, rect) {
-    if (n >= 3) freeze(0.02 + n * 0.012);
     spawnComboBorder(n, rect, ev.rows, ev.cols, metrics.cell);
     if (G.settings.reduce) return;
     act('board', 0, 0.1 + n * 0.02, (ctx, t, age, cell) => {
@@ -1000,7 +1031,10 @@ export function createBoardController(nav) {
       else if (n) showComboWord(`${n} block${n > 1 ? 's' : ''} ${m === 'blast' ? 'blasted' : 'drilled'}!`);
     });
 
-    if (ev.specials.length) later(() => playSpecialReveal(ev.specials), show.end * 1000);
+    if (ev.specials.length) {
+      announce(ev.specials);
+      later(() => playSpecialReveal(ev.specials), show.end * 1000);
+    }
 
     if (ev.allClear > 0) {
       soundAt(show.end, SND.allClear);
@@ -1027,10 +1061,7 @@ export function createBoardController(nav) {
         SND.nudge();
         showToast('Nothing fits as it is. Rotate a piece to keep digging!', 4200);
       }, show.end * 1000);
-    } else if (ev.caveIn) {
-      later(SND.caveIn, showMs);
-      later(() => { if (G.board?.over) showCaveInOverlay(); }, showMs + (G.settings.reduce ? 120 : 380));
-    }
+    } else if (ev.caveIn) caveInSoon(showMs, 380);
   }
 
   // ---- Top Row Buttons, Exit Doorway, Pause Plaque, Results, Cave-In ----
@@ -1161,32 +1192,19 @@ export function createBoardController(nav) {
     const dlg = document.getElementById('resultDialog');
     const at = b.def.starAt;
     const stars = starsFromScore(b.score, at);
-    document.getElementById('resKicker').textContent = stars >= 3 ? 'All three stars!' : 'Board cleared';
     document.getElementById('resTitle').textContent = `${b.score.toLocaleString()} points`;
-
     paintResultStars(document.getElementById('resStars'), stars);
+    const marks = document.getElementById('resMarks');
+    marks.setAttribute('aria-label', `${stars} of 3 stars`);
+    [...marks.children].forEach((el, i) => { el.textContent = at[i].toLocaleString(); el.className = i < stars ? 'got' : ''; });
 
-    const prevStars = (G.run.stars || {})[b.idx] || 0;
-    const keptNote = prevStars > stars ? ` Your best of ${prevStars}★ stays on the map.` : '';
-    document.getElementById('resBody').textContent = `${b.def.tag} in ${b.moves} move${b.moves === 1 ? '' : 's'}.${keptNote}`;
+    const prevStars = (G.run.stars || {})[b.idx] || 0, kept = document.getElementById('resKept');
+    kept.hidden = prevStars <= stars;
+    kept.textContent = `Your best of ${prevStars} stars stays on the map.`;
 
-    document.getElementById('resThresholds').innerHTML = at.map((val, idx) =>
-      `<span class="res-th${b.score >= val ? ' got' : ''}">${pic('hud_star', 16).repeat(idx + 1)}<b>${val.toLocaleString()}</b></span>`
-    ).join('');
-
-    const bonusEl = document.getElementById('resBonus');
-    if (bonusEl) {
-      const clearBonus = 150 + 100 * zoneOfIdx(b.idx);
-      const sb = starBonus(stars, b.def.target);
-      bonusEl.textContent = `Clear bonus +${clearBonus.toLocaleString()}${sb > 0 ? ` · Star bonus +${sb.toLocaleString()}` : ''}`;
-    }
-
-    const haulEntries = STASH_KEYS.filter((k) => (b.hand[k] || 0) > 0).map((k) => [k, b.hand[k]]);
     const haulEl = document.getElementById('resHaul');
-    document.getElementById('resHaulWrap').hidden = !haulEntries.length;
-    haulEl.innerHTML = haulEntries.map(([k, v]) =>
-      `<span class="haul-item">${pic(k, 25)}<b>+${v}</b><span>${DROPS[k][0]}</span></span>`
-    ).join('');
+    haulEl.innerHTML = haulChips(b.hand, '+');
+    haulEl.hidden = !haulEl.innerHTML;
 
     // Contextual primary CTA (saves 3 taps per board!)
     const primaryBtn = document.getElementById('resPrimaryBtn');
@@ -1202,7 +1220,7 @@ export function createBoardController(nav) {
       if (mapBtn) mapBtn.hidden = false;
     } else if (nextIdx < CORE_IDX && (jOfIdx(nextIdx) > 0 || (G.run.tool || 0) >= toolNeeded(zoneOfIdx(nextIdx)))) {
       resultAction = { type: 'next', nextIdx };
-      if (primaryBtn) primaryBtn.textContent = `Next: ${boardTag(nextIdx)}`;
+      if (primaryBtn) primaryBtn.textContent = 'Next';
       if (mapBtn) mapBtn.hidden = false;
     } else {
       resultAction = { type: 'map', nextIdx: b.idx };
@@ -1236,7 +1254,7 @@ export function createBoardController(nav) {
   function lostText(b) {
     const { stars = 0, haul = {} } = b.lost || {};
     const parts = STASH_KEYS.filter((k) => haul[k] > 0).map((k) => `${haul[k]} ${DROPS[k][0]}`);
-    if (stars) parts.unshift('★'.repeat(stars));
+    if (stars) parts.unshift(`${stars} star${stars > 1 ? 's' : ''}`);
     return parts.length ? `Lost: ${parts.join(' · ')}. Everything at camp is safe.` : '';
   }
 
@@ -1351,16 +1369,19 @@ export function createBoardController(nav) {
 
   // Star lamps, track and gate: painted again only when a star is earned or the screen changes
   function paintTunnel() {
-    const cv = document.getElementById('tunnelScene');
     const { zone } = G.board.def, at = Math.max(0, lastCartStars), { W, th, sr } = z;
     const lit = (n) => room(['tunnel', W, th, sr, zone, n], () => tunnelScene(W, th, sr, zone, n));
     const art = lit(at);
     // Have the next star's light ready, so earning it never holds up play
     if (at < 3) setTimeout(() => lit(at + 1), 600);
-    cv.width = art.width; cv.height = art.height;
-    cv.getContext('2d').drawImage(art, 0, 0);
-    fitCanvas(cv, z.u);
-    put(cv, z.u, 0, z.T - 4);
+    const stars = room(['lamps', W, sr, at], () => lampScene(W, sr, at));
+    for (const [id, pic] of [['tunnelScene', art], ['lampScene', stars]]) {
+      const cv = document.getElementById(id);
+      cv.width = pic.width; cv.height = pic.height;
+      cv.getContext('2d').drawImage(pic, 0, 0);
+      fitCanvas(cv, z.u);
+      put(cv, z.u, 0, z.T - 4);
+    }
   }
 
   // Paint the mine for this layer and screen, and put every part in its place
@@ -1396,16 +1417,18 @@ export function createBoardController(nav) {
     put(el('activePotions'), u, z.board[0] + 2, z.board[1] + 249);
 
     // Tray: three equal places on the bench, with Rotate on its front edge
-    const [bx, , bt, cell, cx] = z.bench, top = z.wide ? z.belt[1] + 40 : z.board[1] + 268, half = Math.min(cx[0] - bx, (cx[1] - cx[0]) / 2) - 1;
+    const [bx, , bt, block, cx] = z.bench, top = z.wide ? z.belt[1] + 40 : z.board[1] + 268, half = Math.min(cx[0] - bx, (cx[1] - cx[0]) / 2) - 1;
     put(el('pieceTray'), u, 0, 0, 0, 0);
     document.querySelectorAll('#pieceTray .tray-slot').forEach((slot, i) => put(slot, u, cx[i] - half, top, half * 2, bt + 28 - top));
-    setTrayRoom({ cell, w: half * 2, h: bt + 21 - top });
+    setTrayBlock(block);
 
-    const [p0, p1] = plateSpots(z.W);
-    put(el('topBoardScore'), u, 0, z.T, p0 - 7, 20);
-    put(el('topNextStar'), u, p0 + 7, z.T + 3, p1 - p0 - 14, 12);
-    put(el('topStreakChip'), u, p1 + 8, z.T, z.W - p1 - 8, 20);
-    put(el('cartTrack'), u, 0, z.T + 20, z.W, z.th - 19);
+    // Score and streak on the rock above the bench, each star's points on the beam above that star
+    const [sx, sy, sw] = z.score;
+    put(el('topBoardScore'), u, sx, sy);
+    put(el('topStreakChip'), u, sx + sw - 60, sy, 60, 20);
+    [...el('starMarks').children].forEach((m, i) => put(m, u, lampSpots(z.W)[i] - 24, 0, 48, BEAM - 2));
+    put(el('starMarks'), u, 0, z.T - 3, z.W, BEAM - 2);
+    put(el('cartTrack'), u, 0, z.T + BEAM - 4, z.W, z.th - BEAM + 5);
     renderNextBay(dz);
     paintTunnel();
     if (resized) redress();
@@ -1439,7 +1462,8 @@ export function createBoardController(nav) {
     gearBusy = false;
     flowTimers.forEach(clearTimeout);
     flowTimers = [];
-    clearTimeout(revealTimer);
+    clearInterval(rayTimer);
+    reveal = null;
     cartInFlight = 0;
     wheelOutActive = false;
     wheelOutT = 0;

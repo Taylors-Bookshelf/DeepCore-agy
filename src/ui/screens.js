@@ -511,11 +511,11 @@ export function createScreensController(nav) {
       </div>
       <div class="guide-card">
         ${pic('hud_cart', 32)}
-        <div><strong>The cart and the exit</strong><p>Everything you mine rides in your cart. Tap the cart to see what is in it. Once you have a ★, you can head to camp from there, or keep mining for more.</p></div>
+        <div><strong>The cart and the exit</strong><p>Everything you mine rides in your cart. Tap the cart to see what is in it. Once you have a star, you can head to camp from there, or keep mining for more.</p></div>
       </div>
       <div class="guide-card">
         ${pic('block_slate', 32)}
-        <div><strong>Digging on is a gamble</strong><p>If no piece fits, the roof caves in: you lose this try's stars and your cart. Head to camp any time after ★.</p></div>
+        <div><strong>Digging on is a gamble</strong><p>If no piece fits, the roof caves in: you lose this try's stars and your cart. Head to camp any time after your first star.</p></div>
       </div>
       <div class="guide-card">
         ${pic('icon_reroll', 32)}
@@ -534,7 +534,7 @@ export function createScreensController(nav) {
           <div><span>Double clear</span><strong>+${SCORE.combo[2]}</strong></div>
           <div><span>Triple clear</span><strong>+${SCORE.combo[3]}</strong></div>
           <div><span>Quad clear</span><strong>+${SCORE.combo[4]}</strong></div>
-          <div><span>Empty board</span><strong>+5% of 3★</strong></div>
+          <div><span>Empty board</span><strong>+5% of 3 stars</strong></div>
         </div>
         <p class="score-streak-line">Consecutive clears build a streak (+${SCORE.streakStep} per step, up to +${SCORE.streakMax}).</p>
         <p class="score-zero-rule">Specials and potions never add or subtract points.</p>
@@ -1097,7 +1097,7 @@ export function createScreensController(nav) {
     document.getElementById('coreTallyLine').textContent = `You reached the heart of the world in ${days} day${days === 1 ? '' : 's'}.`;
     document.getElementById('coreTallyRows').innerHTML = `
       <div><span>Boards Cleared</span><strong>${(G.run.done || []).length}</strong></div>
-      <div><span>Stars earned</span><strong>${stars} ★</strong></div>
+      <div><span>Stars earned</span><strong class="stars">${stars} ${pic('hud_star', 16)}</strong></div>
     `;
     document.getElementById('coreTallyTotal').textContent = total.toLocaleString();
     document.getElementById('coreFragText').textContent = nextFrags >= FRAG_MAX

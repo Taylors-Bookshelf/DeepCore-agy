@@ -67,12 +67,12 @@
       </button>
       <button id="homeContinueBtn" type="button" class="px-btn-gold btn-lg" hidden><b>Continue</b><small></small></button>
       <button id="homePlayBtn" type="button" class="px-btn-gold btn-lg"><b>Start digging</b><small></small></button>
-      <button id="homeMapBtn" type="button" class="px-btn btn-md" hidden><i class="ic ic-map" aria-hidden="true"></i><span>Mine map</span></button>
+      <button id="homeMapBtn" type="button" class="px-btn btn-md" hidden>Mine map</button>
     </div>
 
     <footer class="home-footer">
       <span class="home-meta"><canvas id="homeFlame" class="px" width="9" height="11" aria-hidden="true"></canvas><span id="homeStreakText"></span></span>
-      <span id="homeVer" class="home-ver">Deepcore Blocks v3.5.0</span>
+      <span id="homeVer" class="home-ver">Deepcore Blocks v3.6.0</span>
     </footer>
     <span class="home-glint glow-emerald" aria-hidden="true"></span>
   </section>
@@ -122,15 +122,16 @@
         <div class="tray-slot" data-slot="2"><canvas class="piece"></canvas><button type="button" class="slot-rotate" data-rotate-slot="2" aria-disabled="true" aria-label="Rotate piece 3 clockwise"><span class="sr-box"><span class="sr-fill"></span><i class="ic ic-turn" aria-hidden="true"></i></span></button></div>
       </div>
 
-      <!-- Score on the beam; star lamps, cart and gate below it -->
+      <!-- Score and streak on the rock above the bench; each star's points on the beam, over its lamp -->
       <strong id="topBoardScore" class="score sign-t">0</strong>
-      <span id="topNextStar" class="next-star"></span>
+      <div id="starMarks" class="star-marks" role="img"><span></span><span></span><span></span></div>
       <div id="topStreakChip" class="streak dim"><canvas class="px" width="9" height="11" aria-hidden="true"></canvas><strong id="streakNum" class="sign-t">×1</strong></div>
       <div id="cartTrack" class="cart-track" role="region" aria-label="Mine cart and exit">
         <button id="cartBar" class="off" type="button" aria-haspopup="dialog" aria-expanded="false" aria-label="Mine cart. Open to see your haul">
-          <canvas class="cart px" width="58" height="52" aria-hidden="true"></canvas>
+          <canvas class="cart px" width="58" height="60" aria-hidden="true"></canvas>
         </button>
       </div>
+      <canvas id="lampScene" class="scene" aria-hidden="true"></canvas>
     </div>
 
     <!-- What a belt item is, or what is in the cart -->
@@ -149,7 +150,7 @@
         <p id="caveInNote" class="cave-in-note"></p>
         <button id="luckyDodgeBtn" type="button" class="px-btn-gold btn-lg" hidden><b>Lucky Dodge</b><small id="luckyDodgeSub"></small></button>
         <button id="caveInRetryBtn" type="button" class="px-btn-gold btn-md">Try again</button>
-        <button id="caveInMapBtn" type="button" class="px-btn btn-md"><i class="ic ic-map" aria-hidden="true"></i><span>Back to the map</span></button>
+        <button id="caveInMapBtn" type="button" class="px-btn btn-md">Back to the map</button>
       </div>
     </div>
   </section>
@@ -278,7 +279,7 @@
         <div id="pBoardBlocks" class="pause-blocks"></div>
       </div>
       <button id="resumeBtn" type="button" class="px-btn-gold btn-lg" autofocus>Keep digging</button>
-      <button id="pauseMapBtn" type="button" class="px-btn btn-md"><i class="ic ic-map" aria-hidden="true"></i><span>Back to the map</span></button>
+      <button id="pauseMapBtn" type="button" class="px-btn btn-md">Back to the map</button>
       <div class="btn-row-2">
         <button id="pauseRestartBtn" type="button" class="px-btn btn-md"><i class="ic ic-turn" aria-hidden="true"></i><span>Restart</span></button>
         <button id="guideBtn" type="button" class="px-btn btn-md"><i class="ic ic-book" aria-hidden="true"></i><span>Field guide</span></button>
@@ -292,16 +293,14 @@
 
   <dialog id="resultDialog" class="px-dialog" aria-labelledby="resTitle">
     <canvas id="resStars" class="px res-stars" aria-hidden="true"></canvas>
+    <div id="resMarks" class="star-marks res-marks" role="img"><span></span><span></span><span></span></div>
     <div class="ui-card result-card" data-skin="panel" tabindex="-1">
-      <p id="resKicker" class="dim-t">Board cleared</p>
+      <p class="dim-t">Board cleared</p>
       <h1 id="resTitle" class="sign-t"></h1>
-      <p id="resBody"></p>
-      <div id="resThresholds" class="res-thresholds"></div>
-      <div class="rule" data-skin="rule" aria-hidden="true"></div>
-      <div id="resHaulWrap"><h2 class="lbl">Safe at camp</h2><div id="resHaul" class="haul"></div></div>
-      <p id="resBonus" class="dim-t res-bonus"></p>
+      <p id="resKept" class="dim-t" hidden></p>
+      <div id="resHaul" class="haul"></div>
       <button id="resPrimaryBtn" type="button" class="px-btn-gold btn-lg">Next board</button>
-      <button id="resMapBtn" type="button" class="px-btn btn-md"><i class="ic ic-map" aria-hidden="true"></i><span>Back to the map</span></button>
+      <button id="resMapBtn" type="button" class="px-btn btn-md">Back to the map</button>
     </div>
   </dialog>
 
@@ -347,7 +346,7 @@
         </div>
         <div class="rule" data-skin="rule" aria-hidden="true"></div>
         <button id="resetProgressBtn" type="button" class="px-btn btn-md erase">Erase all progress</button>
-        <p id="settingsVer" class="setting-ver">Deepcore Blocks v3.5.0</p>
+        <p id="settingsVer" class="setting-ver">Deepcore Blocks v3.6.0</p>
       </div>
     </div>
   </dialog>
