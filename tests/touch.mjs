@@ -25,9 +25,16 @@ let count = 0;
 
 async function test(name, fn) {
   if (!name.includes(ONLY) || count++ % parts !== part - 1) return;
-  try { await fn(); console.log(`  ✓ ${name}`); passed++; } catch (err) { console.error(`  ✗ ${name}\n    ${err.message}`); failed++; }
+  try { await fn(); console.log(`  ✓ ${name}`); passed++; } catch (err) {
+    console.error(`  ✗ ${name}\n    ${err.message}`);
+    failed++;
+    // What the page felt, up to half a second after the failure: a press that came late shows up here
+    await new Promise((r) => setTimeout(r, 500));
+    console.error(await lastPage?.evaluate(() => `    failed about ${Math.round(performance.now() - 500)} ms in; slowest frame ${Math.round(window.__slow)} ms; presses: ${window.__felt.slice(-24).join(', ')}`).catch(() => ''));
+  }
 }
 
+let lastPage = null;
 async function setSize(page, w, h) {
   await page.send('Emulation.setDeviceMetricsOverride', {
     width: w, height: h, deviceScaleFactor: 2, mobile: true, screenWidth: w, screenHeight: h,
@@ -45,6 +52,13 @@ async function open(w, h, before = null) {
   await ready();
   page.again = async () => { await page.reload({ waitUntil: 'networkidle' }); await ready(); };
   if (before) { await page.evaluate(before); await page.again(); }
+  lastPage = page;
+  await page.evaluate(() => {
+    window.__felt = []; window.__slow = 0;
+    for (const n of ['pointerdown', 'pointerup', 'pointercancel', 'click']) window.addEventListener(n, (e) => window.__felt.push(`${n} ${e.target.id || e.target.closest?.('[id]')?.id || e.target.tagName} ${Math.round(e.timeStamp)}/${Math.round(performance.now())}`), true);
+    let was = performance.now();
+    requestAnimationFrame(function f() { const n = performance.now(); window.__slow = Math.max(window.__slow, n - was); was = n; requestAnimationFrame(f); });
+  });
   const touch = (type, pts) => page.send('Input.dispatchTouchEvent', { type, touchPoints: pts });
   page.center = (sel) => page.evaluate((s) => {
     const r = document.querySelector(s).getBoundingClientRect();
@@ -631,6 +645,205 @@ await test('A finished skeleton: a notice at home, one chest, then its page. A f
   assert.deepEqual(await page.evaluate(() => [document.getElementById('chestDialog').open, window.__deepcore.G.bank]), [false, got.bank], 'It pays once');
   await page.tapOn('#fossilCloseBtn');
   assert.equal(await page.evaluate(() => document.getElementById('homeFossilNote').textContent), '');
+  assert.deepEqual(page.errors, []);
+  await ctx.close();
+});
+
+// ---- Daily puzzles ----
+const pzOpen = async (id, before = '') => {
+  const { ctx, page } = await open(393, 852);
+  await page.evaluate((b) => {
+    const { G, test: t } = window.__deepcore;
+    G.life.warmupDone = true; G.bank = {}; t.setSettings({ reduce: true });
+    new Function('G', 'yesterday', b)(G, new Date(Date.parse(new Date().toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' })) - 864e5).toISOString().slice(0, 10));
+    t.openHome();
+  }, before);
+  await page.tapOn('#homePuzzleBtn');
+  await page.tapOn(`.pz-tile[data-id="${id}"]`);
+  await page.waitForSelector('#puzzleDialog[open]');
+  // A spot on the puzzle's own field, in screen pixels
+  page.spot = (x, y) => page.evaluate(([a, b]) => { const { z } = window.__deepcore.test.puzzles, r = document.getElementById('pzField').getBoundingClientRect(), u = r.width / z.W; return [r.left + (z.x + a) * u, r.top + (z.y + b) * u]; }, [x, y]);
+  page.swipeAt = async (x, y, dx, dy) => {
+    const [a, b] = await page.spot(x, y);
+    await page.touchAt('touchStart', a, b);
+    for (let i = 1; i <= 4; i++) { await page.touchAt('touchMove', a + (dx * i) / 4, b + (dy * i) / 4); await later(12); }
+    await page.touchAt('touchEnd');
+    await later(40);
+  };
+  page.pressAt = async (x, y) => { const [a, b] = await page.spot(x, y); await page.touchAt('touchStart', a, b); await later(25); await page.touchAt('touchEnd'); await later(40); };
+  page.pz = (what) => page.evaluate((w) => new Function('p', 'c', `return ${w}`)(window.__deepcore.test.puzzles.play, window.__deepcore.test.puzzles), what);
+  return { ctx, page };
+};
+
+await test('Puzzles: the same for everyone, all of them can be done, and no two days alike', async () => {
+  const names = ['cart', 'run', 'match', 'golem'], days = Array.from({ length: 60 }, (_, i) => new Date(Date.UTC(2026, 11, 28) + i * 864e5).toISOString().slice(0, 10));
+  const M = Object.fromEntries(await Promise.all(names.map(async (n) => [n, await import(`../src/games/${n}.js`)])));
+  const plan = (mod, n, d) => { const m = mod.make(d); return JSON.stringify(n === 'match' ? [m.grid, m.want, m.cols.map((c) => c(30))] : m); };
+  const { ctx, page } = await open(393, 852);
+  for (const n of names) {
+    const here = days.map((d) => plan(M[n], n, d));
+    const there = await page.evaluate(async ([name, list, fn]) => { const mod = await import(`/src/games/${name}.js`), f = new Function(`return ${fn}`)(); return list.map((d) => f(mod, name, d)); }, [n, days, plan.toString()]);
+    assert.deepEqual(there, here, `${n}: the browser and this machine must agree`);
+    assert.equal(new Set(here).size, days.length, `${n}: no two days alike`);
+  }
+  for (const d of days) {
+    const c = M.cart.make(d);
+    assert.ok(c.par >= 9 && c.par <= 13 && M.cart.best(c) === c.par, `${d}: the cart can get out in ${c.par}`);
+    const { rows, top } = M.run.make(d), [two, three] = M.run.needs(top);
+    assert.ok(two < three && three <= top * 0.85, `${d}: three stars is within reach on the run`);
+    let free = [1]; // some track is always open, one step from the last
+    for (const { at } of rows) { free = [0, 1, 2].filter((l) => at[l] !== 'rock' && free.some((k) => Math.abs(k - l) < 2)); assert.ok(free.length, `${d}: the run is never walled off`); }
+    const m = M.match.make(d);
+    assert.equal(M.match.blast(m.grid), null, `${d}: nothing goes off by itself`);
+    let g = m.grid;
+    for (let k = 0; k < 20; k++) { let mv = M.match.moves(g)[0]; if (!mv) { g = M.match.mix(g, d, k); mv = M.match.moves(g)[0]; } g = M.match.play(m, g, ...mv).g; assert.ok(g.every((v) => v >= 0 && v < 8)); }
+  }
+  // Doing nothing at Golem Watch must earn nothing, and what was carried off can never be more than the load
+  for (const d of days.slice(0, 20)) {
+    const b = M.golem.battle(M.golem.make(d));
+    while (!b.over) { b.step(1 / 30); assert.equal(b.saved() + b.lost, M.golem.LOAD, 'Every find is somewhere'); }
+    assert.equal(M.golem.starsFor(b.saved()), 0, `${d}: no stars for watching`);
+  }
+  await ctx.close();
+});
+
+await test('Runaway Cart by finger: undo, the fewest pushes, a chest on day three, then practice', async () => {
+  const { ctx, page } = await pzOpen('cart', "G.life.puzzles = { cart: { streak: { cur: 2, best: 2, last: yesterday }, results: {} } };");
+  assert.match(await page.evaluate(() => document.getElementById('pzNext').textContent), /chest in it today/);
+  const C = await import('../src/games/cart.js'), day = await page.pz('c.state().day'), m = C.make(day);
+  // The way out, by trying every push
+  let edge = [[m.start, 0, []]], way = null;
+  const seen = new Set();
+  while (!way) { const next = []; for (const [at, got, path] of edge) for (const d of ['up', 'down', 'left', 'right']) { const q = C.roll(m, at, got, d); if (q.out) way ||= [...path, d]; else if (!seen.has(q.at * 8 + q.got)) { seen.add(q.at * 8 + q.got); next.push([q.at, q.got, [...path, d]]); } } edge = next; }
+  await page.tapOn('#pzMainBtn');
+  const STEP = { up: [0, -40], down: [0, 40], left: [-40, 0], right: [40, 0] };
+  const push = async (d) => {
+    const n = await page.pz('p.state().moves');
+    await page.swipeAt(136, 220, ...STEP[d]);
+    for (let i = 0; i < 100 && await page.pz(`p.state().moves === ${n} || p.state().rolling`); i++) await later(30);
+  };
+  // Undo pressed while the cart is still rolling
+  await page.evaluate((d) => { const p = window.__deepcore.test.puzzles.play; p.key(d); document.querySelector('#pzTools [data-i="0"]').click(); }, way[0]);
+  assert.deepEqual(await page.pz('[p.state().moves, p.state().at, p.state().rolling]'), [0, m.start, false], 'Undo works in the middle of a roll');
+  await push(way[0]);
+  assert.equal(await page.pz('p.state().moves'), 1);
+  await page.tapOn('#pzTools [data-i="0"]');
+  assert.deepEqual(await page.pz('[p.state().moves, p.state().at]'), [0, m.start], 'Undo takes the push back');
+  for (const d of way) await push(d);
+  await page.waitForSelector('#chestDialog[open]');
+  await later(100);
+  await page.tapOn('#chestStage');
+  await later(700);
+  await page.tapOn('#chestSay');
+  await page.waitForSelector('#puzzleDialog[open]');
+  const s = await page.evaluate((d) => { const { G } = window.__deepcore, p = G.life.puzzles.cart; return { r: p.results[d], cur: p.streak.cur, bank: JSON.stringify(G.bank), other: Object.keys(G.life.puzzles), got: document.querySelectorAll('#pzGoals .got').length }; }, day);
+  assert.deepEqual([s.r.score, s.r.stars, s.cur, s.got, s.other], [m.par, 3, 3, 3, ['cart']]);
+  assert.notEqual(s.bank, '{}', 'The chest goes to camp');
+  // Another go is practice
+  await page.tapOn('#pzAgainBtn');
+  await push(way[0]);
+  await page.tapOn('#pzBackBtn');
+  assert.equal(await page.evaluate(() => document.getElementById('pzCardTitle').textContent), 'Paused');
+  await page.tapOn('#pzMainBtn');
+  assert.deepEqual(await page.pz('[c.state().live, p.state().moves]'), [true, 1], 'Keep going picks up where it was');
+  for (const d of way.slice(1)) await push(d);
+  await page.waitForSelector('#puzzleDialog[open]');
+  assert.deepEqual(await page.evaluate(() => [JSON.stringify(window.__deepcore.G.bank), window.__deepcore.G.life.puzzles.cart.streak.cur, document.getElementById('pzTag').textContent.startsWith('Practice')]), [s.bank, 3, true]);
+  await page.tapOn('#pzOutBtn');
+  assert.deepEqual(await page.pz('c.state().state'), 'tiles');
+  await page.tapOn('#pzBackBtn');
+  assert.equal(await page.evaluate(() => document.getElementById('homePuzzleNote').textContent), '3 left');
+  await page.again();
+  assert.equal(await page.evaluate((d) => window.__deepcore.G.life.puzzles.cart.results[d].stars, day), 3, 'It is saved');
+  assert.deepEqual(page.errors, []);
+  await ctx.close();
+});
+
+await test('Lantern Run by finger: swipes and taps change track, and hiding the app pauses it', async () => {
+  const { ctx, page } = await pzOpen('run');
+  await page.tapOn('#pzMainBtn');
+  await page.swipeAt(136, 300, 50, 0);
+  assert.equal(await page.pz('p.state().lane'), 2);
+  await page.pressAt(40, 300);
+  assert.equal(await page.pz('p.state().lane'), 1);
+  await page.evaluate(() => { Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true }); document.dispatchEvent(new Event('visibilitychange')); delete document.visibilityState; });
+  const at = await page.pz('p.state().pos');
+  await later(200);
+  assert.deepEqual(await page.pz('[p.state().pos, c.state().state]'), [at, 'paused']);
+  await page.tapOn('#pzMainBtn');
+  // Pause with no click from the browser; then a click that comes late, over the card, must press nothing
+  assert.deepEqual(await page.evaluate(() => {
+    const b = document.getElementById('pzPauseBtn'), r = b.getBoundingClientRect(), { puzzles } = window.__deepcore.test, was = puzzles.state().state;
+    for (const n of ['pointerdown', 'pointerup']) b.dispatchEvent(new PointerEvent(n, { bubbles: true, pointerId: 9, pointerType: 'touch', clientX: r.x + 20, clientY: r.y + 20 }));
+    document.getElementById('pzOutBtn').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
+    return [was, puzzles.state().state, document.getElementById('puzzleDialog').open];
+  }), ['playing', 'paused', true]);
+  await page.tapOn('#pzOutBtn');
+  assert.deepEqual(await page.evaluate(() => [window.__deepcore.test.puzzles.state().state, !!window.__deepcore.G.life.puzzles.run]), ['tiles', false], 'Leaving half way counts for nothing');
+  assert.deepEqual(page.errors, []);
+  await ctx.close();
+});
+
+await test('Mine Match by finger: a drag swaps, two taps swap, and a swap that lines up nothing goes back', async () => {
+  const { ctx, page } = await pzOpen('match');
+  await page.tapOn('#pzMainBtn');
+  const M = await import('../src/games/match.js'), mid = (i) => [28 + (i % 7) * 36, 124 + Math.floor(i / 7) * 36];
+  const quiet = async () => { await later(60); for (let i = 0; i < 150 && await page.pz('p.state().busy'); i++) await later(40); };
+  const grid = () => page.pz('p.state().g');
+  const [a, b] = M.moves(await grid())[0], across = b - a === 1;
+  await page.swipeAt(...mid(a), across ? 40 : 0, across ? 0 : 40);
+  await quiet();
+  assert.deepEqual(await page.pz('[p.state().left, p.state().got.reduce((x, y) => x + y, 0) >= 3]'), [19, true]);
+  const g = await grid(), good = new Set(M.moves(g).map(String)), [c, d] = M.moves(g)[0];
+  let dud = 0;
+  while (good.has(String([dud, dud + 1])) || dud % 7 === 6) dud++;
+  await page.swipeAt(...mid(dud), 40, 0);
+  await quiet();
+  assert.deepEqual(await page.pz('[p.state().left, p.state().g]'), [19, g], 'It costs nothing');
+  await page.pressAt(...mid(c));
+  await page.pressAt(...mid(d));
+  await quiet();
+  assert.equal(await page.pz('p.state().left'), 18);
+  assert.deepEqual(page.errors, []);
+  await ctx.close();
+});
+
+await test('Golem Watch by finger: throw a stone, build a wall on the path, and a full cart at the end is three stars', async () => {
+  const { ctx, page } = await pzOpen('golem');
+  await page.tapOn('#pzMainBtn');
+  await page.pressAt(136, 200);
+  assert.equal(await page.pz('p.battle.rocks.length + (p.battle.cool > 0 ? 1 : 0) > 0'), true);
+  await page.tapOn('#pzTools [data-i="0"]');
+  assert.equal(await page.evaluate(() => document.querySelector('#pzTools [data-i="0"]').getAttribute('aria-pressed')), 'true');
+  // A tap the browser sends no click for still works; one that slides off the button does not
+  const press = (dx) => page.evaluate((far) => {
+    const b = document.querySelector('#pzTools [data-i="0"]'), r = b.getBoundingClientRect();
+    for (const [n, x] of [['pointerdown', 0], ['pointerup', far]]) b.dispatchEvent(new PointerEvent(n, { bubbles: true, pointerId: 9, pointerType: 'touch', clientX: r.x + 20 + x, clientY: r.y + 20 }));
+    return b.getAttribute('aria-pressed');
+  }, dx);
+  assert.deepEqual([await press(0), await press(-300), await press(0)], ['false', 'false', 'true']);
+  const at = await page.pz('(() => { const q = p.plan.ways[0].pts, a = q[2], b = q[3]; return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; })()');
+  await page.pressAt(...at);
+  assert.deepEqual(await page.pz('[p.battle.built.length, p.battle.rubble]'), [1, 0]);
+  await page.evaluate(() => { window.__deepcore.test.puzzles.play.battle.t = 104.9; });
+  await page.waitForSelector('#puzzleDialog[open]');
+  assert.equal(await page.evaluate(() => Object.values(window.__deepcore.G.life.puzzles.golem.results)[0].stars), 3);
+  assert.deepEqual(page.errors, []);
+  await ctx.close();
+});
+
+await test('Puzzle links: a friend\'s score to beat, and nonsense is turned away', async () => {
+  const Z = await import('../src/puzzles.js'), today = '2027-01-05';
+  assert.deepEqual(Z.readPuzzle('#puzzle=golem.2027-01-04.9', today), { id: 'golem', day: '2027-01-04', score: 9 });
+  for (const bad of ['#puzzle=golem.2027-01-04.13', '#puzzle=golem.2027-01-06.9', '#puzzle=golem.2026-13-01.9', '#puzzle=nope.2027-01-04.9', '#puzzle=cart.2027-01-04.', '#puzzle=<b>.2027-01-04.1', '#dig=2027-01-04.9', '']) assert.equal(Z.readPuzzle(bad, today), null, bad);
+  assert.ok(Z.ahead('cart', 11, 13) > 0 && Z.ahead('golem', 11, 13) < 0, 'Fewer pushes is better, more saved is better');
+  const text = Z.puzzleShareText({ id: 'cart', day: today, score: 12, stars: 2, streak: 4, url: 'https://x.test/' });
+  assert.equal(text.split('\n').slice(0, 2).join('|'), 'Deepcore Blocks · Runaway Cart, Jan 5|⭐⭐⬛ Out in 12 pushes · 4 days in a row');
+  assert.deepEqual(Z.readPuzzle(text.slice(text.indexOf('#')), today), { id: 'cart', day: today, score: 12 });
+  const { ctx, page } = await open(393, 852);
+  await page.evaluate(() => { const d = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' }); location.hash = `#puzzle=golem.${d}.7`; });
+  await page.waitForSelector('#puzzleDialog[open]');
+  assert.deepEqual(await page.evaluate(() => [document.getElementById('pzCardTitle').textContent, document.getElementById('pzRival').textContent, location.hash]), ['Golem Watch', "Your friend's score: 7 of 12 saved. Beat it!", '']);
   assert.deepEqual(page.errors, []);
   await ctx.close();
 });

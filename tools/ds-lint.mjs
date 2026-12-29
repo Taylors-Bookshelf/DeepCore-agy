@@ -69,7 +69,7 @@ if (missingOrMismatch === 0) {
 }
 
 // ---- Leftovers: imports nobody uses, and sprites nobody draws ----
-const srcFiles = ['src', 'src/ui', 'src/ui/px'].flatMap((dir) => fs.readdirSync(path.join(ROOT, dir))
+const srcFiles = ['src', 'src/games', 'src/ui', 'src/ui/px'].flatMap((dir) => fs.readdirSync(path.join(ROOT, dir))
   .filter((f) => f.endsWith('.js')).map((f) => path.join(ROOT, dir, f)));
 const srcText = new Map(srcFiles.map((f) => [f, fs.readFileSync(f, 'utf8')]));
 let leftovers = 0;

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'deepcore-agy-v3-7-0';
+const CACHE_NAME = 'deepcore-agy-v3-8-0';
 const CORE_ASSETS = [
   './',
   './index.html',
@@ -20,6 +20,12 @@ const CORE_ASSETS = [
   './src/daily.js',
   './src/digs.js',
   './src/fossils.js',
+  './src/puzzles.js',
+  './src/games/kit.js',
+  './src/games/cart.js',
+  './src/games/run.js',
+  './src/games/match.js',
+  './src/games/golem.js',
   './src/rewards.js',
   './src/core.js',
   './src/meta.js',
@@ -40,6 +46,8 @@ const CORE_ASSETS = [
   './src/ui/px/map.js',
   './src/ui/px/forge.js',
   './src/ui/px/fossils.js',
+  './src/ui/px/puzzles.js',
+  './src/ui/px/golems.js',
   './src/ui/px/cards.js',
   './src/ui/drag.js',
   './src/ui/board.js',
@@ -48,6 +56,7 @@ const CORE_ASSETS = [
   './src/ui/daily.js',
   './src/ui/chest.js',
   './src/ui/fossils.js',
+  './src/ui/puzzles.js',
   './src/ui/screens.js',
   './src/ui/onboarding.js',
   './assets/sprites/blocks/block_topsoil.png',

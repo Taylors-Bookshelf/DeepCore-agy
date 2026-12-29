@@ -149,6 +149,31 @@ try {
       }
     });
 
+    await check(`${vp.name}: daily puzzles fit, with their buttons clear of the edges and big enough`, async () => {
+      for (const id of ['', 'cart', 'run', 'match', 'golem']) for (const step of id ? ['card', 'play'] : ['tiles']) for (const large of [false, true]) {
+        const out = await page.evaluate(([puzzle, part, big]) => {
+          const { G, test: t } = window.__deepcore;
+          G.life.warmupDone = true;
+          document.querySelectorAll('dialog[open]').forEach((d) => d.close());
+          t.setSettings({ large: big, reduce: true });
+          t.openPuzzles(puzzle);
+          if (part === 'play') document.getElementById('pzMainBtn').click();
+          const cs = getComputedStyle(document.documentElement), top = parseFloat(cs.getPropertyValue('--safe-top')) || 0, foot = innerHeight - (parseFloat(cs.getPropertyValue('--safe-bottom')) || 0), bad = [];
+          const root = part === 'card' ? document.getElementById('puzzleDialog') : document.getElementById('screenPuzzles');
+          for (const el of root.querySelectorAll('button, .pz-cell, .pz-note, .pz-goals li')) {
+            const r = el.getBoundingClientRect(), name = el.id || el.dataset.id || el.className;
+            if (!r.width || !r.height) continue;
+            if (r.left < -0.5 || r.right > innerWidth + 0.5 || r.top < top - 0.5 || r.bottom > foot + 0.5) bad.push(`${name} off the edge (${Math.round(r.top)} to ${Math.round(r.bottom)} of ${Math.round(foot)})`);
+            if (el.matches('button') && (r.width < 43.5 || r.height < 43.5)) bad.push(`${name} ${Math.round(r.width)}x${Math.round(r.height)}`);
+            if (el.scrollWidth > el.clientWidth + 1) bad.push(`${name} text too wide`);
+          }
+          return bad;
+        }, [id, step, large]);
+        assert.deepEqual(out, [], `${id || 'tiles'} ${step}${large ? ', larger text' : ''}`);
+      }
+      await page.evaluate(() => { document.querySelectorAll('dialog[open]').forEach((d) => d.close()); window.__deepcore.test.setSettings({ large: false, reduce: false }); window.__deepcore.test.openHome(); });
+    });
+
     await ctx.close();
   }
 

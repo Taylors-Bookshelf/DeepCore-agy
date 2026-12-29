@@ -70,15 +70,32 @@
       <div class="home-more">
         <button id="homeMapBtn" type="button" class="px-btn btn-md" hidden>Mine map</button>
         <button id="homeDailyBtn" type="button" class="px-btn btn-md" hidden><span>Daily dig</span><b id="homeDailyNote"></b></button>
+        <button id="homePuzzleBtn" type="button" class="px-btn btn-md" hidden><span>Daily puzzles</span><b id="homePuzzleNote"></b></button>
         <button id="homeFossilBtn" type="button" class="px-btn btn-md" hidden><span>Fossil finds</span><b id="homeFossilNote"></b></button>
       </div>
     </div>
 
     <footer class="home-footer">
       <span class="home-meta"><canvas id="homeFlame" class="px" width="9" height="11" aria-hidden="true"></canvas><span id="homeStreakText"></span></span>
-      <span id="homeVer" class="home-ver">Deepcore Blocks v3.7.0</span>
+      <span id="homeVer" class="home-ver">Deepcore Blocks v3.8.0</span>
     </footer>
     <span class="home-glint glow-emerald" aria-hidden="true"></span>
+  </section>
+
+  <!-- ==================== DAILY PUZZLES: tiles, then whichever one is open ==================== -->
+  <section id="screenPuzzles" class="screen" hidden>
+    <div id="pzStage" class="pz-stage">
+      <canvas id="pzScene" class="scene" aria-hidden="true"></canvas>
+      <canvas id="pzField" class="px pz-field" role="img" aria-label="The puzzle" hidden></canvas>
+      <header id="pzTop" class="pz-top">
+        <button id="pzBackBtn" type="button" class="top-icon-btn" title="Back" aria-label="Back"><i class="ic ic-back" aria-hidden="true"></i></button>
+        <div class="board-sign" data-skin="sign"><h1 id="pzTitle" class="sign-t">Daily puzzles</h1><span id="pzDay"></span></div>
+        <button id="pzPauseBtn" type="button" class="top-icon-btn" title="Pause" aria-label="Pause" hidden><i class="ic ic-pause" aria-hidden="true"></i></button>
+      </header>
+      <div id="pzHud" class="pz-hud" data-skin="well" hidden></div>
+      <nav id="pzTiles" class="pz-tiles" aria-label="Puzzles"></nav>
+      <div id="pzTools" class="btn-row-2 pz-tools" hidden></div>
+    </div>
   </section>
 
   <!-- ==================== BOARD: one lit mine. board.js puts every part in its place ==================== -->
@@ -332,6 +349,29 @@
     </div>
   </dialog>
 
+  <!-- A daily puzzle's card: before, half way, and after -->
+  <dialog id="puzzleDialog" class="px-dialog" closedby="any" aria-labelledby="pzCardTitle">
+    <canvas id="pzStars" class="px res-stars" aria-hidden="true"></canvas>
+    <div class="ui-card result-card pz-card" data-skin="panel" tabindex="-1">
+      <ol id="pzGoals" class="pz-goals"></ol>
+      <p id="pzTag" class="dim-t"></p>
+      <h1 id="pzCardTitle" class="sign-t">Daily puzzle</h1>
+      <p id="pzRules"></p>
+      <p id="pzMore" class="dim-t"></p>
+      <p id="pzRival" class="day-rival" hidden></p>
+      <div id="pzStreakBox">
+        <h2 id="pzStreak" class="lbl"></h2>
+        <ol id="pzRungs" class="pz-rungs"></ol>
+        <p id="pzNext" class="pz-next"></p>
+      </div>
+      <button id="pzMainBtn" type="button" class="px-btn-gold btn-lg">Play</button>
+      <div class="btn-row-2">
+        <button id="pzAgainBtn" type="button" class="px-btn btn-md">Play again</button>
+        <button id="pzOutBtn" type="button" class="px-btn btn-md">All puzzles</button>
+      </div>
+    </div>
+  </dialog>
+
   <dialog id="settingsDialog" class="px-dialog" closedby="any" aria-labelledby="setTitle">
     <div class="ui-card sheet-card" data-skin="panel" tabindex="-1">
       <div class="modal-top">
@@ -374,7 +414,7 @@
         </div>
         <div class="rule" data-skin="rule" aria-hidden="true"></div>
         <button id="resetProgressBtn" type="button" class="px-btn btn-md erase">Erase all progress</button>
-        <p id="settingsVer" class="setting-ver">Deepcore Blocks v3.7.0</p>
+        <p id="settingsVer" class="setting-ver">Deepcore Blocks v3.8.0</p>
       </div>
     </div>
   </dialog>

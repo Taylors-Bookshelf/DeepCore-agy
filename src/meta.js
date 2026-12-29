@@ -16,6 +16,7 @@ export function newLife() {
     runs: 0,
     streak: { cur: 0, best: 0, last: '' },
     daily: { streak: { cur: 0, best: 0, last: '' }, results: {}, rival: null },
+    puzzles: {}, // each puzzle by id: { streak, results }, and rival: a friend's score to beat
     mined: {},
     seen: {},
     fossils: {},

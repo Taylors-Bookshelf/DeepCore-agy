@@ -8,7 +8,7 @@ import {
 import { LOG, decodeSave, discovered, encodeSave, streakNow } from '../meta.js';
 import { spriteImg, spriteKeyFor } from '../assets.js';
 import {
-  G, completeAncientCore, currentZone, dailyResult, fossilRewards, frontier, getSavedBoard, getSavedDaily, isUnlocked, nextGoal, restoreSavedBoard,
+  G, completeAncientCore, currentZone, dailyResult, fossilRewards, puzzleResult, frontier, getSavedBoard, getSavedDaily, isUnlocked, nextGoal, restoreSavedBoard,
   runStarsEarned, runTotalScore, saveProfile, saveRun, saveSettings, todayKey,
 } from '../state.js';
 import { K_BOARD, K_LIFE, K_PROFILE, K_RUN, K_SETTINGS, clearAllGameStorage, lsDel, lsGet, lsSet, setSuppressWrites } from '../save.js';
@@ -19,6 +19,7 @@ import { pic } from './render.js';
 import { paintFlame } from './px/board.js';
 import { paintHome } from './px/home.js';
 import { PERFECT } from '../daily.js';
+import { PUZZLES } from '../puzzles.js';
 import { CHESTS, LADDER } from '../rewards.js';
 import { fitCanvas, put, readView, setUnit, unitOf } from './px/view.js';
 import { redress, syncLevers } from './px/skins.js';
@@ -133,6 +134,9 @@ export function createScreensController(nav) {
 
     const dug = dailyResult(todayKey());
     document.getElementById('homeDailyBtn').hidden = !G.life.warmupDone && !dug && !G.life.daily.rival;
+    const togo = PUZZLES.filter((g) => !puzzleResult(g.id, todayKey())).length;
+    document.getElementById('homePuzzleBtn').hidden = !G.life.warmupDone && !Object.keys(G.life.puzzles || {}).length;
+    document.getElementById('homePuzzleNote').textContent = togo === PUZZLES.length ? 'New' : togo ? `${togo} left` : 'Done';
     const gifts = fossilRewards();
     document.getElementById('homeFossilBtn').hidden = !Object.keys(G.life.fossils || {}).length && !G.life.warmupDone;
     document.getElementById('homeFossilBtn').classList.toggle('gift', gifts > 0);
@@ -231,6 +235,7 @@ export function createScreensController(nav) {
   });
 
   document.getElementById('homeDailyBtn').addEventListener('click', () => nav.openDaily());
+  document.getElementById('homePuzzleBtn').addEventListener('click', () => nav.openPuzzles());
   document.getElementById('homeFossilBtn').addEventListener('click', () => nav.openFossils());
   document.getElementById('homeMapBtn').addEventListener('click', () => nav.openMap());
   document.getElementById('homeGoal').addEventListener('click', () => nav.openCraft());
@@ -545,6 +550,12 @@ export function createScreensController(nav) {
         <p>A longer streak digs through deeper rock, and earns chests:</p>
         <ul class="guide-ladder">${LADDER.map((r) => `<li><b>${r.day} days</b> ${CHESTS[r.chest].name}: ${CHESTS[r.chest].says.toLowerCase()}${r.gear ? ', plus a free item for your belt. The same again every 10 days' : ''}</li>`).join('')}</ul>
       </div>
+
+      <h3 class="guide-sec-h sign-t">Daily puzzles</h3>
+      <div class="guide-card">
+        <p>Four small puzzles, new every day and the same for everyone. What you find in them stays there, but each keeps its own streak and earns the same chests as the daily dig. The first go you finish is the one that counts.</p>
+      </div>
+      ${PUZZLES.map((g, i) => `<div class="guide-card">${pic(['hud_cart', 'ore_coal', 'gem_emerald', 'hud_star'][i], 32)}<div><strong>${g.name}</strong><p>${g.rules} ${g.more}</p></div></div>`).join('')}
 
       <h3 class="guide-sec-h sign-t">Scoring</h3>
       <div class="guide-scoring-box">
