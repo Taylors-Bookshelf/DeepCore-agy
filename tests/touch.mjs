@@ -770,6 +770,14 @@ await test('Lantern Run by finger: swipes and taps change track, and hiding the 
   const at = await page.pz('p.state().pos');
   await later(200);
   assert.deepEqual(await page.pz('[p.state().pos, c.state().state]'), [at, 'paused']);
+  await page.tapOn('#pzMainBtn');
+  // Pause with no click from the browser; then a click that comes late, over the card, must press nothing
+  assert.deepEqual(await page.evaluate(() => {
+    const b = document.getElementById('pzPauseBtn'), r = b.getBoundingClientRect(), { puzzles } = window.__deepcore.test, was = puzzles.state().state;
+    for (const n of ['pointerdown', 'pointerup']) b.dispatchEvent(new PointerEvent(n, { bubbles: true, pointerId: 9, pointerType: 'touch', clientX: r.x + 20, clientY: r.y + 20 }));
+    document.getElementById('pzOutBtn').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
+    return [was, puzzles.state().state, document.getElementById('puzzleDialog').open];
+  }), ['playing', 'paused', true]);
   await page.tapOn('#pzOutBtn');
   assert.deepEqual(await page.evaluate(() => [window.__deepcore.test.puzzles.state().state, !!window.__deepcore.G.life.puzzles.run]), ['tiles', false], 'Leaving half way counts for nothing');
   assert.deepEqual(page.errors, []);
