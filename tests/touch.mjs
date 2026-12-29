@@ -807,6 +807,13 @@ await test('Golem Watch by finger: throw a stone, build a wall on the path, and 
   assert.equal(await page.pz('p.battle.rocks.length + (p.battle.cool > 0 ? 1 : 0) > 0'), true);
   await page.tapOn('#pzTools [data-i="0"]');
   assert.equal(await page.evaluate(() => document.querySelector('#pzTools [data-i="0"]').getAttribute('aria-pressed')), 'true');
+  // A tap the browser sends no click for still works; one that slides off the button does not
+  const press = (dx) => page.evaluate((far) => {
+    const b = document.querySelector('#pzTools [data-i="0"]'), r = b.getBoundingClientRect();
+    for (const [n, x] of [['pointerdown', 0], ['pointerup', far]]) b.dispatchEvent(new PointerEvent(n, { bubbles: true, pointerId: 9, pointerType: 'touch', clientX: r.x + 20 + x, clientY: r.y + 20 }));
+    return b.getAttribute('aria-pressed');
+  }, dx);
+  assert.deepEqual([await press(0), await press(-300), await press(0)], ['false', 'false', 'true']);
   const at = await page.pz('(() => { const q = p.plan.ways[0].pts, a = q[2], b = q[3]; return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; })()');
   await page.pressAt(...at);
   assert.deepEqual(await page.pz('[p.battle.built.length, p.battle.rubble]'), [1, 0]);

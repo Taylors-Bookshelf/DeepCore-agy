@@ -283,7 +283,22 @@ export function createPuzzleController(nav) {
   el('pzTiles').addEventListener('click', (e) => { const id = e.target.closest('.pz-tile')?.dataset.id; if (id) { SND.belt(); open(id); } });
   el('pzBackBtn').addEventListener('click', () => { if (state === 'tiles') nav.openHome(); else if (live) pause(); else if (!ending) tiles(); });
   el('pzPauseBtn').addEventListener('click', pause);
-  el('pzTools').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && live) acts[b.dataset.i]?.act(); });
+  // The tools answer the finger as it lifts: a browser may send no click for a tap that comes quickly after a swipe, or
+  // for a second finger. Clicks still count from a keyboard or a screen reader, but not again for the same tap
+  const toolDown = new Map();
+  let toolAt = -1e9;
+  const useTool = (b) => { if (b && live) acts[b.dataset.i]?.act(); };
+  el('pzTools').addEventListener('pointerdown', (e) => { const b = e.target.closest('button'); if (b && e.button === 0) toolDown.set(e.pointerId, b); });
+  window.addEventListener('pointercancel', (e) => toolDown.delete(e.pointerId));
+  window.addEventListener('pointerup', (e) => {
+    const b = toolDown.get(e.pointerId);
+    if (!toolDown.delete(e.pointerId)) return;
+    const r = b.getBoundingClientRect();
+    if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) return; // slid off: changed their mind
+    toolAt = performance.now();
+    useTool(b);
+  });
+  el('pzTools').addEventListener('click', (e) => { if (!e.detail || performance.now() - toolAt > 700) useTool(e.target.closest('button')); });
   el('pzOutBtn').addEventListener('click', () => { tiles(); dlg.close(); });
   // Closing the card any other way goes on with a paused puzzle, or back to the tiles
   dlg.addEventListener('close', () => {
